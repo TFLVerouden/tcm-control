@@ -17,8 +17,8 @@ from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, v
 from tcm_control.devices.ops import MAX_RECORDING_S, validate_bin_boundaries
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
-    DEFAULT_CLEAN_DRY_DURATION_S,
-    DEFAULT_CLEAN_DRY_VALVE_CURRENT_MA,
+    DEFAULT_CLEAN_DRYING_DURATION_S,
+    DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
     DEFAULT_CLEAN_PRESSURE_BAR,
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     MAX_PRESSURE_BAR,
@@ -118,19 +118,41 @@ class Tank(Settings):
         return self
 
 
-class Cleaning(Settings):
-    clean_pressure_bar: Pressure = setting(
-        "Cleaning pressure in bar.", default=DEFAULT_CLEAN_PRESSURE_BAR)
-    valve_open_duration_s: Positive = setting(
-        "Valve-open duration in seconds.", default=DEFAULT_CLEAN_VALVE_OPEN_DURATION_S)
-    cycle_count: Annotated[int, Field(ge=0)] = setting(
-        "Number of cleaning cycles before drying.", default=DEFAULT_CLEAN_CYCLE_COUNT)
-    dry_pressure_bar: Pressure | None = setting(
-        "Drying pressure in bar; omit to use cleaning pressure.")
-    dry_duration_s: NonNegative = setting(
-        "Drying duration in seconds.", default=DEFAULT_CLEAN_DRY_DURATION_S)
-    dry_valve_current_ma: Positive = setting(
-        "Drying valve current in mA.", default=DEFAULT_CLEAN_DRY_VALVE_CURRENT_MA)
+class Wetting(Settings):
+    wetting_duration_s: NonNegative = setting(
+        "Wetting duration in seconds.", default=0.0)
+    wetting_pressure_bar: Pressure = setting(
+        "Wetting pressure in bar.", default=DEFAULT_CLEAN_PRESSURE_BAR)
+    wetting_valve_current_ma: Positive = setting(
+        "Wetting valve current in mA.", default=14.0)
+    nebuliser_fill_time_s: NonNegative = setting(
+        "Nebuliser filling time in seconds.", default=60.0)
+    nebuliser_pressure_bar: Positive = setting(
+        "Nebuliser pressure in bar.", default=0.1)
+
+
+class AirBursts(Settings):
+    burst_repetitions: Annotated[int, Field(ge=0)] = setting(
+        "Number of cleaning bursts.", default=DEFAULT_CLEAN_CYCLE_COUNT)
+    burst_duration_s: Positive = setting(
+        "Burst duration in seconds.", default=DEFAULT_CLEAN_VALVE_OPEN_DURATION_S)
+    burst_pressure_bar: Pressure = setting(
+        "Burst pressure in bar.", default=DEFAULT_CLEAN_PRESSURE_BAR)
+
+
+class Drying(Settings):
+    drying_duration_s: NonNegative = setting(
+        "Drying duration in seconds.", default=DEFAULT_CLEAN_DRYING_DURATION_S)
+    drying_pressure_bar: Pressure | None = setting(
+        "Drying pressure in bar; omit to use burst pressure.")
+    drying_valve_current_ma: Positive = setting(
+        "Drying valve current in mA.", default=DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA)
+
+
+class CleanChannel(Settings):
+    wetting: Wetting = Field(default_factory=Wetting)
+    air_bursts: AirBursts = Field(default_factory=AirBursts)
+    drying: Drying = Field(default_factory=Drying)
 
 
 class Nebuliser(Settings):
@@ -145,7 +167,7 @@ class Nebuliser(Settings):
 
 class RunSettings(Run):
     tank: Tank = Field(default_factory=Tank)
-    cleaning: Cleaning = Field(default_factory=Cleaning)
+    clean_channel: CleanChannel = Field(default_factory=CleanChannel)
 
 
 class Droplet(Settings):
@@ -234,11 +256,11 @@ class Layer(Settings):
         "Layer withdrawal rate in mL/min.", required_for="film")
 
 
-class CleanTube(Settings):
+class CleanTubes(Settings):
     volume_ml_layer: NonNegative | None = setting(
-        "Initial tube-cleaning infusion volume in mL.", required_for="clean_tube")
+        "Initial tube-cleaning infusion volume in mL.", required_for="clean_tubes")
     rate_ml_min_layer: Positive | None = setting(
-        "Initial tube-cleaning rate in mL/min.", required_for="clean_tube")
+        "Initial tube-cleaning rate in mL/min.", required_for="clean_tubes")
     volume_ml_repetition: NonNegative | None = setting(
         "Volume per tube-cleaning repetition in mL.", required_for="clean_repetition")
     rate_ml_min_repetition: Positive | None = setting(
@@ -249,7 +271,7 @@ class CleanTube(Settings):
 
 class Film(Settings):
     layer: Layer = Field(default_factory=Layer)
-    clean_tube: CleanTube = Field(default_factory=CleanTube)
+    clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
 
 
 class PIV(Settings):
@@ -432,11 +454,11 @@ def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> N
 
 def resolve_tube_cleaning(inputs: dict[str, Any]) -> dict[str, Any]:
     """Prompt for tube-cleaning values only when the operator selects cleaning."""
-    cleaning = CleanTube.model_validate(inputs)
-    contexts = {"clean_tube"}
+    cleaning = CleanTubes.model_validate(inputs)
+    contexts = {"clean_tubes"}
     if cleaning.repetitions:
         contexts.add("clean_repetition")
-    _prompt_required(cleaning, contexts, "film.clean_tube")
+    _prompt_required(cleaning, contexts, "film.clean_tubes")
     return cleaning.model_dump()
 
 

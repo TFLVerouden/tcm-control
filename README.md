@@ -141,16 +141,17 @@ are unambiguous. Otherwise, new measurements are saved in
 
 ### Channel cleaning
 
-After each configured cleaning and drying sequence, close the displayed camera
-snapshot and confirm whether the channel is clean. Answering no repeats the
-entire sequence and takes another snapshot. Film and PIV runs use the configured
-camera; PIV connects it when cleaning or drying is enabled.
+After each configured cleaning and drying sequence, inspect the displayed camera
+snapshot and press Enter in the terminal if the channel is clean, or enter `n`
+to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
+the configured camera; PIV connects it when cleaning or drying is enabled.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
-confirmation. With both the cycle count and drying duration set to zero,
-cleaning and inspection are skipped. The standalone `scripts/clean_channel.py`
-uses the camera by default; set `USE_CAMERA = False` to disable snapshots.
+confirmation; close the snapshot window manually in that case. With both the
+cycle count and drying duration set to zero, cleaning and inspection are
+skipped. The standalone `scripts/clean_channel.py` uses the camera by default;
+set `USE_CAMERA = False` to disable snapshots.
 
 ### Optical particle sizer
 
@@ -187,14 +188,14 @@ validation and optional `required_for` condition. The entire resolved config
 is automatically included in metadata. Read the value where it is used in
 `cough.py`; runtime measurements still belong in `build_run_metadata`.
 Existing prompt conditions are `mode`, `always`, `film`, `ops`, `spraytec`,
-`clean_tube`, and `clean_repetition`. Use an optional field with a default of
+`clean_tubes`, and `clean_repetition`. Use an optional field with a default of
 `None` for a value that should be prompted when its condition applies.
 
 Settings are grouped under `experiment`, `run`, `film`, `piv`, `droplet`,
 `devices`, and `geometry`. Older config and metadata paths must be updated to
-match this layout. `[run.cleaning]` controls the cleaning cycles and the
-optional drying phase that follows them. Vertical-stage motion defaults are
-defined in `devices/vertical_stage.py`, rather than the experiment config.
+match this layout. `[run.clean_channel]` groups the `wetting`, `air_bursts`,
+and `drying` settings. Vertical-stage motion defaults are defined in
+`devices/vertical_stage.py`, rather than the experiment config.
 
 The documented `src/tcm_control/config/config_template.toml` is generated from
 the models. Regenerate it after changing the schema (this overwrites the

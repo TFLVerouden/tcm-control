@@ -89,7 +89,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     fan_off = config["run"]["fan_off_during_experiment"]
 
     # Cleaning settings
-    cleaning_inputs = config["run"]["cleaning"]
+    cleaning_inputs = config["run"]["clean_channel"]
+    wetting_inputs = cleaning_inputs["wetting"]
+    burst_inputs = cleaning_inputs["air_bursts"]
+    drying_inputs = cleaning_inputs["drying"]
 
     # --------------------------------------------------------------------------
     # 2) Make connection to cough machine
@@ -202,7 +205,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # Film uses the camera throughout; PIV uses it for channel inspection.
         if experiment_mode == "film" or (
             experiment_mode == "piv"
-            and (cleaning_inputs["cycle_count"] > 0 or cleaning_inputs["dry_duration_s"] > 0)
+            and (burst_inputs["burst_repetitions"] > 0 or drying_inputs["drying_duration_s"] > 0)
         ):
             # The camera output directory is changed to the current run below
             camera_inputs = config["devices"]["camera"]
@@ -410,17 +413,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # PREPARATIONS =================================================
                 # Ask for cleaning protocol
                 layer_inputs = config["film"]["layer"]
-                if config["film"]["clean_tube"]["repetitions"] > 0 and prompt_yes_no(
+                if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
                     "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
                         default=True) and pump is not None:
 
-                    # Take a picture before tube cleaning
-                    take_snapshot(camera, tcm, filename="before_tube_cleaning")
-
                     # Resolve tube-cleaning settings only when cleaning is selected
                     cleaning_tube_inputs = resolve_tube_cleaning(
-                        config["film"]["clean_tube"])
-                    config["film"]["clean_tube"] = cleaning_tube_inputs
+                        config["film"]["clean_tubes"])
+                    config["film"]["clean_tubes"] = cleaning_tube_inputs
 
                     clean_tubes(
                         pump,
@@ -443,6 +443,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # RUNS =========================================================
                 # Execute repeated runs
                 for run_idx in range(cough_inputs["nr_runs"]):
+                    print(
+                        f"Starting run {run_idx + 1}/{cough_inputs['nr_runs']}")
+
                     # Create the folder for this run and direct its images there
                     run_dir = logger.create_run_dir(
                         output_dir, run_idx + 1, cough_inputs["nr_runs"])
@@ -461,6 +464,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             empty_channel_image_path)
 
                     # Make a layer, optionally showing a live preview
+                    print("Making a liquid film layer...")
                     with layer_preview(
                         camera, tcm, plate_measurement,
                         camera_inputs["scale_mm_per_px"], enabled=live_preview,
@@ -582,16 +586,21 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     clean_channel(
                         tcm,
                         camera=camera,
-                        clean_pressure_bar=cleaning_inputs["clean_pressure_bar"],
-                        clean_valve_open_duration_s=cleaning_inputs["valve_open_duration_s"],
-                        clean_cycle_count=cleaning_inputs["cycle_count"],
-                        dry_pressure_bar=cleaning_inputs["dry_pressure_bar"],
-                        dry_duration_s=cleaning_inputs["dry_duration_s"],
-                        dry_valve_current_ma=cleaning_inputs["dry_valve_current_ma"],
+                        wetting_duration_s=wetting_inputs["wetting_duration_s"],
+                        wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
+                        wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
+                        nebuliser_fill_time_s=wetting_inputs["nebuliser_fill_time_s"],
+                        nebuliser_pressure_bar=wetting_inputs["nebuliser_pressure_bar"],
+                        burst_pressure_bar=burst_inputs["burst_pressure_bar"],
+                        burst_duration_s=burst_inputs["burst_duration_s"],
+                        burst_repetitions=burst_inputs["burst_repetitions"],
+                        drying_pressure_bar=drying_inputs["drying_pressure_bar"],
+                        drying_duration_s=drying_inputs["drying_duration_s"],
+                        drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
                     )
 
                     # Image the channel after cleaning only if cycle count > 0
-                    if cleaning_inputs["cycle_count"] > 0:
+                    if burst_inputs["burst_repetitions"] > 0:
                         take_snapshot(camera, tcm, filename="cleaned_channel")
 
             case "piv":
@@ -728,12 +737,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Run cleaning routine every run
                         clean_channel(tcm,
                                       camera=camera,
-                                      clean_pressure_bar=cleaning_inputs["clean_pressure_bar"],
-                                      clean_valve_open_duration_s=cleaning_inputs["valve_open_duration_s"],
-                                      clean_cycle_count=cleaning_inputs["cycle_count"],
-                                      dry_pressure_bar=cleaning_inputs["dry_pressure_bar"],
-                                      dry_duration_s=cleaning_inputs["dry_duration_s"],
-                                      dry_valve_current_ma=cleaning_inputs["dry_valve_current_ma"])
+                                      wetting_duration_s=wetting_inputs["wetting_duration_s"],
+                                      wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
+                                      wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
+                                      nebuliser_fill_time_s=wetting_inputs["nebuliser_fill_time_s"],
+                                      nebuliser_pressure_bar=wetting_inputs["nebuliser_pressure_bar"],
+                                      burst_pressure_bar=burst_inputs["burst_pressure_bar"],
+                                      burst_duration_s=burst_inputs["burst_duration_s"],
+                                      burst_repetitions=burst_inputs["burst_repetitions"],
+                                      drying_pressure_bar=drying_inputs["drying_pressure_bar"],
+                                      drying_duration_s=drying_inputs["drying_duration_s"],
+                                      drying_valve_current_ma=drying_inputs["drying_valve_current_ma"])
 
         # ------------------------------------------------------------------
         # 6) Finalize run and write (meta)data

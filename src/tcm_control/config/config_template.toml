@@ -40,19 +40,35 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # Intermediate pressure hold time in seconds; set together with intermediate_diff_bar.
     # intermediate_time_s =  # optional; see description
 
-    [run.cleaning]
-    # Cleaning pressure in bar.
-    clean_pressure_bar = 4.0  # optional; default: 4.0
-    # Valve-open duration in seconds.
-    valve_open_duration_s = 2.5  # optional; default: 2.5
-    # Number of cleaning cycles before drying.
-    cycle_count = 0  # optional; default: 0
-    # Drying pressure in bar; omit to use cleaning pressure.
-    # dry_pressure_bar =  # optional; see description
-    # Drying duration in seconds.
-    dry_duration_s = 0.0  # optional; default: 0.0
-    # Drying valve current in mA.
-    dry_valve_current_ma = 14.0  # optional; default: 14.0
+    [run.clean_channel]
+
+        [run.clean_channel.wetting]
+        # Wetting duration in seconds.
+        wetting_duration_s = 0.0  # optional; default: 0.0
+        # Wetting pressure in bar.
+        wetting_pressure_bar = 4.0  # optional; default: 4.0
+        # Wetting valve current in mA.
+        wetting_valve_current_ma = 14.0  # optional; default: 14.0
+        # Nebuliser filling time in seconds.
+        nebuliser_fill_time_s = 60.0  # optional; default: 60.0
+        # Nebuliser pressure in bar.
+        nebuliser_pressure_bar = 0.1  # optional; default: 0.1
+
+        [run.clean_channel.air_bursts]
+        # Number of cleaning bursts.
+        burst_repetitions = 0  # optional; default: 0
+        # Burst duration in seconds.
+        burst_duration_s = 2.5  # optional; default: 2.5
+        # Burst pressure in bar.
+        burst_pressure_bar = 4.0  # optional; default: 4.0
+
+        [run.clean_channel.drying]
+        # Drying duration in seconds.
+        drying_duration_s = 0.0  # optional; default: 0.0
+        # Drying pressure in bar; omit to use burst pressure.
+        # drying_pressure_bar =  # optional; see description
+        # Drying valve current in mA.
+        drying_valve_current_ma = 14.0  # optional; default: 14.0
 
 [film]
 # Settings used in film mode.
@@ -69,7 +85,7 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # Layer withdrawal rate in mL/min.
     # withdraw_rate_ml_min =  # prompted when required
 
-    [film.clean_tube]
+    [film.clean_tubes]
     # Initial tube-cleaning infusion volume in mL.
     # volume_ml_layer =  # prompted when required
     # Initial tube-cleaning rate in mL/min.
