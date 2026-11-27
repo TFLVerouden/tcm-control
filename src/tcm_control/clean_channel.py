@@ -1,12 +1,16 @@
 """Channel cleaning, drying and optional operator inspection."""
 
+from contextlib import nullcontext
 import time
 from typing import Optional, TYPE_CHECKING
+from tcm_utils.io_utils import wait_with_progress
+
+import cv2
 
 from tcm_control.devices.cough_machine import (
     CoughMachine, MAX_PRESSURE_BAR, DEFAULT_CLEAN_PRESSURE_BAR,
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S, DEFAULT_CLEAN_CYCLE_COUNT,
-    DEFAULT_CLEAN_DRY_DURATION_S, DEFAULT_CLEAN_DRY_VALVE_CURRENT_MA,
+    DEFAULT_CLEAN_DRYING_DURATION_S, DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
     DEFAULT_SETTLE_TIMEOUT_S, DEFAULT_SETTLE_AVG_WINDOW_S,
     DEFAULT_SETTLE_TOLERANCE_BAR, DEFAULT_SETTLE_POLL_INTERVAL_S,
 )
@@ -19,17 +23,23 @@ if TYPE_CHECKING:
 def clean_channel(
     tcm: CoughMachine,
     *,
-    clean_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
-    clean_valve_open_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
-    clean_cycle_count: int = DEFAULT_CLEAN_CYCLE_COUNT,
-    dry_pressure_bar: float | None = None,
-    dry_duration_s: float = DEFAULT_CLEAN_DRY_DURATION_S,
-    dry_valve_current_ma: float = DEFAULT_CLEAN_DRY_VALVE_CURRENT_MA,
+    wetting_duration_s: float = 0.0,
+    wetting_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    wetting_valve_current_ma: float = 14.0,
+    nebuliser_fill_time_s: float = 60.0,
+    nebuliser_pressure_bar: float = 0.1,
+    burst_repetitions: int = DEFAULT_CLEAN_CYCLE_COUNT,
+    burst_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
+    burst_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    drying_duration_s: float = DEFAULT_CLEAN_DRYING_DURATION_S,
+    drying_pressure_bar: float | None = None,
+    drying_valve_current_ma: float = DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
     settle_timeout_s: float = DEFAULT_SETTLE_TIMEOUT_S,
     settle_avg_window_s: float = DEFAULT_SETTLE_AVG_WINDOW_S,
     settle_tolerance_bar: float = DEFAULT_SETTLE_TOLERANCE_BAR,
     settle_poll_interval_s: float = DEFAULT_SETTLE_POLL_INTERVAL_S,
     echo: Optional[bool] = None,
+    show_prints: bool = True,
     camera: Optional["Camera"] = None,
     redo_on_request: bool = True,
 ) -> None:
@@ -57,30 +67,50 @@ def clean_channel(
         )
         if burst_repetitions == 0 and drying_duration_s == 0:
             return
-        attempt += 1
+        window = "Channel cleaning check"
         if camera is not None:
-            _show_cleaned_channel(camera, tcm, attempt)
-        if not redo_on_request or prompt_yes_no(
-            "Is the channel clean? [y/N] (no repeats cleaning):", default=False
-        ):
+            tcm.set_light(1.0)
+            try:
+                frame = camera.capture_frame()
+                frame = frame[::-1, :]
+            finally:
+                tcm.set_light(0)
+            cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+        try:
+            if camera is not None:
+                cv2.imshow(window, frame)
+                height, width = frame.shape[:2]
+                cv2.resizeWindow(window, width, height)
+                cv2.waitKey(1)
+            if redo_on_request:
+                clean = prompt_yes_no(
+                    "Is the channel clean? Press ENTER to continue, or 'n' to clean again:",
+                    default=True,
+                )
+            else:
+                clean = True
+                if camera is not None:
+                    print(
+                        "Close the channel cleaning check window or press a key to continue.")
+                    while True:
+                        try:
+                            visible = cv2.getWindowProperty(
+                                window, cv2.WND_PROP_VISIBLE) >= 1
+                        except cv2.error as exc:
+                            print(f"Preview window is unavailable: {exc}")
+                            break
+                        if not visible:
+                            break
+                        if cv2.waitKey(100) >= 0:
+                            break
+        finally:
+            if camera is not None:
+                try:
+                    cv2.destroyWindow(window)
+                except cv2.error as exc:
+                    print(f"Warning: Could not close preview window: {exc}")
+        if clean:
             return
-
-
-def _show_cleaned_channel(camera: "Camera", tcm: CoughMachine, attempt: int) -> None:
-    import matplotlib.pyplot as plt
-    import tifffile
-
-    from tcm_control.imaging import take_snapshot
-
-    image_path = take_snapshot(camera, tcm, filename=f"cleaned_channel_{attempt}")
-    fig, ax = plt.subplots()
-    try:
-        ax.imshow(tifffile.imread(image_path), cmap="gray")
-        ax.set_title("Cleaned channel - close window to continue")
-        ax.axis("off")
-        plt.show(block=True)
-    finally:
-        plt.close(fig)
 
 
 def _clean_once(
