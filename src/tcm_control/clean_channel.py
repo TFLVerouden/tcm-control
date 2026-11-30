@@ -72,7 +72,6 @@ def clean_channel(
             tcm.set_light(1.0)
             try:
                 frame = camera.capture_frame()
-                frame = frame[::-1, :]
             finally:
                 tcm.set_light(0)
             cv2.namedWindow(window, cv2.WINDOW_NORMAL)
@@ -84,7 +83,7 @@ def clean_channel(
                 cv2.waitKey(1)
             if redo_on_request:
                 clean = prompt_yes_no(
-                    "Is the channel clean? Press ENTER to continue, or 'n' to clean again:",
+                    "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
                     default=True,
                 )
             else:
