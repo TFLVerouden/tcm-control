@@ -139,6 +139,12 @@ chronologically to run folders only if the counts agree and the timestamps
 are unambiguous. Otherwise, new measurements are saved in
 `spraytec_unmatched` in the experiment folder and a warning is printed.
 
+After tube cleaning, film mode automatically performs a test cough before the
+experiment starts. When saving is enabled, its data is stored in
+`test_run_after_tube_cleaning`; it does not trigger external instruments or
+record OPS data and is not included in SprayTec run matching. The test is
+skipped if tube cleaning is skipped or no cleaning bursts are configured.
+
 ### Channel cleaning
 
 After each configured cleaning and drying sequence, inspect the displayed camera

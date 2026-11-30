@@ -30,7 +30,7 @@ from tcm_control.user_input import (
     set_spraytec_pos,
     wait_or_confirm_next_run,
 )
-from tcm_utils.file_dialogs import ensure_directory_path
+from tcm_utils.file_dialogs import ensure_directory_path, find_repo_root
 from tcm_utils.io_utils import (
     prompt_input,
     prompt_yes_no,
@@ -210,6 +210,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # The camera output directory is changed to the current run below
             camera_inputs = config["devices"]["camera"]
             camera_output_dir = output_dir
+            if experiment_mode == "film" and not save_data:
+                camera_output_dir = find_repo_root() / ".temp"
             camera = Camera(exposure_us=camera_inputs["camera_exposure_us"],
                             output_dir=camera_output_dir,
                             roi=camera_inputs["roi"],
@@ -413,6 +415,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # PREPARATIONS =================================================
                 # Ask for cleaning protocol
                 layer_inputs = config["film"]["layer"]
+                test_run_after_cleaning = False
                 if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
                     "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
                         default=True) and pump is not None:
@@ -424,33 +427,41 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     clean_tubes(
                         pump,
-                        camera,
                         tcm,
                         cleaning_tube_inputs,
-                        layer_inputs,
                         cleaning_inputs,
                     )
-
-                # Explicitly require operator confirmation of syringe being filled
-                if not prompt_yes_no(
-                    "Press ENTER to confirm the syringe is filled with > "
-                    f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
-                    default=True,
-                ):
-                    print("Aborted.")
-                    exit(1)
+                    test_run_after_cleaning = burst_inputs["burst_repetitions"] > 0
 
                 # RUNS =========================================================
                 # Execute repeated runs
-                for run_idx in range(cough_inputs["nr_runs"]):
-                    print(
-                        f"Starting run {run_idx + 1}/{cough_inputs['nr_runs']}")
+                for run_idx in range(-1 if test_run_after_cleaning else 0, cough_inputs["nr_runs"]):
+                    is_test_run = run_idx == -1
+                    if is_test_run:
+                        print("\nSTARTING TEST RUN AFTER TUBE CLEANING")
+                    else:
+                        if run_idx == 0:
+                            if not prompt_yes_no(
+                                "Press ENTER to confirm the syringe is filled with > "
+                                f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
+                                default=True,
+                            ):
+                                print("Aborted.")
+                                exit(1)
+                        print(
+                            f"\nSTARTING RUN {run_idx + 1}/{cough_inputs['nr_runs']}")
 
                     # Create the folder for this run and direct its images there
-                    run_dir = logger.create_run_dir(
-                        output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    if is_test_run:
+                        run_dir = output_dir / "test_run_after_tube_cleaning" if output_dir is not None else None
+                        if run_dir is not None:
+                            run_dir.mkdir()
+                    else:
+                        run_dir = logger.create_run_dir(
+                            output_dir, run_idx + 1, cough_inputs["nr_runs"])
                     if run_dir is not None:
-                        run_dirs.append(run_dir)
+                        if not is_test_run:
+                            run_dirs.append(run_dir)
                         camera_output_dir = run_dir / "camera"
                         camera.output_dir = camera_output_dir
 
@@ -490,17 +501,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Take a picture of the layer
                     final_film_image_path = take_snapshot(
                         camera, tcm, filename=f"final_film")
-                    assert plate_measurement is not None
-                    assert run_dir is not None
-                    film_height_mm, film_error_mm, contact_angle_deg, film_level_px = record_film_measurement(
-                        run_dir, empty_channel_image_path, final_film_image_path,
-                        plate_measurement, camera_inputs["scale_mm_per_px"],
-                        processed_image_filename="liquid_film_measurements.png")
-                    if film_height_mm is None or contact_angle_deg is None:
-                        print("Film measurement failed, check images and logs")
-                    else:
-                        print(
-                            f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; contact angle (deg): {contact_angle_deg:.2f}")
+                    if run_dir is not None:
+                        assert plate_measurement is not None
+                        film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
+                            run_dir, empty_channel_image_path, final_film_image_path,
+                            plate_measurement, camera_inputs["scale_mm_per_px"],
+                            processed_image_filename="liquid_film_measurements.png")
+                        if film_height_mm is None or contact_angle_deg is None:
+                            print("Film measurement failed, check images and logs")
+                        else:
+                            print(
+                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; contact angle (deg): {contact_angle_deg:.2f}")
 
                     # Wait between coughs if needed
                     if run_idx == 0:
@@ -522,7 +533,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             ],
                         )
                     # Start OPS recording
-                    if ops is not None:
+                    if ops is not None and not is_test_run:
                         assert run_dir is not None and ops_inputs is not None
                         ops.start_recording(run_dir)
                         wait_with_progress(
@@ -543,7 +554,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 run_dir, temperature, humidity)
 
                         # Start run, wait to finish, collect OPS data and receive run log
-                        if ops is not None:
+                        if is_test_run:
+                            tcm.start_run(trigger=False)
+                            tcm.wait_for_run_finished()
+                            run_log_path = tcm.receive_run_log(
+                                output_dir=run_dir,
+                                save_logs=save_data,
+                            )
+                        elif ops is not None:
                             assert ops_inputs is not None
                             ops.check_recording()
                             tcm.start_run()
@@ -562,7 +580,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 save_logs=save_data,
                             )
                     finally:
-                        if ops is not None:
+                        if ops is not None and not is_test_run:
                             ops.stop_if_recording()
 
                     # POST-RUN =================================================
@@ -597,6 +615,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
+                        redo_on_request=True,
                     )
 
                     # Image the channel after cleaning only if cycle count > 0

@@ -17,7 +17,6 @@ from ..logger import copy_flow_curve, create_labeled_csv_filename, run_dir_name
 DEFAULT_FLOWCURVE_DIR = Path(__file__).resolve().parent.parent / "flow_curves"
 DEFAULT_RUN_LOG_DIR = Path(".logs")
 MAX_PRESSURE_BAR = 7.2
-# TODO: Adjust these defaults.
 DEFAULT_CLEAN_PRESSURE_BAR = 4.0
 DEFAULT_CLEAN_VALVE_OPEN_DURATION_S = 2.5
 DEFAULT_CLEAN_DRYING_DURATION_S = 0.0
@@ -677,11 +676,15 @@ class CoughMachine(PoFSerialDevice):
         return reply or ""
 
     # COUGH
-    def start_run(self) -> None:
-        """Send `R` to start the loaded dataset without waiting for log export."""
+    def start_run(self, trigger: bool = True) -> None:
+        """Start the loaded dataset, optionally suppressing external triggers."""
         print("Starting cough")
-        if not self.write("R"):
-            raise RuntimeError("Failed to send R command")
+        if trigger:
+            if not self.write("R"):
+                raise RuntimeError("Failed to send R command")
+        else:
+            if not self.write("R-"):
+                raise RuntimeError("Failed to send R- command")
 
     def wait_for_run_finished(
         self,
