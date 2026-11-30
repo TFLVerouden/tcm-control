@@ -138,6 +138,11 @@ measurements are exported after the experiment and matched
 chronologically to run folders only if the counts agree and the timestamps
 are unambiguous. Otherwise, new measurements are saved in
 `spraytec_unmatched` in the experiment folder and a warning is printed.
+For saved SprayTec experiments, set `ssop_file_path` and `smea_file_path` under
+`[devices.spraytec]`, or leave them empty to select the files. The SSOP is copied
+to the experiment's `spraytec` folder during setup; the SMEA is copied there
+after recording, before comments. Source and copied paths are recorded in
+metadata. SMEA files larger than 100 MB produce a warning before copying.
 
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
