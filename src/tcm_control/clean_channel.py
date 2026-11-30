@@ -32,7 +32,7 @@ def clean_channel(
     echo: Optional[bool] = None,
     camera: Optional["Camera"] = None,
     redo_on_request: bool = True,
-) -> None:
+) -> int:
     """Clean and dry the channel, optionally showing images and repeating."""
     attempt = 0
     while True:
@@ -51,14 +51,14 @@ def clean_channel(
             echo=echo,
         )
         if clean_cycle_count == 0 and dry_duration_s == 0:
-            return
+            return attempt
         attempt += 1
         if camera is not None:
             _show_cleaned_channel(camera, tcm, attempt)
         if not redo_on_request or prompt_yes_no(
             "Is the channel clean? [y/N] (no repeats cleaning):", default=False
         ):
-            return
+            return attempt
 
 
 def _show_cleaned_channel(camera: "Camera", tcm: CoughMachine, attempt: int) -> None:
