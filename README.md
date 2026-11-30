@@ -263,6 +263,8 @@ background and final snapshots and saved final measurement are unchanged.
 During layer creation, additional TIFF snapshots are saved after infusion,
 after the intermediate settling period, and after withdrawal, whether or not
 live preview is enabled. They use the camera's current output directory.
+When film data saving is disabled, snapshots are temporary and removed after
+the experiment, including when live preview is enabled.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are not saved. A desktop display is required.
