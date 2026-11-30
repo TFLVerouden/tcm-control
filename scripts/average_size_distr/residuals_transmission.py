@@ -9,7 +9,7 @@ from tcm_control.processing.spraytec_processing import (
     export_spraytec_metadata_json,
     load_spraytec_csvs,
 )
-from tcm_utils.io_utils import ask_directory
+from tcm_utils.io_utils import pick_folder
 
 # ------------------------------
 # Simple settings (edit these)
@@ -65,7 +65,7 @@ def process_experiment(experiment_dir: Path) -> tuple[int, Path, Path]:
 
 def main() -> int:
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="residuals_transmission_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,

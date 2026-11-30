@@ -9,7 +9,7 @@ from tcm_control.processing.spraytec_processing import (
 )
 from tcm_control.processing.spraytec_plotting import time_average_distribution
 from tcm_control.processing.common import get_processed_dir
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 
 # ------------------------------
 # Simple settings (edit these)
@@ -28,7 +28,7 @@ def main() -> int:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
 
     if EXPERIMENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="average_spraytec_experiment_dir",
             title="Select experiment directory",
             start=Path(__file__).resolve().parent,

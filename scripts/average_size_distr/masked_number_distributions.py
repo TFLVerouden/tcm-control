@@ -8,14 +8,14 @@ import numpy as np
 import pandas as pd
 import traceback
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import make_minimal_progress_bar
 from tcm_control.processing.common import get_processed_dir
 from tcm_control.processing.spraytec_processing import load_spraytec_csvs
 from tcm_control.processing.spraytec_plotting import time_average_distribution
 
-#a combination of cv_reader and average_spraytec_multiple, but now the cv values are masked to find the 
-#times over which the number densities are averaged. 
+# a combination of cv_reader and average_spraytec_multiple, but now the cv values are masked to find the
+# times over which the number densities are averaged.
 
 # Simple settings (edit these)
 # ------------------------------
@@ -28,25 +28,27 @@ CSV_PATTERN = "spraytec*.csv"
 # Suffix used to find cv_ppm CSVs inside each <experiment>/processed/ folder.
 CV_CSV_SUFFIX = "_time_dependent_columns.csv"
 
-INTERVAL_MS = (0,700)
-OUTLIER_THRESHOLD = 3.0  # runs more than this many std above the median mean are considered outliers and will be removed from the final average.
+INTERVAL_MS = (0, 700)
+# runs more than this many std above the median mean are considered outliers and will be removed from the final average.
+OUTLIER_THRESHOLD = 3.0
 
 CV_TARGET_COLUMN = "cv_ppm"
 TIME_COLUMN_CANDIDATES = ["time_s", "time", "time [s]", "time(s)"]
 # SprayTec time column name (as used inside measurement_df).
-SPRAYTEC_TIME_COLUMN = "Date-Time" 
+SPRAYTEC_TIME_COLUMN = "Date-Time"
 # SprayTec trigger column name.
 SPRAYTEC_TRIGGER_COLUMN = "Trigger"
 
 
 MASK_MODE = "time"  # "cv" or "time"
 
-#threshold for masking cv values. Only number density values corresponding to cv values above this threshold will be averaged.
+# threshold for masking cv values. Only number density values corresponding to cv values above this threshold will be averaged.
 CV_THRESHOLD = 5
 
-#threshold for masking time values. Only number density values corresponding to time values within this threshold (in ms) will be averaged.
-TIME_THRESHOLD_MS = (0, 60)  #get range from preliminary cv-time plots
+# threshold for masking time values. Only number density values corresponding to time values within this threshold (in ms) will be averaged.
+TIME_THRESHOLD_MS = (0, 60)  # get range from preliminary cv-time plots
 # ------------------------------
+
 
 def _first_existing(candidates: list[str], available_columns: list[str]) -> str | None:
     normalized_to_original = {
@@ -58,6 +60,7 @@ def _first_existing(candidates: list[str], available_columns: list[str]) -> str 
             return resolved
     return None
 
+
 def _extract_run_key(path: Path) -> str:
     """
     Extract a shared stem key from a filename so that SprayTec and cv CSVs
@@ -68,7 +71,8 @@ def _extract_run_key(path: Path) -> str:
     stem = re.sub(r"_time_dependent_columns$", "", stem, flags=re.IGNORECASE)
     stem = re.sub(r"_spraytec.*$", "", stem, flags=re.IGNORECASE)
     return stem
- 
+
+
 def _parse_spraytec_datetime(series: pd.Series) -> pd.Series:
     """
     Parse the SprayTec absolute datetime column, e.g. "13 May 2026 14:51:55.4441",
@@ -93,7 +97,7 @@ def _trigger_relative_ms(df: pd.DataFrame) -> np.ndarray:
     relative_ms = (datetimes - t0).dt.total_seconds() * 1000.0
     return relative_ms.to_numpy(float)
 
- 
+
 def _mean_cv_for_run(cv_csv: Path) -> float | None:
     """
     Return the mean cv_ppm value across the entire run CSV, or None if the
@@ -104,21 +108,24 @@ def _mean_cv_for_run(cv_csv: Path) -> float | None:
     except Exception as exc:
         print(f"    [cv] Cannot read {cv_csv.name}: {exc}")
         return None
- 
+
     if df.empty:
         return None
- 
+
     cv_col = _first_existing([CV_TARGET_COLUMN], list(df.columns))
     if cv_col is None:
         print(f"    [cv] '{CV_TARGET_COLUMN}' not found in {cv_csv.name}")
         return None
- 
-    values = pd.to_numeric(df[cv_col], errors="coerce").dropna().to_numpy(float)
+
+    values = pd.to_numeric(
+        df[cv_col], errors="coerce").dropna().to_numpy(float)
     values = values[np.isfinite(values)]
     if values.size == 0:
         return None
- 
+
     return float(np.mean(values))
+
+
 def load_cv_data(cv_csv: Path) -> tuple[np.ndarray, np.ndarray] | None:
     try:
         df = pd.read_csv(cv_csv)
@@ -142,7 +149,8 @@ def load_cv_data(cv_csv: Path) -> tuple[np.ndarray, np.ndarray] | None:
     # Drop NaNs jointly so both arrays stay the same length
     combined = pd.DataFrame({"t_ms": t_ms, "cv": cv_values}).dropna()
 
-    mask = (combined["t_ms"] >= INTERVAL_MS[0]) & (combined["t_ms"] <= INTERVAL_MS[1])
+    mask = (combined["t_ms"] >= INTERVAL_MS[0]) & (
+        combined["t_ms"] <= INTERVAL_MS[1])
     t_ms_masked = combined.loc[mask, "t_ms"].to_numpy(float)
     cv_masked = combined.loc[mask, "cv"].to_numpy(float)
 
@@ -151,6 +159,7 @@ def load_cv_data(cv_csv: Path) -> tuple[np.ndarray, np.ndarray] | None:
         return None
 
     return t_ms_masked[valid], cv_masked[valid]
+
 
 def mask_data(
     spraytec_data: dict[str, Any],
@@ -194,7 +203,8 @@ def mask_data(
     filtered_data = dict(spraytec_data)
     filtered_data["measurement_df"] = df
     return filtered_data
- 
+
+
 def mask_data_by_time(
     spraytec_data: dict[str, Any],
 ) -> dict[str, Any]:
@@ -222,6 +232,7 @@ def mask_data_by_time(
     filtered_data["measurement_df"] = df.loc[frame_mask].reset_index(drop=True)
     return filtered_data
 
+
 def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
     candidate = experiment_dir / "spraytec"
     spraytec_dir = candidate if candidate.exists(
@@ -230,17 +241,19 @@ def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
     processed_dir = get_processed_dir(experiment_dir)
 
     if MASK_MODE == "cv":
-        dir_name = (f"spraytec_averages_masked_{int(CV_THRESHOLD)}_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms")
+        dir_name = (
+            f"spraytec_averages_masked_{int(CV_THRESHOLD)}_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms")
     else:
-        dir_name = (f"spraytec_averages_masked_time_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms")
+        dir_name = (
+            f"spraytec_averages_masked_time_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms")
     output_dir = get_processed_dir(experiment_dir) / dir_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
     spraytec_data_list = load_spraytec_csvs(spraytec_dir, pattern=CSV_PATTERN)
 
     if not spraytec_data_list:
-     return {"runs_with_cv": 0, "runs_without_cv": 0, "status": "no_data"}
-    
+        return {"runs_with_cv": 0, "runs_without_cv": 0, "status": "no_data"}
+
 # --- build a map: run_key -> cv CSV path ---
     cv_csvs: dict[str, Path] = {}
     for cv_path in sorted(processed_dir.rglob("*.csv")):
@@ -248,8 +261,8 @@ def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
             key = _extract_run_key(cv_path)
             cv_csvs[key] = cv_path
 
-    runs_with_cv=0
-    runs_without_cv=0        
+    runs_with_cv = 0
+    runs_without_cv = 0
 
     for spraytec_data in spraytec_data_list:
         stec_path = Path(spraytec_data["file_path"])
@@ -259,13 +272,15 @@ def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
         if MASK_MODE == "cv":
             cv_csv = cv_csvs.get(run_key)
             if cv_csv is None:
-                print(f"    No matching cv CSV for key '{run_key}' — run skipped.")
+                print(
+                    f"    No matching cv CSV for key '{run_key}' — run skipped.")
                 runs_without_cv += 1
                 continue
 
             cv_series = load_cv_data(cv_csv)
             if cv_series is None:
-                print(f"    Could not load cv data from {cv_csv.name} — run skipped.")
+                print(
+                    f"    Could not load cv data from {cv_csv.name} — run skipped.")
                 runs_without_cv += 1
                 continue
 
@@ -276,16 +291,15 @@ def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
             filtered_data = mask_data_by_time(spraytec_data)
 
         else:
-            raise ValueError(f"Unknown MASK_MODE: '{MASK_MODE}'. Use 'cv' or 'time'.")
-
-        
+            raise ValueError(
+                f"Unknown MASK_MODE: '{MASK_MODE}'. Use 'cv' or 'time'.")
 
         mask_label = f"cv{int(CV_THRESHOLD)}" if MASK_MODE == "cv" else f"time{TIME_THRESHOLD_MS[0]}-{TIME_THRESHOLD_MS[1]}ms"
         stem = stec_path.stem
 
         time_average_distribution(
             spraytec_data=filtered_data,
-            start_time_ms=INTERVAL_MS[0],   
+            start_time_ms=INTERVAL_MS[0],
             end_time_ms=INTERVAL_MS[1],
             trigger_column="Trigger",
             export_csv=True,
@@ -296,15 +310,14 @@ def process_experiment(experiment_dir: Path) -> dict[str, str | int]:
             output_dir=output_dir,
         )
     return {"runs_with_cv": runs_with_cv, "runs_without_cv": runs_without_cv, "status": "success"}
- 
 
 
 def main() -> int:
     if INTERVAL_MS[1] <= INTERVAL_MS[0]:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
- 
+
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="average_spraytec_cv_masked_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,
@@ -315,10 +328,10 @@ def main() -> int:
         parent_dir = Path(selected).expanduser().resolve()
     else:
         parent_dir = Path(PARENT_DIR).expanduser().resolve()
- 
+
     if not parent_dir.exists() or not parent_dir.is_dir():
         raise FileNotFoundError(f"Parent directory not found: {parent_dir}")
- 
+
     experiment_dirs = sorted(
         p for p in parent_dir.iterdir()
         if p.is_dir() and not p.name.lower().startswith("processed")
@@ -326,15 +339,14 @@ def main() -> int:
     if not experiment_dirs:
         print(f"No subfolders found in: {parent_dir}")
         return 1
- 
+
     print(f"Found {len(experiment_dirs)} experiment folder(s) in: {parent_dir}")
     print(f"cv_ppm frame threshold : cv_ppm > {CV_THRESHOLD} ppm")
     print(f"Averaging interval     : {INTERVAL_MS[0]}–{INTERVAL_MS[1]} ms\n")
- 
+
     all_results: list[dict[str, str | int] | tuple[int, Path, Path]] = []
     failed: list[tuple[Path, str]] = []
 
- 
     for experiment_dir in experiment_dirs:
         print(f"\n{'='*60}")
         print(f"Experiment: {experiment_dir.name}")
@@ -346,24 +358,23 @@ def main() -> int:
             failed.append((experiment_dir, str(exc)))
             print(f"  ERROR: {exc}")
             traceback.print_exc()
- 
- 
+
     # Filter to only dict results
     dict_results = [r for r in all_results if isinstance(r, dict)]
-    
-    print(f"Runs with cv data      : {sum(int(r['runs_with_cv']) for r in dict_results)}")
-    print(f"Runs skipped (no cv)   : {sum(int(r['runs_without_cv']) for r in dict_results)}")
-    
+
+    print(
+        f"Runs with cv data      : {sum(int(r['runs_with_cv']) for r in dict_results)}")
+    print(
+        f"Runs skipped (no cv)   : {sum(int(r['runs_without_cv']) for r in dict_results)}")
+
     if failed:
         print("\nFailed experiments:")
         for folder, error in failed:
             print(f"  - {folder.name}: {error}")
         return 2
-    
+
     return 0
- 
- 
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
-
-

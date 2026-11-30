@@ -8,7 +8,7 @@ try:
 except ImportError:
     winsound = None
 
-from tcm_utils.file_dialogs import ask_open_file, find_repo_root
+from tcm_utils.file_dialogs import pick_file, find_repo_root
 from tcm_utils.io_utils import make_minimal_progress_bar
 
 from .base_serial import PoFSerialDevice
@@ -626,7 +626,7 @@ class CoughMachine(PoFSerialDevice):
 
         # If no path was provided or stored, fall back to the file picker dialog.
         if self._flowcurve_csv_path is None:
-            self._flowcurve_csv_path = ask_open_file(
+            self._flowcurve_csv_path = pick_file(
                 key="flow_curve_csv",
                 title="Select flow curve CSV",
                 filetypes=(("CSV files", "*.csv"), ("All files", "*.*")),

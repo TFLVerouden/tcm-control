@@ -17,7 +17,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from tcm_utils.io_utils import (
-    ask_open_file,
+    pick_file,
     make_minimal_progress_bar,
     prompt_yes_no,
 )
@@ -109,7 +109,7 @@ class SprayTec:
 
         # If no path is supplied, ask the user to pick the current SprayTec append file.
         if candidate is None:
-            selected_path = ask_open_file(
+            selected_path = pick_file(
                 key="spraytec_append_file",
                 title="Select SprayTec append file",
                 filetypes=[
@@ -246,7 +246,8 @@ class SprayTec:
                 run_paths_by_block: dict[str, Path] = {}
                 if run_dirs is not None:
                     if self.experiment_dir is None:
-                        raise ValueError("An experiment directory is required to assign SprayTec runs.")
+                        raise ValueError(
+                            "An experiment directory is required to assign SprayTec runs.")
                     eligible = [
                         block for block in blocks
                         if start_dt is None or (
@@ -254,15 +255,18 @@ class SprayTec:
                         )
                     ]
                     previously_copied = any(
-                        previous_rows.get(block.block_id, {}).get("copied_to_experiment") == "1"
+                        previous_rows.get(block.block_id, {}).get(
+                            "copied_to_experiment") == "1"
                         for block in eligible
                     )
                     times = [block.timestamp_dt for block in eligible]
                     if (len(eligible) == len(run_dirs) and not previously_copied
                             and None not in times and len(set(times)) == len(times)):
-                        ordered = sorted(eligible, key=lambda block: block.timestamp_dt or datetime.min)
+                        ordered = sorted(
+                            eligible, key=lambda block: block.timestamp_dt or datetime.min)
                         run_paths_by_block = {
-                            block.block_id: Path(run_dir).resolve() / EXPERIMENT_SPRAYTEC_SUBDIR
+                            block.block_id: Path(run_dir).resolve(
+                            ) / EXPERIMENT_SPRAYTEC_SUBDIR
                             for block, run_dir in zip(ordered, run_dirs)
                         }
                     else:
@@ -432,7 +436,7 @@ class SprayTec:
                     current_size_mb = append_file_size_bytes / (1024 * 1024)
                     archive_now = prompt_yes_no(
                         "SprayTec append file is large "
-                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now (press ENTER for yes or type 'n')?",
+                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now? (press ENTER for yes or type 'n')?",
                         default=True,
                     )
                     if archive_now:
@@ -453,7 +457,7 @@ class SprayTec:
                     print(f"SprayTec debug: {err}")
 
                 retry_now = prompt_yes_no(
-                    "Retry SprayTec append-file parsing now (press ENTER for yes or type 'n')?",
+                    "Retry SprayTec append-file parsing now? (press ENTER for yes or type 'n')",
                     default=True,
                 )
                 if retry_now:
@@ -577,7 +581,7 @@ def _apply_min_rows_filter(
     should_reject = prompt_yes_no(
         "SprayTec: found "
         f"{len(short_blocks)} block(s) with fewer than {min_rows_per_block} row(s). "
-        "Reject these short outputs (press ENTER for yes or type 'n')?",
+        "Reject these short outputs? (press ENTER for yes or type 'n')",
         default=True,
     )
     if not should_reject:

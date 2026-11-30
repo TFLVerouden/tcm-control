@@ -7,7 +7,7 @@ from typing import Any
 
 # This script assumes an editable install. Install once from repo root: `pip install -e .`
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import prompt_input, prompt_yes_no
 
 
@@ -168,7 +168,7 @@ def update_additional_folder_references(
 
 
 def main() -> int:
-    selected = ask_directory(
+    selected = pick_folder(
         key="rename_experiment_folder_selected_dir",
         title="Select experiment folder to rename",
         start=Path(__file__).resolve().parent,

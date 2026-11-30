@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 
-from tcm_utils.file_dialogs import ask_open_file, ensure_directory_path
+from tcm_utils.file_dialogs import pick_file, ensure_directory_path
 from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
 from tcm_control.devices.ops import MAX_RECORDING_S, validate_bin_boundaries
@@ -483,7 +483,7 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     """Load TOML, resolve applicable required settings, and return runtime values."""
     if config_path is None:
         default_dir = Path(__file__).resolve().parent / "config"
-        config_path = ask_open_file(
+        config_path = pick_file(
             key="tcm_experiment_config", title="Select experiment config TOML",
             filetypes=(("TOML files", "*.toml"), ("All files", "*.*")),
             default_dir=default_dir, start=default_dir,

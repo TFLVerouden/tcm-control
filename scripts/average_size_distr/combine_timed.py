@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import make_minimal_progress_bar
 from tcm_utils.plot_style import add_label, append_unit_to_last_ticklabel, use_tcm_poster_style
 from tcm_utils.cvd_check import get_color, set_cvd_friendly_colors
@@ -76,7 +76,7 @@ def main() -> int:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
 
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="combine_timed_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,

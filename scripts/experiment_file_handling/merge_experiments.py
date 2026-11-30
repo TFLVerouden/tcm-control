@@ -7,13 +7,15 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import prompt_input, prompt_yes_no
 
 
 INVALID_FOLDER_CHARS = re.compile(r"[<>:\"/\\|?*\x00]")
 
 # hallo
+
+
 def is_valid_folder_name(name: str) -> tuple[bool, str | None]:
     # Keep folder-name validation conservative so merged output is portable.
     if name == "":
@@ -29,7 +31,7 @@ def is_valid_folder_name(name: str) -> tuple[bool, str | None]:
 
 def main() -> int:
     # 1) Ask the user to select multiple experiment folders.
-    selected = ask_directory(
+    selected = pick_folder(
         key="merge_experiment_folders_selected_dirs",
         title="Select experiment folders to merge",
         start=Path(__file__).resolve().parent,

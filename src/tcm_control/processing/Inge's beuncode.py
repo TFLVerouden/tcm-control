@@ -8,7 +8,7 @@ import pandas as pd
 from natsort import natsorted
 from tcm_utils.plot_style import plot_binned_area, set_log_axes, use_tcm_poster_style, append_unit_to_last_ticklabel
 from tcm_utils.cvd_check import set_cvd_friendly_colors
-from tcm_utils.io_utils import ask_directory
+from tcm_utils.io_utils import pick_folder
 import scipy.signal as scip
 import numpy as np
 from tcm_control.processing import PROCESSED_SUBDIR_NAME
@@ -83,7 +83,8 @@ def _to_volume_distribution_percent(
     *,
     context_label: str,
 ) -> np.ndarray:
-    y_number = np.nan_to_num(np.asarray(y_number_percent, dtype=float), nan=0.0)
+    y_number = np.nan_to_num(np.asarray(
+        y_number_percent, dtype=float), nan=0.0)
     x_edges = np.asarray(x_edges_um, dtype=float)
 
     if len(x_edges) != len(y_number) + 1:
@@ -434,12 +435,13 @@ def _averaging(loaded_results, plots_root, averaging_time, t_droplet) -> None:
     output_path_vol = plots_root / "volume_distributions_averaged_interval.pdf"
     fig_vol.savefig(output_path_vol)
     plt.close(fig_vol)
-    print(f"Saved combined average volume distribution plot: {output_path_vol}")
+    print(
+        f"Saved combined average volume distribution plot: {output_path_vol}")
 
 
 def main() -> int:
     default_input_dir = SOURCE_PYTHON / "tcm_control" / "example_spraytec_data"
-    selected_dir = ask_directory(
+    selected_dir = pick_folder(
         key="spraytec_data_dir",
         title="Select directory with Spraytec CSV files",
         default_dir=default_input_dir,

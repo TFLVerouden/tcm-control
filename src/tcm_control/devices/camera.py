@@ -8,7 +8,7 @@ import numpy as np
 import tifffile
 from ximea import xiapi
 from tcm_control.devices import CoughMachine
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.time_utils import timestamp_str
 
 
@@ -72,7 +72,7 @@ class Camera:
         self.output_dir = (
             Path(output_dir).expanduser().resolve()
             if output_dir is not None
-            else ask_directory(key="tcm_camera_output_dir", title="Select output directory for camera snapshot")
+            else pick_folder(key="tcm_camera_output_dir", title="Select output directory for camera snapshot")
         )
         self.output_dir.mkdir(parents=True, exist_ok=True)
 

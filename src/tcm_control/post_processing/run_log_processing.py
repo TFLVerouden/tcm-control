@@ -24,7 +24,7 @@ def plot_run_log(
 ) -> Path | None:
     # If no path provided, ask the user to select a run log CSV file.
     if run_log_path is None:
-        run_log_path = ask_open_file(
+        run_log_path = pick_file(
             key="plot_run_log_csv",
             title="Select run log CSV file",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]
@@ -144,7 +144,7 @@ def plot_cough_machine_timing(
 
     # If no path provided, ask the user to select a run log CSV file.
     if run_log_path is None:
-        run_log_path = ask_open_file(
+        run_log_path = pick_file(
             key="plot_run_log_csv",
             title="Select run log CSV file",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]
