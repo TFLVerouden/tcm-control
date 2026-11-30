@@ -1,7 +1,7 @@
 from pathlib import Path
 import csv
 from typing import Optional
-from tcm_utils.file_dialogs import ask_open_file
+from tcm_utils.file_dialogs import pick_file
 from tcm_utils.plot_style import (
     use_tcm_poster_style,
     append_unit_to_last_ticklabel,
@@ -183,6 +183,7 @@ def plot_cough_machine_timing(
     ax.set_xlim(-max_abs - 10, max_abs + 10)
 
     set_grid(ax, mode="both")
+    append_unit_to_last_ticklabel(ax, axis="x", unit="μs")
 
     plot_path: Path | None = None
 
@@ -198,7 +199,6 @@ def plot_cough_machine_timing(
         plt.close(fig)
 
     return plot_path
-    return
 
 
 def _read_run_log_rows(
