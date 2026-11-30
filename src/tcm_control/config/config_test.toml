@@ -82,8 +82,10 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    enabled = false  # optional; default: false
-    # append_file_path =  # optional; see description
+    enabled = true  # optional; default: false
+    append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt" # optional; see description
+    ssop_file_path = ""  # leave empty to select the SSOP file
+    smea_file_path = ""  # leave empty to select the SMEA file
 
     [devices.ops]
     # Enable OPS recording in film mode.

@@ -114,6 +114,8 @@ enabled = true
 
 # SprayTec append file; leave empty to select it.
 append_file_path = "C:/Users/Public/Documents/Malvern Instruments/Spraytec/Export Data/SPRAYTEC_APPEND_FILE.txt" # keep empty to trigger file dialog
+ssop_file_path = "" # keep empty to select the SSOP file
+smea_file_path = "" # keep empty to select the SMEA file
 
 [geometry.spraytec]
 # Trachea bottom height in mm.

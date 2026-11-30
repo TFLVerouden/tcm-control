@@ -151,6 +151,10 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     enabled = false  # optional; default: false
     # SprayTec append file; leave empty to select it.
     # append_file_path =  # optional; see description
+    # SprayTec SSOP file; leave empty to select it.
+    # ssop_file_path =  # optional; see description
+    # SprayTec SMEA file; leave empty to select it.
+    # smea_file_path =  # optional; see description
 
     [devices.ops]
     # Enable OPS recording in film mode.

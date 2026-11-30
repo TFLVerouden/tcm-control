@@ -350,10 +350,14 @@ class SprayTec(Settings):
         "Enable SprayTec recording in film mode.", default=False)
     append_file_path: str | None = setting(
         "SprayTec append file; leave empty to select it.")
+    ssop_file_path: str | None = setting(
+        "SprayTec SSOP file; leave empty to select it.")
+    smea_file_path: str | None = setting(
+        "SprayTec SMEA file; leave empty to select it.")
 
-    @field_validator("append_file_path")
+    @field_validator("append_file_path", "ssop_file_path", "smea_file_path")
     @classmethod
-    def normalize_append_path(cls, value: str | None) -> str | None:
+    def normalize_file_path(cls, value: str | None) -> str | None:
         return value.strip().replace("\\", "/") or None if value is not None else None
 
 
@@ -469,7 +473,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
     except tomllib.TOMLDecodeError:
         # Preserve support for Windows paths entered without escaped backslashes.
         sanitized = re.sub(
-            r'(^\s*(?:series_directory|append_file_path)\s*=\s*")([^"\n]*)(")',
+            r'(^\s*(?:series_directory|append_file_path|ssop_file_path|smea_file_path)\s*=\s*")([^"\n]*)(")',
             lambda match: match.group(
                 1) + match.group(2).replace("\\", "/") + match.group(3),
             text, flags=re.MULTILINE,

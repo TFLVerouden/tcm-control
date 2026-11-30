@@ -297,6 +297,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             prompt_yes_no(
                 "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",
                 default=True)
+            if output_dir is not None:
+                spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["ssop_file_path"], file_type="ssop")
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
@@ -782,6 +785,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 show_reading=True,
             )
             time_finish = timestamp_str()
+
+            if record_droplet_size_spraytec:
+                assert spraytec is not None
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
 
             # Collect comments
             comments = ask_user_for_comments(output_dir=output_dir)
