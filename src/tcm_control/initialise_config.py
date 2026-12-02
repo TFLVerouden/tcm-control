@@ -361,12 +361,15 @@ class SprayTec(Settings):
         return value.strip().replace("\\", "/") or None if value is not None else None
 
 
+# OPS position keys are numbered: position_ops1, position_ops2, ...
 OPS_POSITION_KEY = re.compile(r"position_ops([1-9][0-9]*)")
 
 
 class OPSGeometry(Settings):
     """One ``position_ops<N>`` key per OPS; each key enables that device."""
+    # The number of OPS units is free, so keys are not fixed fields
     model_config = ConfigDict(extra="allow")
+    # Extra lines for the generated template, since there are no fields to render
     template_lines: ClassVar[tuple[str, ...]] = (
         "# Position description per OPS, one key per device (position_ops1, position_ops2, ...);",
         "# leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].",
@@ -378,17 +381,18 @@ class OPSGeometry(Settings):
     def check_position_keys(cls, value: Any) -> Any:
         if not isinstance(value, dict):
             return value
-        for key, item in value.items():
+        # Only numbered position keys are allowed; descriptions are stripped
+        for key in value:
             if not OPS_POSITION_KEY.fullmatch(key):
                 raise ValueError(
-                    f"Unexpected key {key!r}; use position_ops1, position_ops2, ...")
-            if not isinstance(item, str):
-                raise ValueError(f"{key} must be a string.")
-        return {key: item.strip() for key, item in value.items()}
+                    f"Unexpected key {key!r} in [geometry.ops]; "
+                    "use position_ops1, position_ops2, ...")
+        return {key: str(item).strip() for key, item in value.items()}
 
 
 def ops_positions(geometry: dict[str, Any]) -> dict[str, str]:
     """Return ``{"OPS<N>": position}`` for each configured OPS, ordered by N."""
+    # Sort on the number itself, so OPS10 comes after OPS2
     numbered = sorted(
         (int(match.group(1)), value) for key, value in geometry.items()
         if (match := OPS_POSITION_KEY.fullmatch(key)))
@@ -558,6 +562,7 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
         contexts.add("film")
         if config.devices.ops.enabled:
             contexts.add("ops")
+            # At least one OPS must be listed for OPS recording to make sense
             if not ops_positions(config.geometry.ops.model_dump()):
                 raise ValueError(
                     "OPS is enabled but [geometry.ops] lists no devices; "
@@ -618,6 +623,7 @@ def render_config_template(*, include_comments: bool = True) -> str:
                     if include_comments:
                         line += f"  # optional; default: {default}"
                     lines.append(line)
+        # Sections without fixed fields (e.g. geometry.ops) supply their own lines
         for line in getattr(model, "template_lines", ()):
             if include_comments or not line.startswith("#"):
                 lines.append(f"{indent}{line}")

@@ -422,6 +422,7 @@ def build_run_metadata(
                 "cough_machine": tcm.metadata(),
                 "pump": pump.metadata() if pump is not None else None,
                 "camera": camera.metadata() if camera is not None else None,
+                # One entry per OPS, with its position from [geometry.ops]
                 "ops": {
                     device.name: {
                         **device.metadata(),

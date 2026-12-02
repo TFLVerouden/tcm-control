@@ -69,10 +69,13 @@ def resolve_ip_address(name: str) -> str:
     The key is the lower-case device name (e.g. ``ops1``). A missing address is
     prompted for and stored for next time.
     """
+    # Always use the control repo's .config, wherever the script is started from
     key = name.lower()
     location = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_SECTION,
                 "start": Path(__file__), "prefer_cwd": False}
     stored = read_repo_config_value(key, **location)
+
+    # Use the stored address, or ask until a valid one is entered and save it
     while True:
         address = (stored or prompt_input(
             f"Enter the IP address of {name} and press ENTER: ",
