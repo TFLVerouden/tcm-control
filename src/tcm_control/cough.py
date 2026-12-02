@@ -299,15 +299,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             print(
                 f"SprayTec append file: {spraytec_inputs['append_file_path']}")
 
-            spraytec_laser_intensity = prompt_input("Enter SprayTec laser intensity (%) and press ENTER: ",
+            if output_dir is not None:
+                spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["ssop_file_path"], file_type="ssop")
+
+            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
 
             prompt_yes_no(
                 "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",
                 default=True)
-            if output_dir is not None:
-                spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["ssop_file_path"], file_type="ssop")
 
         # Record every OPS continuously from here on, then zero-measure each
         # one in turn (a single zero filter is moved between devices)
@@ -323,7 +324,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Zero-measure the OPS units one by one, skipping those already done
             for ops in ops_devices:
                 zero_done = prompt_yes_no(
-                    f"Has a zero measurement already been done on {ops.name}? "
+                    f"Has a zero measurement already been done on {ops.name} today? "
                     "(press ENTER to confirm, type 'n' to record one now)",
                     default=True)
                 if zero_done:

@@ -393,7 +393,7 @@ def measure_film_frame(
         if details is not None:
             details["film_height_failure"] = str(exc)
         if warn_on_failure:
-            print(f"Warning: Film thickness measurement failed: {exc}")
+            print(f"Warning: Film thickness measurement failed. {exc}")
 
     contact_x = contact_angle_deg = None
     contact_y = None
