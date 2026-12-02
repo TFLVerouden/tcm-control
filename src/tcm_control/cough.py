@@ -17,7 +17,10 @@ from tcm_control.interrupt_handling import (
 )
 
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.size_distribution_plots import plot_size_distribution
+from tcm_control.post_processing.size_distribution_plots import (
+    plot_accumulated_ops_size_distribution,
+    plot_ops_counts_in_time,
+)
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
     make_liquid_film,
@@ -343,7 +346,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 prefix = ops.name.lower()
                 zero_path = ops.extract_zero(
                     ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
-                plot_size_distribution(
+                plot_accumulated_ops_size_distribution(
                     zero_path, ops.bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
                     title=f"{ops.name} zero measurement",
@@ -634,14 +637,18 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             label="Recording OPS after cough...",
                         )
                         # Save and plot each OPS's data around the trigger
+                        ops_paths = []
                         for ops in ops_devices:
                             prefix = ops.name.lower()
                             ops_path = ops.extract_around_trigger(
                                 run_dir / f"{prefix}.csv",
                                 ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
-                            plot_size_distribution(
+                            plot_accumulated_ops_size_distribution(
                                 ops_path, ops.bin_boundaries_um,
-                                output_path=run_dir / f"{prefix}.pdf")
+                                output_path=run_dir / f"{prefix}_accumulated.pdf")
+                            ops_paths.append(ops_path)
+                        # Plot the total counts of all OPS units in time in one figure
+                        plot_ops_counts_in_time(ops_paths, output_dir=run_dir)
                     else:
                         run_log_path = tcm.run(
                             output_dir=run_dir,

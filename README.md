@@ -200,7 +200,10 @@ with a `time_since_trigger_s` column, and plotted as a summed size
 distribution (`ops<N>.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
 `devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
 Plotting code lives in `post_processing/size_distribution_plots.py`, which can
-also be run directly to view an existing ops file. Device identity, settings,
+also be run directly to view an existing ops file. Its
+`plot_ops_counts_in_time()` plots the total count over all bins in time for one
+or multiple `ops<N>.csv` files; after each run, all OPS units are plotted together
+in `ops_counts_in_time.pdf` in the run folder. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`.
 The instrument's humidity field is a

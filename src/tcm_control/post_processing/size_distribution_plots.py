@@ -1,4 +1,4 @@
-"""Plot accumulated OPS size distributions from recorded ops CSV files."""
+"""Plot OPS size distributions and counts in time from recorded ops CSV files."""
 
 import csv
 import math
@@ -40,7 +40,7 @@ def warn_bins_above(counts, bin_boundaries_um, max_counts: float) -> list[int]:
     return flagged
 
 
-def plot_size_distribution(
+def plot_accumulated_ops_size_distribution(
     ops_csv: Path,
     bin_boundaries_um,
     *,
@@ -107,11 +107,81 @@ def plot_size_distribution(
     return saved_path
 
 
+def plot_ops_counts_in_time(
+    ops_csvs: Path | list[Path],
+    *,
+    output_dir: Path | None = None,
+    show: bool = False,
+    title: str | None = None,
+) -> Path | None:
+    """Plot the total count over all bins in time for one or multiple OPS files.
+
+    The files must contain ``time_since_trigger_s``, like the ``ops<N>.csv`` files
+    in the run folders. Saves ``ops_counts_in_time.pdf`` in ``output_dir`` when
+    given and shows the figure when ``show`` is true.
+    """
+    # Allow a single file as well as a list of files
+    if isinstance(ops_csvs, (str, Path)):
+        ops_csvs = [ops_csvs]
+
+    use_tcm_poster_style()
+    fig, ax = plt.subplots(figsize=(10, 6))
+
+    # Plot one line per OPS file; colors start at 2, as in the size distribution
+    # plot, because color 1 is too pale for a line
+    for i, ops_csv in enumerate(map(Path, ops_csvs)):
+        with ops_csv.open(newline="") as file:
+            rows = list(csv.DictReader(file))
+        if not rows:
+            raise ValueError(f"No OPS samples in {ops_csv}")
+        if "time_since_trigger_s" not in rows[0]:
+            raise ValueError(
+                f"No 'time_since_trigger_s' column in {ops_csv}. "
+                "Use an ops<N>.csv file from a run folder.")
+
+        # Sum the counts of all bins for every sample
+        time_s = [float(row["time_since_trigger_s"]) for row in rows]
+        total_counts = [sum(float(row[column]) for column in BIN_COLUMNS)
+                        for row in rows]
+        ax.plot(time_s, total_counts, linestyle="-", marker="o", linewidth=2,
+                color=get_color(i + 2), label=ops_csv.stem)
+
+    # Valve opening: t = 0 is the trigger, as in pressure_and_valve_in_time.pdf
+    ax.axvline(0, color="#000000", linestyle="--", linewidth=2)
+
+    # Style the axes; start at zero counts so the files compare fairly
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_xlabel("Time since trigger (s)")
+    ax.set_ylabel("Total counts per sample")
+    ax.set_title(title or "OPS counts in time")
+    set_grid(ax)
+    ax.legend()
+    fig.tight_layout()
+
+    # Save and/or show the figure
+    saved_path = None
+    if output_dir is not None:
+        saved_path = Path(output_dir) / "ops_counts_in_time.pdf"
+        fig.savefig(saved_path)
+        print(f"Plot saved to {saved_path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return saved_path
+
+
 if __name__ == "__main__":
-    OPS_FILE = Path(r"C:\Data\Tests\261130_173651_Test\run4\ops.csv")
+    OPS_FILE1 = Path(
+        r"/Users/tommieverouden/Developer/twente-cough-machine/control/test_data/261202_154026_test_ops_spraytec/run1/ops1.csv")
+    OPS_FILE2 = Path(
+        r"/Users/tommieverouden/Developer/twente-cough-machine/control/test_data/261202_154026_test_ops_spraytec/run1/ops2.csv")
     BIN_BOUNDARIES_UM = [
         0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
         1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
     ]
-    plot_size_distribution(OPS_FILE, BIN_BOUNDARIES_UM,
-                           show=True, warn_above_counts=20)
+
+    # Plot the total counts of both OPS units in time, saved in the run folder
+    plot_ops_counts_in_time([OPS_FILE1, OPS_FILE2],
+                            output_dir=OPS_FILE1.parent, show=True)
