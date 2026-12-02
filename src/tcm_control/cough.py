@@ -653,6 +653,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
                         redo_on_request=True,
                     )
+                    title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 0 else "cleanned_channel_after_1_attempt"
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
 
