@@ -1,0 +1,79 @@
+[experiment]
+name             = ""
+mode             = "piv"
+save_data        = true
+series_directory = ""
+
+[run]
+debug_mode                       = false
+fan_off_during_experiment        = true
+nr_runs                          = 1
+multi_run_interval_s             = 0.0
+confirm_before_starting_next_run = true
+flow_curve_csv_path              = "step_10-0Lps_300ms"
+wait_before_run_ms               = 0.0
+
+    [run.tank]
+    pressure_bar          = 1.5
+    settling_time_s       = 120.0
+    avg_window_s          = 10.0
+    tolerance_bar         = 0.02
+    poll_interval_s       = 0.2
+    intermediate_diff_bar = 0.1
+    intermediate_time_s   = 5
+
+    [run.cleaning]
+    cycle_count = 0
+
+[piv]
+
+    [piv.nebuliser]
+    fill_time_s       = 60.0
+    pressure_bar      = 0.1
+    pre_run_start_s   = 0.0
+    post_run_finish_s = 0.0
+
+[devices]
+
+    [devices.camera]
+    led_brightness     = 1.0
+    camera_exposure_us = 4000
+    camera_gain_db     = 0.0
+    roi                = [0, 0, 0, 0]
+    flip               = "vertical"
+    scale_mm_per_px    = 0.016089430575096462
+    live_preview       = true
+
+    [devices.spraytec]
+    enabled          = false
+    append_file_path = ""
+
+    [devices.ops]
+    enabled           = false
+    pre_run_s         = ""
+    post_run_s        = ""
+    alarm_threshold   = ""
+    bin_boundaries_um = ""
+
+[geometry]
+
+    [geometry.spraytec]
+    tcm_trachea_bottom_z_mm      = ""
+    tcm_trachea_height_mm        = ""
+    lift_zero_z_mm               = ""
+    spraytec_to_lift_z_mm        = ""
+    tcm_trachea_exit_to_ref_x_mm = ""
+    tcm_trachea_exit_to_ref_y_mm = ""
+    spraytec_to_ref_x_mm         = ""
+    spraytec_to_ref_y_mm         = ""
+    stage_pos_x_zero_mm          = ""
+    stage_pos_y_zero_mm          = ""
+    table_height_mm              = ""
+
+        [geometry.spraytec.position]
+        spraytec_target_z_mm = ""
+        stage_pos_x_mm       = ""
+        stage_pos_y_mm       = ""
+
+    [geometry.ops]
+    position = ""
