@@ -637,7 +637,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     take_snapshot(camera, tcm, filename="after_cough")
 
                     # Clean the channel
-                    clean_channel(
+                    cleaning_attempts = clean_channel(
                         tcm,
                         camera=camera,
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
@@ -654,9 +654,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         redo_on_request=True,
                     )
 
+                    title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
+
                     # Image the channel after cleaning only if cycle count > 0
                     if burst_inputs["burst_repetitions"] > 0:
-                        take_snapshot(camera, tcm, filename="cleaned_channel")
+                        take_snapshot(camera, tcm, filename=title)
 
             case "piv":
                 # ------------------------------------------------------------------

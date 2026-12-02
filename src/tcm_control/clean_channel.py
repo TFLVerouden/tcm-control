@@ -42,8 +42,9 @@ def clean_channel(
     show_prints: bool = True,
     camera: Optional["Camera"] = None,
     redo_on_request: bool = True,
-) -> None:
+) -> int:
     """Clean and dry the channel, optionally showing images and repeating."""
+    attempt = 0
     while True:
         _clean_once(
             tcm,
@@ -66,7 +67,8 @@ def clean_channel(
             show_prints=show_prints,
         )
         if burst_repetitions == 0 and drying_duration_s == 0:
-            return
+            return attempt
+        attempt += 1
         window = "Channel cleaning check"
         if camera is not None:
             tcm.set_light(1.0)
@@ -109,7 +111,7 @@ def clean_channel(
                 except cv2.error as exc:
                     print(f"Warning: Could not close preview window: {exc}")
         if clean:
-            return
+            return attempt
 
 
 def _clean_once(
