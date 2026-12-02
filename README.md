@@ -132,25 +132,37 @@ method, and any measurement failure messages. The height error combines plate
 and film-level standard deviations in quadrature; it does not include camera
 scale uncertainty. Contact-angle uncertainty is not calculated. Algorithm
 settings and detection choices are recorded under `runtime.processing.film_height`
-in `metadata.json`. Automatic OPS plotting is deferred. Film
+in `metadata.json`. Film
 measurements are no longer duplicated in the experiment metadata. SprayTec
 measurements are exported after the experiment and matched
 chronologically to run folders only if the counts agree and the timestamps
 are unambiguous. Otherwise, new measurements are saved in
 `spraytec_unmatched` in the experiment folder and a warning is printed.
+For saved SprayTec experiments, set `ssop_file_path` and `smea_file_path` under
+`[devices.spraytec]`, or leave them empty to select the files. The SSOP is copied
+to the experiment's `spraytec` folder during setup; the SMEA is copied there
+after recording, before comments. Source and copied paths are recorded in
+metadata. SMEA files larger than 100 MB produce a warning before copying.
+
+After tube cleaning, film mode automatically performs a test cough before the
+experiment starts. When saving is enabled, its data is stored in
+`test_run_after_tube_cleaning`; it does not trigger external instruments or
+record OPS data and is not included in SprayTec run matching. The test is
+skipped if tube cleaning is skipped or no cleaning bursts are configured.
 
 ### Channel cleaning
 
-After each configured cleaning and drying sequence, close the displayed camera
-snapshot and confirm whether the channel is clean. Answering no repeats the
-entire sequence and takes another snapshot. Film and PIV runs use the configured
-camera; PIV connects it when cleaning or drying is enabled.
+After each configured cleaning and drying sequence, inspect the displayed camera
+snapshot and press Enter in the terminal if the channel is clean, or enter `n`
+to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
+the configured camera; PIV connects it when cleaning or drying is enabled.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
-confirmation. With both the cycle count and drying duration set to zero,
-cleaning and inspection are skipped. The standalone `scripts/clean_channel.py`
-uses the camera by default; set `USE_CAMERA = False` to disable snapshots.
+confirmation; close the snapshot window manually in that case. With both the
+cycle count and drying duration set to zero, cleaning and inspection are
+skipped. The standalone `scripts/clean_channel.py` uses the camera by default;
+set `USE_CAMERA = False` to disable snapshots.
 
 ### Optical particle sizer
 
@@ -160,19 +172,29 @@ address shown on the instrument. The instrument must already be powered on.
 After moving a USB connection from another PC, it may need a power cycle.
 
 Set `[devices.ops]` for the 17 boundaries of the 16 size channels, the
-number-concentration alarm threshold, and the pre- and post-run recording times.
-The defaults in the example config are 10 seconds on either side. Recording
-starts once the instrument reports it is running; the post-run interval starts
-at the cough machine's completion event. One-second samples are written to
-`ops.csv` in each run folder, and device identity, settings and connection
+number-concentration alarm threshold, and the pre- and post-run times around
+the cough trigger. After all devices are connected, film mode asks whether a
+zero measurement has already been done. Either way, the OPS then records
+continuously to `ops/ops_full.csv` in the experiment folder until the end of
+the experiment (one-second samples). If no zero measurement exists, the first
+`zero_duration_s` seconds are also saved as `ops/ops_zero.csv`, plotted, and a
+warning is printed if any bin accumulates more than `zero_max_counts` counts.
+Each trigger is marked in the `trigger_elapsed_s` column of `ops_full.csv`;
+after each run, the interval from `pre_run_s` before to `post_run_s` after the
+trigger is copied to `ops.csv` in the run folder, with a `time_since_trigger_s`
+column, and plotted as a summed size distribution (`ops.pdf`; bins above
+`DO_NOT_TRUST_ABOVE_UM` in `devices/ops.py` are shaded grey). Plotting code lives in
+`post_processing/size_distribution_plots.py`, which can also be run directly to
+view an existing ops file. Device identity, settings and connection
 information go in experiment metadata. Set `[geometry.ops].position` to a description or
 leave it empty to be prompted once. The description is saved in the metadata.
 The instrument's humidity field is a
 placeholder and is not an ambient humidity measurement. Unit measurements in
 the CSV are read after each bin sample and are not necessarily simultaneous.
 
-The instrument is configured for at most 60 seconds per recording. A longer
-recording, missing samples, or communication errors abort the run rather than
+The instrument is configured to log for `max_recording_s` seconds (default
+7200), which must cover the whole experiment. Reaching that limit, missing
+samples, or communication errors abort the run rather than
 silently producing incomplete data. Instrument logging consumes its internal
 storage. The previous user-calibration values, including shape correction 0.0,
 are retained with user calibration disabled; the manual documents 0.1-3.0
@@ -187,14 +209,14 @@ validation and optional `required_for` condition. The entire resolved config
 is automatically included in metadata. Read the value where it is used in
 `cough.py`; runtime measurements still belong in `build_run_metadata`.
 Existing prompt conditions are `mode`, `always`, `film`, `ops`, `spraytec`,
-`clean_tube`, and `clean_repetition`. Use an optional field with a default of
+`clean_tubes`, and `clean_repetition`. Use an optional field with a default of
 `None` for a value that should be prompted when its condition applies.
 
 Settings are grouped under `experiment`, `run`, `film`, `piv`, `droplet`,
 `devices`, and `geometry`. Older config and metadata paths must be updated to
-match this layout. `[run.cleaning]` controls the cleaning cycles and the
-optional drying phase that follows them. Vertical-stage motion defaults are
-defined in `devices/vertical_stage.py`, rather than the experiment config.
+match this layout. `[run.clean_channel]` groups the `wetting`, `air_bursts`,
+and `drying` settings. Vertical-stage motion defaults are defined in
+`devices/vertical_stage.py`, rather than the experiment config.
 
 The documented `src/tcm_control/config/config_template.toml` is generated from
 the models. Regenerate it after changing the schema (this overwrites the
@@ -251,6 +273,8 @@ background and final snapshots and saved final measurement are unchanged.
 During layer creation, additional TIFF snapshots are saved after infusion,
 after the intermediate settling period, and after withdrawal, whether or not
 live preview is enabled. They use the camera's current output directory.
+When film data saving is disabled, snapshots are temporary and removed after
+the experiment, including when live preview is enabled.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are not saved. A desktop display is required.

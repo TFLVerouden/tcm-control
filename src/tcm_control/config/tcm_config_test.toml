@@ -1,187 +1,148 @@
 [experiment]
-# Experiment name; leave empty to be prompted when saving (optional).
-name = "Test"
-# Experiment mode: "film", "piv" or "droplet".
+name = "old_orange_plate"
 mode = "film"
-# Save experiment data to disk.
 save_data = true
-# Series directory; leave empty to select one.
-series_directory =  "C:\\Data\\Tests" # optional; see description
+series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" # optional; see description
 
 [run]
-# Enable cough-machine debug mode.
 debug_mode = false  # optional; default: false
-# Turn off electronics box fan during the experiment.
 fan_off_during_experiment = false  # optional; default: true
-# Number of coughs in the experiment.
-nr_runs = 1  # optional; default: 1
-# Wait between runs in seconds.
+nr_runs = 5  # optional; default: 1
 multi_run_interval_s = 0.0  # optional; default: 0.0
-# Ask for confirmation before each subsequent run.
-confirm_before_starting_next_run = true  # optional; default: true
-# Flow-curve path or name; leave empty to select a CSV.
+confirm_before_starting_next_run = false  # optional; default: true
 flow_curve_csv_path = "gupta_71kg_1-94m" # optional; see description
-# Controller pre-trigger wait in milliseconds.
 wait_before_run_ms = 0.0  # optional; default: 0.0
 
     [run.tank]
-    # Tank pressure in bar.
     pressure_bar = 2.5 # prompted when required
-    # Pressure settling timeout in seconds.
     settling_time_s = 60.0  # optional; default: 60.0
-    # Pressure averaging window in seconds.
     avg_window_s = 5.0  # optional; default: 5.0
-    # Pressure tolerance in bar.
     tolerance_bar = 0.05  # optional; default: 0.05
-    # Pressure polling interval in seconds.
     poll_interval_s = 0.2  # optional; default: 0.2
-    # Intermediate pressure difference in bar; set together with intermediate_time_s.
-    # intermediate_diff_bar = -0.1 # optional; see description
-    # Intermediate pressure hold time in seconds; set together with intermediate_diff_bar.
-    # intermediate_time_s = 2.0 # optional; see description
 
-    [run.cleaning]
-    # Cleaning pressure in bar.
-    clean_pressure_bar = 4.0  # optional; default: 4.0
-    # Valve-open duration in seconds.
-    valve_open_duration_s = 4.0  # optional; default: 2.5
-    # Number of cleaning cycles before drying.
-    cycle_count = 5  # optional; default: 0
-    # Drying pressure in bar; omit to use cleaning pressure.
-    dry_pressure_bar = 2.5 # optional; see description
-    # Drying duration in seconds.
-    dry_duration_s = 60  # optional; default: 0.0
-    # Drying valve current in mA.
-    dry_valve_current_ma = 14.0  # optional; default: 14.0
+    [run.clean_channel]
+        [run.clean_channel.wetting]
+        wetting_duration_s = 0.0  # optional; default: 0.0
+        wetting_pressure_bar = 2.5  # optional; default: 4.0
+        wetting_valve_current_ma = 14.0  # optional; default: 14.0
+        nebuliser_fill_time_s = 60.0  # optional; default: 60.0
+        nebuliser_pressure_bar = 0.1  # optional; default: 0.1
+
+        [run.clean_channel.air_bursts]
+        burst_repetitions = 3  # optional; default: 0
+        burst_duration_s = 3.0  # optional; default: 2.5
+        burst_pressure_bar = 4.0  # optional; default: 4.0
+
+        [run.clean_channel.drying]
+        drying_duration_s = 60  # optional; default: 0.0
+        drying_pressure_bar = 2.5 # optional; see description
+        drying_valve_current_ma = 13.0  # optional; default: 14.0
 
 [film]
-# Settings used in film mode.
-
     [film.layer]
-    # Film settling time in seconds.
     film_settling_time_s = 30 # prompted when required
-    # Volume infused to make the layer in mL.
-    infuse_volume_ml =  4 # prompted when required
-    # Layer infusion rate in mL/min.
+    infuse_volume_ml = 4 # prompted when required
     infuse_rate_ml_min = 15 # prompted when required
-    # Volume withdrawn to make the layer in mL.
-    withdraw_volume_ml = 3 # prompted when required
-    # Layer withdrawal rate in mL/min.
+    withdraw_volume_ml = 3.5 # prompted when required
     withdraw_rate_ml_min = 5 # prompted when required
 
-    [film.clean_tube]
-    # Initial tube-cleaning infusion volume in mL.
+    [film.clean_tubes]
     volume_ml_layer = 3 # prompted when required
-    # Initial tube-cleaning rate in mL/min.
     rate_ml_min_layer = 15 # prompted when required
-    # Volume per tube-cleaning repetition in mL.
     volume_ml_repetition = 0.5 # prompted when required
-    # Tube-cleaning repetition rate in mL/min.
     rate_ml_min_repetition = 5 # prompted when required
-    # Number of tube-cleaning repetitions.
     repetitions = 5  # optional; default: 0
 
 [piv]
-# Settings used in PIV mode.
-
     [piv.nebuliser]
-    # Nebuliser filling time in seconds.
     fill_time_s = 60.0  # optional; default: 60.0
-    # Nebuliser pressure in bar.
     pressure_bar = 0.1  # optional; default: 0.1
-    # Nebulisation time before the cough in seconds.
     pre_run_start_s = 0.0  # optional; default: 0.0
-    # Nebulisation time after the cough in seconds.
     post_run_finish_s = 0.0  # optional; default: 0.0
 
 [droplet]
 # Settings used in droplet mode.
-# Droplets to skip before recording in droplet mode.
 nr_droplets_to_skip_before_recording = 0  # optional; default: 0
 
 [devices]
-# Device configuration.
-
     [devices.syringe_pump]
-    # Syringe vendor code.
     syringe_vendor_code = "hm2" # prompted when required
-    # Syringe volume in mL.
     syringe_volume_mL = 100.0 # prompted when required
-    # Syringe diameter in mm.
     syringe_diameter_mm = 32.573 # prompted when required
-    # Number of syringes in the gang.
     syringe_gang = 1 # prompted when required
-    # Pump force in percent, in multiples of 10.
     syringe_force_percent = 100 # prompted when required
 
     [devices.camera]
-    # Cough machine LED lamp brightness (between 0 and 1), default 1.0.
     led_brightness = 1.0  # optional; default: 1.0
-    # Camera exposure in microseconds.
     camera_exposure_us = 1000  # optional; default: 4000
-    # Camera gain in dB; omit to leave unchanged.
     # camera_gain_db =  # optional; see description
-    # ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.
     roi = [512, 0, 0, 0]  # optional; default: [0, 0, 0, 0]
-    # Camera flip; empty disables it.
     flip = "vertical"  # optional; default: "vertical"
-    # Camera calibration in mm per pixel.
     scale_mm_per_px = 0.016089430575096462  # optional; default: 0.016089430575096462
-    # Show the live film preview.
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording in film mode.
-    enabled = false  # optional; default: false
-    # SprayTec append file; leave empty to select it.
-    # append_file_path =  # optional; see description
+    enabled = true  # optional; default: false
+    append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt" # optional; see description
+    ssop_file_path = ""  # leave empty to select the SSOP file
+    smea_file_path = ""  # leave empty to select the SMEA file
 
     [devices.ops]
     # Enable OPS recording in film mode.
-    enabled = false  # optional; default: false
-    # OPS recording time before the cough in seconds.
-    # pre_run_s =  # prompted when required
-    # OPS recording time after the cough in seconds.
-    # post_run_s =  # prompted when required
+    enabled = true  # optional; default: false
+    # OPS data included before the cough trigger in each run's ops.csv, in seconds.
+    pre_run_s = 10 # prompted when required
+    # OPS data included after the cough trigger in each run's ops.csv, in seconds.
+    post_run_s = 20 # prompted when required
+    # OPS zero-measurement duration in seconds, recorded at the start of the experiment.
+    zero_duration_s = 30.0  # optional; default: 30.0
+    # Warn if any OPS bin accumulates more counts than this during the zero measurement.
+    zero_max_counts = 20.0  # optional; default: 20.0
+    # Instrument logging duration in seconds; must cover the whole experiment.
+    max_recording_s = 7200  # optional; default: 7200
     # OPS concentration alarm threshold in particles/cm3.
-    # alarm_threshold =  # prompted when required
+    alarm_threshold = 4000.0
     # 17 OPS bin boundaries in micrometres, from 0.3 to 10.
-    # bin_boundaries_um =  # prompted when required
+    bin_boundaries_um = [
+        0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
+        1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
+    ]
 
 [geometry]
 # Measurement geometry and positions.
 
     [geometry.spraytec]
     # Trachea bottom height in mm.
-    # tcm_trachea_bottom_z_mm =  # prompted when required
+    tcm_trachea_bottom_z_mm = 326
     # Trachea height in mm.
-    # tcm_trachea_height_mm =  # prompted when required
+    tcm_trachea_height_mm = 15.15   
     # Lift zero height in mm.
-    # lift_zero_z_mm =  # prompted when required
+    lift_zero_z_mm = 172.7 #lift actually at 1.3mm, so 174-1.3 =172.7
+    # TODO: Move this 1.3 somewhere it can be stored!
     # SprayTec-to-lift vertical offset in mm.
-    # spraytec_to_lift_z_mm =  # prompted when required
-    # Trachea-exit x offset from reference in mm.
-    # tcm_trachea_exit_to_ref_x_mm =  # prompted when required
-    # Trachea-exit y offset from reference in mm.
-    # tcm_trachea_exit_to_ref_y_mm =  # prompted when required
-    # SprayTec x offset from reference in mm.
-    # spraytec_to_ref_x_mm =  # prompted when required
-    # SprayTec y offset from reference in mm.
-    # spraytec_to_ref_y_mm =  # prompted when required
-    # Stage x zero ruler reading in mm.
-    # stage_pos_x_zero_mm =  # prompted when required
-    # Stage y zero ruler reading in mm.
-    # stage_pos_y_zero_mm =  # prompted when required
+    spraytec_to_lift_z_mm = 739  
     # Table height in mm.
-    # table_height_mm =  # prompted when required
+    table_height_mm = 920
+    # Trachea-exit x offset from reference in mm.
+    tcm_trachea_exit_to_ref_x_mm = 44.5
+    # Trachea-exit y offset from reference in mm.
+    tcm_trachea_exit_to_ref_y_mm = 200
+    # SprayTec x offset from reference in mm.
+    spraytec_to_ref_x_mm = 44
+    # SprayTec y offset from reference in mm.
+    spraytec_to_ref_y_mm = 483
+    # Stage x zero ruler reading in mm.
+    stage_pos_x_zero_mm = 96
+    # Stage y zero ruler reading in mm.
+    stage_pos_y_zero_mm = 655
 
         [geometry.spraytec.position]
         # Target SprayTec height in mm; leave empty to prompt.
-        # spraytec_target_z_mm =  # optional; see description
+        spraytec_target_z_mm = -10 # keep empty to prompt, or set target SprayTec z height in mm
         # Stage x ruler reading in mm; leave empty to prompt.
-        # stage_pos_x_mm =  # optional; see description
+        stage_pos_x_mm = 8.5 # keep empty to prompt 
         # Stage y ruler reading in mm; leave empty to prompt.
-        # stage_pos_y_mm =  # optional; see description
+        stage_pos_y_mm = 79.6 # keep empty to prompt
 
     [geometry.ops]
     # OPS position description; leave empty to prompt.

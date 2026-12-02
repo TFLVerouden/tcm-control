@@ -3,11 +3,11 @@ from pathlib import Path
 # This script assumes an editable install. Install once from repo root: `pip install -e .`
 
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_utils.file_dialogs import ask_directory, ask_open_file
+from tcm_utils.file_dialogs import pick_folder, pick_file
 
 
 def main() -> int:
-    # selected_experiment_dir = ask_directory(
+    # selected_experiment_dir = pick_folder(
     #     key="plot_run_log_experiment_dir",
     #     title="Select experiment directory",
     #     start=Path(__file__).resolve().parent,
@@ -20,7 +20,7 @@ def main() -> int:
     # run_logs_dir = experiment_dir / "run_logs"
     # default_dir = run_logs_dir if run_logs_dir.exists() else experiment_dir
 
-    selected_run_log = ask_open_file(
+    selected_run_log = pick_file(
         key="plot_run_log_csv",
         title="Select run log CSV file",
         filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],

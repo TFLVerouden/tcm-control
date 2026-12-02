@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import make_minimal_progress_bar
 from tcm_utils.plot_style import (
     add_label,
@@ -28,14 +28,14 @@ INTERVAL_MS = (0, 700)
 
 # Mask mode used when generating the averages to combine.
 # "cv"   -> looks for files ending in ..._cv<THRESHOLD>_t_...ms.csv
-# "time" -> looks for files ending in ..._time_t_...ms.csv  
+# "time" -> looks for files ending in ..._time_t_...ms.csv
 # None   -> looks for files ending in ...t_...ms.csv (no mask, original script)
 COMBINE_MASK_MODE: str | None = "time"
 
 # cv threshold used when generating the averages (only used if COMBINE_MASK_MODE == "cv").
 COMBINE_CV_THRESHOLD = 5
 
-#time mask interval used when generating the averages (only used if COMBINE_MASK_MODE == "time").
+# time mask interval used when generating the averages (only used if COMBINE_MASK_MODE == "time").
 TIME_MASK_MS = (0, 50)
 
 # Set to True to also save a single pooled distribution across all heights.
@@ -79,7 +79,8 @@ def plot_combined_distribution(
             if x_ref is None:
                 x_ref = x_values
             elif not np.allclose(x_values, x_ref, rtol=1e-3):
-                print("  [warn] Bin edges differ between runs — skipping mismatched run.")
+                print(
+                    "  [warn] Bin edges differ between runs — skipping mismatched run.")
                 continue
             y_stack.append(y_values * weight)
     if x_ref is None or not y_stack:
@@ -114,7 +115,8 @@ def plot_combined_distribution(
 
     processed_dir = parent_dir / "processed"
     processed_dir.mkdir(parents=True, exist_ok=True)
-    output_pdf = processed_dir / f"pooled_all_heights_{interval_suffix.replace('.csv', '.pdf')}"
+    output_pdf = processed_dir / \
+        f"pooled_all_heights_{interval_suffix.replace('.csv', '.pdf')}"
     fig.savefig(output_pdf, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved pooled distribution figure: {output_pdf}")
@@ -125,7 +127,7 @@ def main() -> int:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
 
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="combine_spraytec_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,
@@ -172,50 +174,51 @@ def main() -> int:
 
     if COMBINE_MASK_MODE == "cv":
         interval_suffix = f"_time_average_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms_cv{COMBINE_CV_THRESHOLD}.csv"
-        interval_match = lambda name: name.endswith(interval_suffix)
+        def interval_match(name): return name.endswith(interval_suffix)
 
     elif COMBINE_MASK_MODE == "time":
         interval_suffix = f"_time_average_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms_time{TIME_MASK_MS[0]}-{TIME_MASK_MS[1]}ms.csv"
-        interval_match = lambda name: (
+
+        def interval_match(name): return (
             name.endswith(interval_suffix)
             or f"_time_average_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms" in name
         )
 
     else:
         interval_suffix = f"t_{INTERVAL_MS[0]}_to_{INTERVAL_MS[1]}ms.csv"
-        interval_match = lambda name: name.endswith(interval_suffix)
-        
+        def interval_match(name): return name.endswith(interval_suffix)
+
     csv_paths = sorted(
-    path
+        path
         for path in experiment_dir.rglob("*.csv")
         if path.is_file() and interval_match(path.name)
-)
+    )
 
     subfolder_csvs: list[tuple[Path, list[Path]]] = []
 
     with make_minimal_progress_bar(
-    total=len(experiment_info),
-    label="Collecting averages",
-    unit_label="folders",
-)   as pbar:
+        total=len(experiment_info),
+        label="Collecting averages",
+        unit_label="folders",
+    ) as pbar:
 
-     for experiment_dir, _ in experiment_info:
+        for experiment_dir, _ in experiment_info:
 
-        csv_paths = sorted(
-            path
-            for path in experiment_dir.rglob("*.csv")
-            if path.is_file() and interval_match(path.name)
-        )
+            csv_paths = sorted(
+                path
+                for path in experiment_dir.rglob("*.csv")
+                if path.is_file() and interval_match(path.name)
+            )
 
-        print(
-            f"{experiment_dir.name}: found {len(csv_paths)} matching files"
-        )
+            print(
+                f"{experiment_dir.name}: found {len(csv_paths)} matching files"
+            )
 
-        for p in csv_paths:
-            print("   ", p.name)
+            for p in csv_paths:
+                print("   ", p.name)
 
-        subfolder_csvs.append((experiment_dir, csv_paths))
-        pbar.update(1)
+            subfolder_csvs.append((experiment_dir, csv_paths))
+            pbar.update(1)
 
     for experiment_dir, csv_paths in subfolder_csvs:
         if not csv_paths:
@@ -441,7 +444,8 @@ def main() -> int:
     print(f"Saved combined figure: {output_pdf}")
     print(f"Saved log-log figure: {output_pdf_loglog}")
     if PLOT_COMBINED:
-        plot_combined_distribution(loaded_series, experiment_info, parent_dir, INTERVAL_MS, interval_suffix)
+        plot_combined_distribution(
+            loaded_series, experiment_info, parent_dir, INTERVAL_MS, interval_suffix)
     return 0
 
 

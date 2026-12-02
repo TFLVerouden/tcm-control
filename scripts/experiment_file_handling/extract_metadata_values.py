@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import path_relative_to
 
 
@@ -124,7 +124,7 @@ def write_summary_csv(root_dir: Path, rows: list[dict[str, Any]], csv_name: str)
 
 
 def main() -> int:
-    selected = ask_directory(
+    selected = pick_folder(
         key="extract_metadata_values_root_dir",
         title="Select root folder containing metadata_*.json files",
         start=Path(__file__).resolve().parent,

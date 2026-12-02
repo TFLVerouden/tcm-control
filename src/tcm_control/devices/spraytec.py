@@ -16,8 +16,9 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from tcm_utils.io_utils import (
-    ask_open_file,
+    pick_file,
     make_minimal_progress_bar,
     prompt_yes_no,
 )
@@ -38,6 +39,7 @@ ARCHIVE_DIRNAME = "archive"
 EXPERIMENT_SPRAYTEC_SUBDIR = "spraytec"
 SPRAYTEC_APPEND_FILE = "SPRAYTEC_APPEND_FILE.txt"
 DEFAULT_APPEND_MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
+SMEA_WARNING_SIZE_BYTES = 100_000_000
 
 # SprayTec software cannot handle experiment directory names longer than this.
 SPRAYTEC_MAX_DIR_NAME_LENGTH = 24
@@ -86,6 +88,8 @@ class SprayTec:
         # These fields allow callers to inspect outcomes after each step.
         self.audit_path: Path | None = None
         self.last_listed_runs: list[dict[str, str]] = []
+        self.ssop_copy_path: Path | None = None
+        self.smea_copy_path: Path | None = None
 
     def metadata(self) -> dict:
         """Return the append-file handling settings used by this helper."""
@@ -94,7 +98,55 @@ class SprayTec:
                 "max_append_file_size_bytes": self.max_append_file_size_bytes,
                 "offer_archive_if_large": self.offer_archive_if_large,
             },
+            "ssop_copy_path": self.ssop_copy_path,
+            "smea_copy_path": self.smea_copy_path,
         }
+
+    def copy_reference_file(
+        self, file_path: str | Path | None, *, file_type: Literal["ssop", "smea"]
+    ) -> Path:
+        """Select and copy a SprayTec reference file, returning its source path."""
+        if self.experiment_dir is None:
+            raise ValueError("An experiment directory is required to copy SprayTec files.")
+        if not file_path:
+            file_path = pick_file(
+                key=f"spraytec_{file_type}_file",
+                title=f"Select SprayTec {file_type.upper()} file",
+                filetypes=[
+                    (f"{file_type.upper()} files", f"*.{file_type}"),
+                    ("All files", "*.*"),
+                ],
+            )
+            if file_path is None:
+                raise ValueError(f"No SprayTec {file_type.upper()} file selected.")
+
+        source = Path(file_path).resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"SprayTec {file_type.upper()} file not found: {source}")
+        destination_dir = self.experiment_dir / EXPERIMENT_SPRAYTEC_SUBDIR
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / source.name
+        if destination.exists():
+            raise FileExistsError(f"SprayTec destination file already exists: {destination}")
+
+        if file_type == "smea":
+            size = source.stat().st_size
+            if size > SMEA_WARNING_SIZE_BYTES:
+                print(f"WARNING: SprayTec SMEA file is large ({size / 1_000_000:.1f} MB); copying may take some time.")
+            with source.open("rb") as src, destination.open("xb") as dst:
+                with make_minimal_progress_bar(
+                    total=size, label="Copying SprayTec SMEA", unit_label="bytes"
+                ) as progress:
+                    while chunk := src.read(1024 * 1024):
+                        dst.write(chunk)
+                        progress.update(len(chunk))
+            shutil.copystat(source, destination)
+            self.smea_copy_path = destination
+        else:
+            shutil.copy2(source, destination)
+            self.ssop_copy_path = destination
+        print(f"SprayTec {file_type.upper()} file copied to {destination}")
+        return source
 
     def resolve_append_file_path(
         self,
@@ -109,7 +161,7 @@ class SprayTec:
 
         # If no path is supplied, ask the user to pick the current SprayTec append file.
         if candidate is None:
-            selected_path = ask_open_file(
+            selected_path = pick_file(
                 key="spraytec_append_file",
                 title="Select SprayTec append file",
                 filetypes=[
@@ -246,7 +298,8 @@ class SprayTec:
                 run_paths_by_block: dict[str, Path] = {}
                 if run_dirs is not None:
                     if self.experiment_dir is None:
-                        raise ValueError("An experiment directory is required to assign SprayTec runs.")
+                        raise ValueError(
+                            "An experiment directory is required to assign SprayTec runs.")
                     eligible = [
                         block for block in blocks
                         if start_dt is None or (
@@ -254,15 +307,18 @@ class SprayTec:
                         )
                     ]
                     previously_copied = any(
-                        previous_rows.get(block.block_id, {}).get("copied_to_experiment") == "1"
+                        previous_rows.get(block.block_id, {}).get(
+                            "copied_to_experiment") == "1"
                         for block in eligible
                     )
                     times = [block.timestamp_dt for block in eligible]
                     if (len(eligible) == len(run_dirs) and not previously_copied
                             and None not in times and len(set(times)) == len(times)):
-                        ordered = sorted(eligible, key=lambda block: block.timestamp_dt or datetime.min)
+                        ordered = sorted(
+                            eligible, key=lambda block: block.timestamp_dt or datetime.min)
                         run_paths_by_block = {
-                            block.block_id: Path(run_dir).resolve() / EXPERIMENT_SPRAYTEC_SUBDIR
+                            block.block_id: Path(run_dir).resolve(
+                            ) / EXPERIMENT_SPRAYTEC_SUBDIR
                             for block, run_dir in zip(ordered, run_dirs)
                         }
                     else:
@@ -432,7 +488,7 @@ class SprayTec:
                     current_size_mb = append_file_size_bytes / (1024 * 1024)
                     archive_now = prompt_yes_no(
                         "SprayTec append file is large "
-                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now (press ENTER for yes or type 'n')?",
+                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now? (press ENTER for yes or type 'n')?",
                         default=True,
                     )
                     if archive_now:
@@ -453,7 +509,7 @@ class SprayTec:
                     print(f"SprayTec debug: {err}")
 
                 retry_now = prompt_yes_no(
-                    "Retry SprayTec append-file parsing now (press ENTER for yes or type 'n')?",
+                    "Retry SprayTec append-file parsing now? (press ENTER for yes or type 'n')",
                     default=True,
                 )
                 if retry_now:
@@ -577,7 +633,7 @@ def _apply_min_rows_filter(
     should_reject = prompt_yes_no(
         "SprayTec: found "
         f"{len(short_blocks)} block(s) with fewer than {min_rows_per_block} row(s). "
-        "Reject these short outputs (press ENTER for yes or type 'n')?",
+        "Reject these short outputs? (press ENTER for yes or type 'n')",
         default=True,
     )
     if not should_reject:

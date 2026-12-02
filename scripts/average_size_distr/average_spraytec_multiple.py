@@ -9,7 +9,7 @@ from tcm_control.processing.spraytec_processing import (
     load_spraytec_csvs,
 )
 from tcm_control.processing.spraytec_plotting import time_average_distribution
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 
 # ------------------------------
 # Simple settings (edit these)
@@ -55,7 +55,7 @@ def main() -> int:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
 
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="average_spraytec_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,

@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 
 from tcm_control.devices.spraytec import SprayTec
-from tcm_utils.file_dialogs import ask_open_file
+from tcm_utils.file_dialogs import pick_file
 
 # Ask user for metadata.json
-selected_metadata = ask_open_file(
+selected_metadata = pick_file(
     key="gather_spraytec_data_from_append_file_metadata",
     title="Select metadata JSON file",
     filetypes=[("JSON files", "*.json"), ("All files", "*.*")]

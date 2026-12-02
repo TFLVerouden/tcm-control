@@ -1,7 +1,7 @@
 from pathlib import Path
 import csv
 from typing import Optional
-from tcm_utils.file_dialogs import ask_open_file
+from tcm_utils.file_dialogs import pick_file
 from tcm_utils.plot_style import (
     use_tcm_poster_style,
     append_unit_to_last_ticklabel,
@@ -9,6 +9,7 @@ from tcm_utils.plot_style import (
     set_grid
 )
 from tcm_utils.cvd_check import set_cvd_friendly_colors, get_color
+from tcm_utils.scientific_cmaps import get_color
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -24,7 +25,7 @@ def plot_run_log(
 ) -> Path | None:
     # If no path provided, ask the user to select a run log CSV file.
     if run_log_path is None:
-        run_log_path = ask_open_file(
+        run_log_path = pick_file(
             key="plot_run_log_csv",
             title="Select run log CSV file",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]
@@ -144,7 +145,7 @@ def plot_cough_machine_timing(
 
     # If no path provided, ask the user to select a run log CSV file.
     if run_log_path is None:
-        run_log_path = ask_open_file(
+        run_log_path = pick_file(
             key="plot_run_log_csv",
             title="Select run log CSV file",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")]
@@ -174,7 +175,7 @@ def plot_cough_machine_timing(
 
     # Plot a histogram of the time differences between consecutive steps in the run log
     fig, ax = plt.subplots(figsize=(8, 4))
-    ax.hist(time_diffs_us, bins=100, color="#0072B2", edgecolor="black")
+    ax.hist(time_diffs_us, bins=100, color="#0072B2", edgecolor=None)
     ax.set_title(f"Run {run_log_path.name} timing")
     ax.set_xlabel("Deviation from the 1 ms step size (us)")
     ax.set_ylabel("Count")
@@ -183,6 +184,7 @@ def plot_cough_machine_timing(
     ax.set_xlim(-max_abs - 10, max_abs + 10)
 
     set_grid(ax, mode="both")
+    append_unit_to_last_ticklabel(ax, axis="x", unit="μs")
 
     plot_path: Path | None = None
 
@@ -198,7 +200,6 @@ def plot_cough_machine_timing(
         plt.close(fig)
 
     return plot_path
-    return
 
 
 def _read_run_log_rows(

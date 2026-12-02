@@ -579,10 +579,10 @@ def measure_film_frame(
         )
     if contact_x is not None:
         draw.text(
-            (contact_x - line_label_gap_px, image_height - 1 - line_label_gap_px),
+            (contact_x + line_label_gap_px, image_height - 1 - line_label_gap_px),
             f"{contact_x} px",
             font=level_font, fill=text_color, stroke_width=2,
-            stroke_fill=(0, 0, 0), anchor="rb",
+            stroke_fill=(0, 0, 0), anchor="lb",
         )
 
     # Label the contact search rectangle on saved images.

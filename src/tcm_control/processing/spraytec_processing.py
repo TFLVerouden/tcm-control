@@ -10,7 +10,7 @@ from typing import Any
 import pandas as pd
 from natsort import natsorted
 from tcm_control.processing.common import get_processed_dir
-from tcm_utils.io_utils import ask_open_file, save_metadata_json
+from tcm_utils.io_utils import pick_file, save_metadata_json
 
 DEFAULT_SPRAYTEC_CSV_GLOB = "spraytec*.csv"
 
@@ -53,7 +53,7 @@ __all__ = [
 def resolve_spraytec_csv_file_path(file_path: str | Path | None) -> Path:
     """Return a validated SprayTec measurement CSV path."""
     if file_path is None:
-        selected_path = ask_open_file(
+        selected_path = pick_file(
             key="spraytec_csv_file",
             title="Select SprayTec CSV file",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],

@@ -22,19 +22,22 @@ confirm_before_starting_next_run = false
 flow_curve_csv_path = "gupta_71kg_1-94m"
 # Controller pre-trigger wait in milliseconds.
 wait_before_run_ms = 0
-[run.cleaning]
-# Cleaning pressure in bar.
-clean_pressure_bar = 5.0
-# Valve-open duration in seconds.
-valve_open_duration_s = 2.5
-# Number of cleaning cycles.
-cycle_count = 5
-# Drying pressure in bar; omit to use cleaning pressure.
-dry_pressure_bar = 2.5
-# Drying duration in seconds.
-dry_duration_s = 60
-# Drying valve current in mA.
-dry_valve_current_ma = 15.0
+[run.clean_channel.wetting]
+wetting_duration_s = 0.0
+wetting_pressure_bar = 5.0
+wetting_valve_current_ma = 14.0
+nebuliser_fill_time_s = 60.0
+nebuliser_pressure_bar = 0.1
+
+[run.clean_channel.air_bursts]
+burst_repetitions = 5
+burst_duration_s = 2.5
+burst_pressure_bar = 5.0
+
+[run.clean_channel.drying]
+drying_duration_s = 60
+drying_pressure_bar = 2.5
+drying_valve_current_ma = 15.0
 
 [run.tank]
 # Tank pressure in bar.
@@ -89,7 +92,7 @@ flip = "vertical" # empty, vertical, horizontal, or both
 # Show the live film preview.
 live_preview = true # show an optional local preview while making the layer
 
-[film.clean_tube]
+[film.clean_tubes]
 # Initial tube-cleaning infusion volume in mL.
 volume_ml_layer = 3
 # Initial tube-cleaning rate in mL/min.
@@ -111,6 +114,8 @@ enabled = true
 
 # SprayTec append file; leave empty to select it.
 append_file_path = "C:/Users/Public/Documents/Malvern Instruments/Spraytec/Export Data/SPRAYTEC_APPEND_FILE.txt" # keep empty to trigger file dialog
+ssop_file_path = "" # keep empty to select the SSOP file
+smea_file_path = "" # keep empty to select the SMEA file
 
 [geometry.spraytec]
 # Trachea bottom height in mm.

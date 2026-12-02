@@ -8,10 +8,10 @@ from tcm_control.clean_channel import clean_channel
 # Strong Cough
 PRESSURE_BAR = 5
 OPEN_DURATION_S = 5
-DRY_PRESSURE_BAR = 2
-DRY_DURATION_S = 60
-DRY_VALVE_CURRENT_MA = 13
-REPEATS = 3
+DRYING_PRESSURE_BAR = 2
+DRYING_DURATION_S = 60
+DRYING_VALVE_CURRENT_MA = 13
+REPETITIONS = 2
 USE_CAMERA = True
 
 if __name__ == "__main__":
@@ -19,17 +19,17 @@ if __name__ == "__main__":
     camera = None
     try:
         if USE_CAMERA:
-            camera = Camera()
+            camera = Camera(output_dir=r"/.temp", flip="vertical")
             camera.open()
         print("Starting channel cleaning routine...")
         clean_channel(tcm,
                       camera=camera,
-                      clean_pressure_bar=PRESSURE_BAR,
-                      clean_valve_open_duration_s=OPEN_DURATION_S,
-                      clean_cycle_count=REPEATS,
-                      dry_pressure_bar=DRY_PRESSURE_BAR,
-                      dry_duration_s=DRY_DURATION_S,
-                      dry_valve_current_ma=DRY_VALVE_CURRENT_MA)
+                      burst_pressure_bar=PRESSURE_BAR,
+                      burst_duration_s=OPEN_DURATION_S,
+                      burst_repetitions=REPETITIONS,
+                      drying_pressure_bar=DRYING_PRESSURE_BAR,
+                      drying_duration_s=DRYING_DURATION_S,
+                      drying_valve_current_ma=DRYING_VALVE_CURRENT_MA)
         print("Cleaning routine completed.")
     finally:
         try:

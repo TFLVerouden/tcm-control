@@ -40,19 +40,35 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # Intermediate pressure hold time in seconds; set together with intermediate_diff_bar.
     # intermediate_time_s =  # optional; see description
 
-    [run.cleaning]
-    # Cleaning pressure in bar.
-    clean_pressure_bar = 4.0  # optional; default: 4.0
-    # Valve-open duration in seconds.
-    valve_open_duration_s = 2.5  # optional; default: 2.5
-    # Number of cleaning cycles before drying.
-    cycle_count = 0  # optional; default: 0
-    # Drying pressure in bar; omit to use cleaning pressure.
-    # dry_pressure_bar =  # optional; see description
-    # Drying duration in seconds.
-    dry_duration_s = 0.0  # optional; default: 0.0
-    # Drying valve current in mA.
-    dry_valve_current_ma = 14.0  # optional; default: 14.0
+    [run.clean_channel]
+
+        [run.clean_channel.wetting]
+        # Wetting duration in seconds.
+        wetting_duration_s = 0.0  # optional; default: 0.0
+        # Wetting pressure in bar.
+        wetting_pressure_bar = 4.0  # optional; default: 4.0
+        # Wetting valve current in mA.
+        wetting_valve_current_ma = 14.0  # optional; default: 14.0
+        # Nebuliser filling time in seconds.
+        nebuliser_fill_time_s = 60.0  # optional; default: 60.0
+        # Nebuliser pressure in bar.
+        nebuliser_pressure_bar = 0.1  # optional; default: 0.1
+
+        [run.clean_channel.air_bursts]
+        # Number of cleaning bursts.
+        burst_repetitions = 0  # optional; default: 0
+        # Burst duration in seconds.
+        burst_duration_s = 2.5  # optional; default: 2.5
+        # Burst pressure in bar.
+        burst_pressure_bar = 4.0  # optional; default: 4.0
+
+        [run.clean_channel.drying]
+        # Drying duration in seconds.
+        drying_duration_s = 0.0  # optional; default: 0.0
+        # Drying pressure in bar; omit to use burst pressure.
+        # drying_pressure_bar =  # optional; see description
+        # Drying valve current in mA.
+        drying_valve_current_ma = 14.0  # optional; default: 14.0
 
 [film]
 # Settings used in film mode.
@@ -69,7 +85,7 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # Layer withdrawal rate in mL/min.
     # withdraw_rate_ml_min =  # prompted when required
 
-    [film.clean_tube]
+    [film.clean_tubes]
     # Initial tube-cleaning infusion volume in mL.
     # volume_ml_layer =  # prompted when required
     # Initial tube-cleaning rate in mL/min.
@@ -135,14 +151,24 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     enabled = false  # optional; default: false
     # SprayTec append file; leave empty to select it.
     # append_file_path =  # optional; see description
+    # SprayTec SSOP file; leave empty to select it.
+    # ssop_file_path =  # optional; see description
+    # SprayTec SMEA file; leave empty to select it.
+    # smea_file_path =  # optional; see description
 
     [devices.ops]
     # Enable OPS recording in film mode.
     enabled = false  # optional; default: false
-    # OPS recording time before the cough in seconds.
+    # OPS data included before the cough trigger in each run's ops.csv, in seconds.
     # pre_run_s =  # prompted when required
-    # OPS recording time after the cough in seconds.
+    # OPS data included after the cough trigger in each run's ops.csv, in seconds.
     # post_run_s =  # prompted when required
+    # OPS zero-measurement duration in seconds, recorded at the start of the experiment.
+    zero_duration_s = 30.0  # optional; default: 30.0
+    # Warn if any OPS bin accumulates more counts than this during the zero measurement.
+    zero_max_counts = 20.0  # optional; default: 20.0
+    # Instrument logging duration in seconds; must cover the whole experiment.
+    max_recording_s = 7200  # optional; default: 7200
     # OPS concentration alarm threshold in particles/cm3.
     # alarm_threshold =  # prompted when required
     # 17 OPS bin boundaries in micrometres, from 0.3 to 10.

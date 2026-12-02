@@ -8,7 +8,7 @@ try:
 except ImportError:
     winsound = None
 
-from tcm_utils.file_dialogs import ask_open_file, find_repo_root
+from tcm_utils.file_dialogs import pick_file, find_repo_root
 from tcm_utils.io_utils import make_minimal_progress_bar
 
 from .base_serial import PoFSerialDevice
@@ -17,11 +17,10 @@ from ..logger import copy_flow_curve, create_labeled_csv_filename, run_dir_name
 DEFAULT_FLOWCURVE_DIR = Path(__file__).resolve().parent.parent / "flow_curves"
 DEFAULT_RUN_LOG_DIR = Path(".logs")
 MAX_PRESSURE_BAR = 7.2
-# TODO: Adjust these defaults.
 DEFAULT_CLEAN_PRESSURE_BAR = 4.0
 DEFAULT_CLEAN_VALVE_OPEN_DURATION_S = 2.5
-DEFAULT_CLEAN_DRY_DURATION_S = 0.0
-DEFAULT_CLEAN_DRY_VALVE_CURRENT_MA = 14.0
+DEFAULT_CLEAN_DRYING_DURATION_S = 0.0
+DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA = 14.0
 DEFAULT_CLEAN_CYCLE_COUNT = 0
 DEFAULT_SETTLE_TIMEOUT_S = 120.0
 DEFAULT_SETTLE_AVG_WINDOW_S = 5.0
@@ -626,7 +625,7 @@ class CoughMachine(PoFSerialDevice):
 
         # If no path was provided or stored, fall back to the file picker dialog.
         if self._flowcurve_csv_path is None:
-            self._flowcurve_csv_path = ask_open_file(
+            self._flowcurve_csv_path = pick_file(
                 key="flow_curve_csv",
                 title="Select flow curve CSV",
                 filetypes=(("CSV files", "*.csv"), ("All files", "*.*")),
@@ -677,11 +676,15 @@ class CoughMachine(PoFSerialDevice):
         return reply or ""
 
     # COUGH
-    def start_run(self) -> None:
-        """Send `R` to start the loaded dataset without waiting for log export."""
+    def start_run(self, trigger: bool = True) -> None:
+        """Start the loaded dataset, optionally suppressing external triggers."""
         print("Starting cough")
-        if not self.write("R"):
-            raise RuntimeError("Failed to send R command")
+        if trigger:
+            if not self.write("R"):
+                raise RuntimeError("Failed to send R command")
+        else:
+            if not self.write("R-"):
+                raise RuntimeError("Failed to send R- command")
 
     def wait_for_run_finished(
         self,

@@ -6,10 +6,10 @@ import re
 import numpy as np
 import pandas as pd
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import make_minimal_progress_bar
 
-#code adapted from combine_timed.py, but now only reads the cv_ppm values within the time window and organizes them by height (or folder name if height not detected).
+# code adapted from combine_timed.py, but now only reads the cv_ppm values within the time window and organizes them by height (or folder name if height not detected).
 
 # ------------------------------
 # Settings
@@ -33,7 +33,7 @@ def _first_existing(candidates: list[str], available_columns: list[str]) -> str 
 
 def main() -> int:
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="combine_timed_parent_dir",
             title="Select parent directory containing experiment folders",
             start=Path(__file__).resolve().parent,
@@ -67,10 +67,10 @@ def main() -> int:
 
     # Sort by height descending if all heights were detected
     if all(h is not None for _, h in experiment_info):
-       experiment_info.sort(
-    key=lambda item: item[1] if item[1] is not None else -1,
-    reverse=True,
-)
+        experiment_info.sort(
+            key=lambda item: item[1] if item[1] is not None else -1,
+            reverse=True,
+        )
     # Collect CSVs per experiment folder
     subfolder_csvs: list[tuple[Path, list[Path]]] = []
     with make_minimal_progress_bar(
@@ -86,8 +86,7 @@ def main() -> int:
             )
             subfolder_csvs.append((experiment_dir, csv_paths))
             pbar.update(1)
-   
-  
+
     # Load CSVs and extract cv_ppm within the time window
     # Result: dict mapping height_mm (or folder name) -> array of cv_ppm values
     cv_by_height: dict[str, list[np.ndarray]] = {}
@@ -114,9 +113,11 @@ def main() -> int:
                 print(f"Skipping {csv_path.name}: no time column found.")
                 continue
 
-            cv_col = _first_existing([TARGET_COLUMN], [str(col) for col in df.columns])
+            cv_col = _first_existing(
+                [TARGET_COLUMN], [str(col) for col in df.columns])
             if cv_col is None:
-                print(f"Skipping {csv_path.name}: '{TARGET_COLUMN}' column not found.")
+                print(
+                    f"Skipping {csv_path.name}: '{TARGET_COLUMN}' column not found.")
                 continue
 
             df[time_col] = pd.to_numeric(df[time_col], errors="coerce")
@@ -133,9 +134,8 @@ def main() -> int:
 
         cv_by_height[key] = runs
         print(f"{key}: {len(runs)} run(s) found")
-    
-    
-    #further processing
+
+    # further processing
     print("\nAvailable heights:", list(cv_by_height.keys()))
     # --- Outlier detection based on mean cv over the whole run ---
     OUTLIER_THRESHOLD = 3.0  # runs more than this many std above the median mean are flagged
@@ -149,7 +149,8 @@ def main() -> int:
             cv_outliers[key] = []
             continue
 
-        mean_values = np.array([np.mean(run) for run in runs])  # mean cv per run
+        mean_values = np.array([np.mean(run)
+                               for run in runs])  # mean cv per run
         median = np.median(mean_values)
         std = np.std(mean_values)
 
@@ -158,7 +159,8 @@ def main() -> int:
         for i, (run, mean_cv) in enumerate(zip(runs, mean_values)):
             if std > 0 and (mean_cv - median) > OUTLIER_THRESHOLD * std:
                 outliers.append((i, float(mean_cv)))
-                print(f"  OUTLIER flagged: {key} run {i} — mean cv = {mean_cv:.2f}")
+                print(
+                    f"  OUTLIER flagged: {key} run {i} — mean cv = {mean_cv:.2f}")
             else:
                 clean.append(run)
 
@@ -168,35 +170,35 @@ def main() -> int:
     print("\nOutlier summary:")
     for key, outliers in cv_outliers.items():
         if outliers:
-            print(f"  {key}: {len(outliers)} outlier(s) at run indices {[i for i, _ in outliers]}")
+            print(
+                f"  {key}: {len(outliers)} outlier(s) at run indices {[i for i, _ in outliers]}")
         else:
             print(f"  {key}: no outliers")
-    
+
     cv_average_by_height = {}
     std_by_height = {}
     peak_time_by_height = {}
-    time_std ={}
+    time_std = {}
     for key in list(cv_by_height.keys()):
         cv_max = []
-        peak_time=[]
+        peak_time = []
         for run in np.arange(10):
-         if np.max(cv_by_height[key][run]) < 1000:
-            cv_max.append(np.max(cv_by_height[key][run]))
-         if t_ms[np.argmax(cv_by_height[key][run])] < 80:
-            peak_time.append(t_ms[np.argmax(cv_by_height[key][run])])
-            
+            if np.max(cv_by_height[key][run]) < 1000:
+                cv_max.append(np.max(cv_by_height[key][run]))
+            if t_ms[np.argmax(cv_by_height[key][run])] < 80:
+                peak_time.append(t_ms[np.argmax(cv_by_height[key][run])])
+
         cv_average_by_height.update({key: np.mean(cv_max)})
         std_by_height.update({key: np.std(cv_max)})
         peak_time_by_height.update({key: np.mean(peak_time)})
         time_std.update({key: np.std(peak_time)})
-    #print(cv_average_by_height)  
-    #print(std_by_height)     
-    print(peak_time_by_height) 
+    # print(cv_average_by_height)
+    # print(std_by_height)
+    print(peak_time_by_height)
     print(time_std)
-
 
     return 0
 
+
 if __name__ == "__main__":
     raise SystemExit(main())
-

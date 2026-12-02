@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.plot_style import (
     append_unit_to_last_ticklabel,
     plot_binned_area,
@@ -76,12 +76,13 @@ Y_LIMITS: tuple[float, float] | None = (0, 50)
 # Main
 # ----------------------------------------------------------------------
 
+
 def main() -> int:
     if INTERVAL_MS[1] <= INTERVAL_MS[0]:
         raise ValueError(f"INTERVAL_MS invalid: {INTERVAL_MS}")
 
     if PARENT_DIR is None:
-        selected = ask_directory(
+        selected = pick_folder(
             key="pool_all_coordinates_parent_dir",
             title="Select parent directory containing merged_Xmm folders",
             start=Path(__file__).resolve().parent,
@@ -102,18 +103,18 @@ def main() -> int:
             f"_time_average_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms"
             f"_cv{COMBINE_CV_THRESHOLD}.csv"
         )
-        interval_match = lambda name: name.endswith(interval_suffix)
+        def interval_match(name): return name.endswith(interval_suffix)
 
     elif COMBINE_MASK_MODE == "time":
         interval_suffix = (
             f"_time_average_{INTERVAL_MS[0]}-{INTERVAL_MS[1]}ms"
             f"_time{TIME_MASK_MS[0]}-{TIME_MASK_MS[1]}ms.csv"
         )
-        interval_match = lambda name: name.endswith(interval_suffix)
+        def interval_match(name): return name.endswith(interval_suffix)
 
     else:
         interval_suffix = f"t_{INTERVAL_MS[0]}_to_{INTERVAL_MS[1]}ms.csv"
-        interval_match = lambda name: name.endswith(interval_suffix)
+        def interval_match(name): return name.endswith(interval_suffix)
 
     print(f"Looking for files ending in: {interval_suffix}")
 
@@ -168,7 +169,8 @@ def main() -> int:
                 print(f"  [{folder_name}] No matching CSVs — skipped.")
                 continue
 
-            print(f"  [{folder_name}] weight={weight:.2f}, {len(csv_paths)} run(s)")
+            print(
+                f"  [{folder_name}] weight={weight:.2f}, {len(csv_paths)} run(s)")
             for p in csv_paths:
                 print(f"    {p.name}")
 
@@ -184,7 +186,8 @@ def main() -> int:
                     skipped_runs += 1
                     continue
 
-                x = pd.to_numeric(pd.Series(df.index), errors="coerce").to_numpy()
+                x = pd.to_numeric(pd.Series(df.index),
+                                  errors="coerce").to_numpy()
                 y = pd.to_numeric(df.iloc[:, 0], errors="coerce").to_numpy()
                 valid = np.isfinite(x) & np.isfinite(y) & (x > 0)
                 if not valid.any():
@@ -197,7 +200,8 @@ def main() -> int:
                 if x_ref is None:
                     x_ref = x_values
                 elif not np.allclose(x_values, x_ref, rtol=1e-3):
-                    print(f"    [warn] Bin edges differ in {csv_path.name} — skipped.")
+                    print(
+                        f"    [warn] Bin edges differ in {csv_path.name} — skipped.")
                     skipped_runs += 1
                     continue
 
@@ -207,7 +211,8 @@ def main() -> int:
 
     print(f"\nLoaded {total_runs} run(s).")
     if skipped_runs:
-        print(f"Skipped {skipped_runs} run(s) due to missing data or bin mismatch.")
+        print(
+            f"Skipped {skipped_runs} run(s) due to missing data or bin mismatch.")
 
     if x_ref is None or not y_stack:
         print("No plottable data found.")
@@ -285,7 +290,7 @@ def main() -> int:
     )
 
     ax_log.set_xscale("log")
- 
+
     if X_LIMITS is not None:
         ax_log.set_xlim(*X_LIMITS)
     if Y_LIMITS is not None:
@@ -300,7 +305,8 @@ def main() -> int:
     ax_log.grid(True, alpha=0.3)
     fig_log.tight_layout()
 
-    output_pdf_log = processed_dir / f"pooled_all_coordinates_loglog_{output_suffix}.pdf"
+    output_pdf_log = processed_dir / \
+        f"pooled_all_coordinates_loglog_{output_suffix}.pdf"
     fig_log.savefig(output_pdf_log, bbox_inches="tight")
     plt.close(fig_log)
     print(f"Saved log-log pooled distribution: {output_pdf_log}")

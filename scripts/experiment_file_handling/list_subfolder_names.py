@@ -1,9 +1,9 @@
-from tcm_utils.file_dialogs import ask_directory
+from tcm_utils.file_dialogs import pick_folder
 
 SAVE_LIST = True  # Set to False to just print the list of subfolder names without saving
 
 # Ask the user to open a directory
-directory = ask_directory(
+directory = pick_folder(
     key="list_names_input_directory",
     title="Select a directory to list subfolder names from",
 )
@@ -23,7 +23,7 @@ for name in subfolder_names:
 
 # If SAVE_LIST is True, save the list of subfolder names to a text file
 if SAVE_LIST:
-    output_directory = ask_directory(
+    output_directory = pick_folder(
         key="list_names_output_directory",
         title="Select a directory to save the list of subfolder names to",
     )
