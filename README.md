@@ -95,11 +95,11 @@ experiment_dir/
 |-- metadata.json
 |-- run1/
 |   |-- log1_YYMMDD_HHMMSS.csv
-|   |-- pressure_and_valve_timing.pdf
+|   |-- pressure_and_valve_in_time.pdf
 |   `-- temperature_humidity.csv
 `-- run2/
     |-- log2_YYMMDD_HHMMSS.csv
-    |-- pressure_and_valve_timing.pdf
+    |-- pressure_and_valve_in_time.pdf
     `-- temperature_humidity.csv
 ```
 
