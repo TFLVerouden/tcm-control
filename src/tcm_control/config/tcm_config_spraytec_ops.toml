@@ -1,14 +1,14 @@
 # Record SprayTec and OPS only: no liquid layer, no channel or tube cleaning.
 
 [experiment]
-name = ""  # leave empty to prompt
+name = "test_ops_spraytec"  # leave empty to prompt
 mode = "film"
 save_data = true
-series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" # optional; see description
+series_directory =  "C:\\Data\\Tests" # optional; see description
 
 [run]
 debug_mode = false  # optional; default: false
-fan_off_during_experiment = false  # optional; default: true
+fan_off_during_experiment = true  # optional; default: true
 nr_runs = 5  # optional; default: 1
 multi_run_interval_s = 10.0  # lets the tank refill and droplets clear between coughs
 confirm_before_starting_next_run = false  # optional; default: true

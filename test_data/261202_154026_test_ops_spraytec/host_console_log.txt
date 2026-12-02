@@ -1,0 +1,390 @@
+[2026-12-02 15:40:24] [STDOUT] Starting cough machine experiment, press Ctrl+C at any time to abort and safely exit
+[2026-12-02 15:40:25] [STDOUT] Connected to serial device CoughMachine_MCU at COM16
+[2026-12-02 15:40:25] [STDOUT] Turning off electronics box fan during experiment
+[2026-12-02 15:40:26] [STDOUT] WARNING: Experiment directory name '261202_154026_test_ops_spraytec' is 31 characters long, exceeding the 24-character limit supported by the SprayTec software. When entering the folder name in SprayTec, use this truncated version instead: '261202_154026_test_ops_s'
+[2026-12-02 15:40:26] [STDOUT] Config file copied to C:\Data\Tests\261202_154026_test_ops_spraytec\tcm_config_spraytec_ops.toml
+[2026-12-02 15:40:26] [STDOUT] Session console log file: C:\Data\Tests\261202_154026_test_ops_spraytec\host_console_log.txt
+[2026-12-02 15:40:26] [STDOUT] Initial run metadata snapshot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\metadata.json
+[2026-12-02 15:40:27] [STDOUT] Connected to camera MQ013MG-ON (SN 01751550)
+[2026-12-02 15:40:30] [STDOUT] Connected to serial device SyringePump at COM4
+[2026-12-02 15:40:33] [STDOUT] Enter the IP address of OPS1 and press ENTER: Connected to OPS1 at 192.168.10.11:3602
+[2026-12-02 15:41:00] [STDOUT] Describe the OPS1 position and press ENTER: Enter the IP address of OPS2 and press ENTER: Connected to OPS2 at 192.168.10.12:3602
+[2026-12-02 15:41:19] [STDOUT] Describe the OPS2 position and press ENTER: Connected to serial device vertical_stage at COM18
+[2026-12-02 15:41:26] [STDOUT] SprayTec vertical stage controller setting lift to 339.450 mm to achieve SprayTec height of -10.000 mm
+[2026-12-02 15:41:35] [STDOUT] SprayTec measurement volume position (x, y, z) in mm:  87.0 858.4 -10.15
+[2026-12-02 15:41:35] [STDOUT] SprayTec append file: C:\Users\Public\Documents\Malvern Instruments\Spraytec\Export Data\SPRAYTEC_APPEND_FILE.txt
+[2026-12-02 15:41:35] [STDOUT] Enter SprayTec laser intensity (%) and press ENTER: Press ENTER to confirm that SprayTec SOP is waiting for a trigger... Select SprayTec SSOP file (use Alt+Tab if window was accidentally unfocussed)
+[2026-12-02 15:44:50] [STDOUT] SprayTec SSOP file copied to C:\Data\Tests\261202_154026_test_ops_spraytec\spraytec\new_film_protocol_auto_x5.ssop
+[2026-12-02 15:44:52] [STDOUT] OPS1 recording started
+[2026-12-02 15:44:54] [STDOUT] OPS2 recording started
+[2026-12-02 15:44:54] [STDOUT] Has a zero measurement already been done on OPS1? (press ENTER to confirm, type 'n' to record one now) Press ENTER once the zero filter is fitted on OPS1... [2026-12-02 15:45:17] [STDERR] 
+[2026-12-02 15:45:17] [STDERR] Recording OPS1 zero measurement...:                |  0/30 s 
+[2026-12-02 15:45:18] [STDERR] Recording OPS1 zero measurement...: 5              |  1/30 s 
+[2026-12-02 15:45:19] [STDERR] Recording OPS1 zero measurement...: #              |  2/30 s 
+[2026-12-02 15:45:20] [STDERR] Recording OPS1 zero measurement...: #5             |  3/30 s 
+[2026-12-02 15:45:21] [STDERR] Recording OPS1 zero measurement...: ##             |  4/30 s 
+[2026-12-02 15:45:22] [STDERR] Recording OPS1 zero measurement...: ##5            |  5/30 s 
+[2026-12-02 15:45:23] [STDERR] Recording OPS1 zero measurement...: ###            |  6/30 s 
+[2026-12-02 15:45:24] [STDERR] Recording OPS1 zero measurement...: ###5           |  7/30 s 
+[2026-12-02 15:45:25] [STDERR] Recording OPS1 zero measurement...: ####           |  8/30 s 
+[2026-12-02 15:45:26] [STDERR] Recording OPS1 zero measurement...: ####5          |  9/30 s 
+[2026-12-02 15:45:27] [STDERR] Recording OPS1 zero measurement...: #####          | 10/30 s 
+[2026-12-02 15:45:28] [STDERR] Recording OPS1 zero measurement...: #####5         | 11/30 s 
+[2026-12-02 15:45:29] [STDERR] Recording OPS1 zero measurement...: ######         | 12/30 s 
+[2026-12-02 15:45:30] [STDERR] Recording OPS1 zero measurement...: ######5        | 13/30 s 
+[2026-12-02 15:45:31] [STDERR] Recording OPS1 zero measurement...: #######        | 14/30 s 
+[2026-12-02 15:45:32] [STDERR] Recording OPS1 zero measurement...: #######5       | 15/30 s 
+[2026-12-02 15:45:33] [STDERR] Recording OPS1 zero measurement...: ########       | 16/30 s 
+[2026-12-02 15:45:34] [STDERR] Recording OPS1 zero measurement...: ########5      | 17/30 s 
+[2026-12-02 15:45:35] [STDERR] Recording OPS1 zero measurement...: #########      | 18/30 s 
+[2026-12-02 15:45:36] [STDERR] Recording OPS1 zero measurement...: #########5     | 19/30 s 
+[2026-12-02 15:45:37] [STDERR] Recording OPS1 zero measurement...: ##########     | 20/30 s 
+[2026-12-02 15:45:38] [STDERR] Recording OPS1 zero measurement...: ##########5    | 21/30 s 
+[2026-12-02 15:45:39] [STDERR] Recording OPS1 zero measurement...: ###########    | 22/30 s 
+[2026-12-02 15:45:40] [STDERR] Recording OPS1 zero measurement...: ###########5   | 23/30 s 
+[2026-12-02 15:45:41] [STDERR] Recording OPS1 zero measurement...: ############   | 24/30 s 
+[2026-12-02 15:45:42] [STDERR] Recording OPS1 zero measurement...: ############5  | 25/30 s 
+[2026-12-02 15:45:43] [STDERR] Recording OPS1 zero measurement...: #############  | 26/30 s 
+[2026-12-02 15:45:44] [STDERR] Recording OPS1 zero measurement...: #############5 | 27/30 s 
+[2026-12-02 15:45:45] [STDERR] Recording OPS1 zero measurement...: ############## | 28/30 s 
+[2026-12-02 15:45:46] [STDERR] Recording OPS1 zero measurement...: ##############5| 29/30 s 
+[2026-12-02 15:45:47] [STDERR] Recording OPS1 zero measurement...: ###############| 30/30 s 
+[2026-12-02 15:45:47] [STDERR] Recording OPS1 zero measurement...: ###############| 30/30 s 
+Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\ops\ops1_zero.pdf
+[2026-12-02 15:45:50] [STDOUT] Press ENTER to confirm that the zero filter has been removed from OPS1... Has a zero measurement already been done on OPS2? (press ENTER to confirm, type 'n' to record one now) Dataset loaded from C:\Users\local2\Documents\GitHub\twente-cough-machine\control\src\tcm_control\flow_curves\from_model\gupta_71kg_1-94m.csv
+[2026-12-02 15:46:13] [STDOUT] Flow curve copied to C:\Data\Tests\261202_154026_test_ops_spraytec\flow_curve_gupta_71kg_1-94m.csv
+[2026-12-02 15:46:14] [STDOUT] 
+[2026-12-02 15:46:14] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:14] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:15] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:15] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:16] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:16] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:16] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:17] [STDOUT] CoughMachine_MCU tank pressure settling: 2.51/2.50 bar
+[2026-12-02 15:46:17] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:18] [STDOUT] CoughMachine_MCU tank pressure settling: 2.51/2.50 bar
+[2026-12-02 15:46:18] [STDOUT] CoughMachine_MCU tank pressure settling: 2.51/2.50 bar
+[2026-12-02 15:46:18] [STDOUT] CoughMachine_MCU tank pressure settling: 2.50/2.50 bar
+[2026-12-02 15:46:19] [STDOUT] CoughMachine_MCU tank pressure settling: 2.51/2.50 bar
+[2026-12-02 15:46:19] [STDOUT] Run metadata saved to C:\Data\Tests\261202_154026_test_ops_spraytec\metadata.json
+[2026-12-02 15:46:19] [STDOUT] Press ENTER to confirm the syringe is filled with > 0.0 mL... 
+[2026-12-02 15:46:23] [STDOUT] STARTING RUN 1/5
+[2026-12-02 15:46:23] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154623_empty_channel.tif
+[2026-12-02 15:46:23] [STDOUT] Making a liquid film layer...
+[2026-12-02 15:46:23] [STDOUT] Infusing 0.0 mL at 0.02 mL/min to create fluid layer
+[2026-12-02 15:46:23] [STDOUT] SyringePump infusing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:46:31] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154631_film_after_infusion.tif
+[2026-12-02 15:46:31] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154631_film_after_settling.tif
+[2026-12-02 15:46:32] [STDOUT] Withdrawing 0.0 mL at 0.02 mL/min to partially remove fluid layer
+[2026-12-02 15:46:32] [STDOUT] SyringePump withdrawing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:46:39] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154639_film_after_withdrawal.tif
+[2026-12-02 15:46:40] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154640_final_film.tif
+[2026-12-02 15:46:40] [STDOUT] Warning: Film thickness measurement failed: No film edge pixels detected
+[2026-12-02 15:46:40] [STDOUT] Warning: Contact angle measurement failed: No film edge pixels detected
+[2026-12-02 15:46:40] [STDOUT] Film measurement failed, check images and logs
+[2026-12-02 15:46:40] [STDOUT] CoughMachine_MCU temperature: 23.9 °C, rel. humidity: 29.6%
+[2026-12-02 15:46:44] [STDOUT] CoughMachine_MCU temperature: 23.9 °C, rel. humidity: 29.6%
+[2026-12-02 15:46:44] [STDOUT] Starting cough
+[2026-12-02 15:46:45] [STDOUT] Cough completed
+[2026-12-02 15:46:46] [STDOUT] Saved 1 run log(s) to C:\Data\Tests\261202_154026_test_ops_spraytec\run1
+[2026-12-02 15:46:46] [STDERR] 
+[2026-12-02 15:46:46] [STDERR] Recording OPS after cough...:                |  0/18 s 
+[2026-12-02 15:46:47] [STDERR] Recording OPS after cough...: 8              |  1/18 s 
+[2026-12-02 15:46:48] [STDERR] Recording OPS after cough...: #6             |  2/18 s 
+[2026-12-02 15:46:49] [STDERR] Recording OPS after cough...: ##5            |  3/18 s 
+[2026-12-02 15:46:50] [STDERR] Recording OPS after cough...: ###3           |  4/18 s 
+[2026-12-02 15:46:51] [STDERR] Recording OPS after cough...: ####1          |  5/18 s 
+[2026-12-02 15:46:52] [STDERR] Recording OPS after cough...: #####          |  6/18 s 
+[2026-12-02 15:46:53] [STDERR] Recording OPS after cough...: #####8         |  7/18 s 
+[2026-12-02 15:46:54] [STDERR] Recording OPS after cough...: ######6        |  8/18 s 
+[2026-12-02 15:46:55] [STDERR] Recording OPS after cough...: #######5       |  9/18 s 
+[2026-12-02 15:46:56] [STDERR] Recording OPS after cough...: ########3      | 10/18 s 
+[2026-12-02 15:46:57] [STDERR] Recording OPS after cough...: #########1     | 11/18 s 
+[2026-12-02 15:46:58] [STDERR] Recording OPS after cough...: ##########     | 12/18 s 
+[2026-12-02 15:46:59] [STDERR] Recording OPS after cough...: ##########8    | 13/18 s 
+[2026-12-02 15:47:00] [STDERR] Recording OPS after cough...: ###########6   | 14/18 s 
+[2026-12-02 15:47:01] [STDERR] Recording OPS after cough...: ############5  | 15/18 s 
+[2026-12-02 15:47:02] [STDERR] Recording OPS after cough...: #############3 | 16/18 s 
+[2026-12-02 15:47:03] [STDERR] Recording OPS after cough...: ##############1| 17/18 s 
+[2026-12-02 15:47:04] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:47:04] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:47:06] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\ops1.pdf
+[2026-12-02 15:47:06] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\ops2.pdf
+[2026-12-02 15:47:06] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\pressure_and_valve_in_time.pdf
+[2026-12-02 15:47:06] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\electronics_timing.pdf
+[2026-12-02 15:47:06] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run1\camera\261202_154706_after_cough.tif
+[2026-12-02 15:47:07] [STDOUT] 
+[2026-12-02 15:47:07] [STDOUT] STARTING RUN 2/5
+[2026-12-02 15:47:07] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154707_empty_channel.tif
+[2026-12-02 15:47:07] [STDOUT] Making a liquid film layer...
+[2026-12-02 15:47:07] [STDOUT] Infusing 0.0 mL at 0.02 mL/min to create fluid layer
+[2026-12-02 15:47:07] [STDOUT] SyringePump infusing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:47:15] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154715_film_after_infusion.tif
+[2026-12-02 15:47:15] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154715_film_after_settling.tif
+[2026-12-02 15:47:15] [STDOUT] Withdrawing 0.0 mL at 0.02 mL/min to partially remove fluid layer
+[2026-12-02 15:47:15] [STDOUT] SyringePump withdrawing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:47:23] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154723_film_after_withdrawal.tif
+[2026-12-02 15:47:23] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154723_final_film.tif
+[2026-12-02 15:47:23] [STDOUT] Warning: Film thickness measurement failed: No film edge pixels detected
+[2026-12-02 15:47:23] [STDOUT] Warning: Contact angle measurement failed: No film edge pixels detected
+[2026-12-02 15:47:23] [STDOUT] Film measurement failed, check images and logs
+[2026-12-02 15:47:23] [STDERR] 
+[2026-12-02 15:47:23] [STDERR] Waiting before starting run 2/5:                |  0/10 s 
+[2026-12-02 15:47:24] [STDERR] Waiting before starting run 2/5: #5             |  1/10 s 
+[2026-12-02 15:47:25] [STDERR] Waiting before starting run 2/5: ###            |  2/10 s 
+[2026-12-02 15:47:26] [STDERR] Waiting before starting run 2/5: ####5          |  3/10 s 
+[2026-12-02 15:47:27] [STDERR] Waiting before starting run 2/5: ######         |  4/10 s 
+[2026-12-02 15:47:28] [STDERR] Waiting before starting run 2/5: #######5       |  5/10 s 
+[2026-12-02 15:47:29] [STDERR] Waiting before starting run 2/5: #########      |  6/10 s 
+[2026-12-02 15:47:30] [STDERR] Waiting before starting run 2/5: ##########5    |  7/10 s 
+[2026-12-02 15:47:31] [STDERR] Waiting before starting run 2/5: ############   |  8/10 s 
+[2026-12-02 15:47:32] [STDERR] Waiting before starting run 2/5: #############5 |  9/10 s 
+[2026-12-02 15:47:33] [STDERR] Waiting before starting run 2/5: ###############| 10/10 s 
+[2026-12-02 15:47:33] [STDERR] Waiting before starting run 2/5: ###############| 10/10 s 
+[2026-12-02 15:47:37] [STDOUT] CoughMachine_MCU temperature: 24.9 °C, rel. humidity: 28.3%
+[2026-12-02 15:47:37] [STDOUT] Starting cough
+[2026-12-02 15:47:38] [STDOUT] Cough completed
+[2026-12-02 15:47:40] [STDOUT] Saved 1 run log(s) to C:\Data\Tests\261202_154026_test_ops_spraytec\run2
+[2026-12-02 15:47:40] [STDERR] 
+[2026-12-02 15:47:40] [STDERR] Recording OPS after cough...:                |  0/18 s 
+[2026-12-02 15:47:41] [STDERR] Recording OPS after cough...: 8              |  1/18 s 
+[2026-12-02 15:47:42] [STDERR] Recording OPS after cough...: #6             |  2/18 s 
+[2026-12-02 15:47:43] [STDERR] Recording OPS after cough...: ##5            |  3/18 s 
+[2026-12-02 15:47:44] [STDERR] Recording OPS after cough...: ###3           |  4/18 s 
+[2026-12-02 15:47:45] [STDERR] Recording OPS after cough...: ####1          |  5/18 s 
+[2026-12-02 15:47:46] [STDERR] Recording OPS after cough...: #####          |  6/18 s 
+[2026-12-02 15:47:47] [STDERR] Recording OPS after cough...: #####8         |  7/18 s 
+[2026-12-02 15:47:48] [STDERR] Recording OPS after cough...: ######6        |  8/18 s 
+[2026-12-02 15:47:49] [STDERR] Recording OPS after cough...: #######5       |  9/18 s 
+[2026-12-02 15:47:50] [STDERR] Recording OPS after cough...: ########3      | 10/18 s 
+[2026-12-02 15:47:51] [STDERR] Recording OPS after cough...: #########1     | 11/18 s 
+[2026-12-02 15:47:52] [STDERR] Recording OPS after cough...: ##########     | 12/18 s 
+[2026-12-02 15:47:53] [STDERR] Recording OPS after cough...: ##########8    | 13/18 s 
+[2026-12-02 15:47:54] [STDERR] Recording OPS after cough...: ###########6   | 14/18 s 
+[2026-12-02 15:47:55] [STDERR] Recording OPS after cough...: ############5  | 15/18 s 
+[2026-12-02 15:47:56] [STDERR] Recording OPS after cough...: #############3 | 16/18 s 
+[2026-12-02 15:47:57] [STDERR] Recording OPS after cough...: ##############1| 17/18 s 
+[2026-12-02 15:47:57] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:47:57] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:47:59] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\ops1.pdf
+[2026-12-02 15:48:00] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\ops2.pdf
+[2026-12-02 15:48:00] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\pressure_and_valve_in_time.pdf
+[2026-12-02 15:48:00] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\electronics_timing.pdf
+[2026-12-02 15:48:00] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run2\camera\261202_154800_after_cough.tif
+[2026-12-02 15:48:00] [STDOUT] 
+[2026-12-02 15:48:00] [STDOUT] STARTING RUN 3/5
+[2026-12-02 15:48:00] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154800_empty_channel.tif
+[2026-12-02 15:48:01] [STDOUT] Making a liquid film layer...
+[2026-12-02 15:48:01] [STDOUT] Infusing 0.0 mL at 0.02 mL/min to create fluid layer
+[2026-12-02 15:48:01] [STDOUT] SyringePump infusing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:48:08] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154808_film_after_infusion.tif
+[2026-12-02 15:48:09] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154809_film_after_settling.tif
+[2026-12-02 15:48:09] [STDOUT] Withdrawing 0.0 mL at 0.02 mL/min to partially remove fluid layer
+[2026-12-02 15:48:09] [STDOUT] SyringePump withdrawing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:48:17] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154817_film_after_withdrawal.tif
+[2026-12-02 15:48:17] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154817_final_film.tif
+[2026-12-02 15:48:17] [STDOUT] Warning: Film thickness measurement failed: Incomplete contour in the film-height averaging range
+[2026-12-02 15:48:17] [STDOUT] Warning: Contact angle measurement failed: Not enough contour points to determine contact angle
+[2026-12-02 15:48:17] [STDOUT] Film measurement failed, check images and logs
+[2026-12-02 15:48:17] [STDERR] 
+[2026-12-02 15:48:17] [STDERR] Waiting before starting run 3/5:                |  0/10 s 
+[2026-12-02 15:48:18] [STDERR] Waiting before starting run 3/5: #5             |  1/10 s 
+[2026-12-02 15:48:19] [STDERR] Waiting before starting run 3/5: ###            |  2/10 s 
+[2026-12-02 15:48:20] [STDERR] Waiting before starting run 3/5: ####5          |  3/10 s 
+[2026-12-02 15:48:21] [STDERR] Waiting before starting run 3/5: ######         |  4/10 s 
+[2026-12-02 15:48:22] [STDERR] Waiting before starting run 3/5: #######5       |  5/10 s 
+[2026-12-02 15:48:23] [STDERR] Waiting before starting run 3/5: #########      |  6/10 s 
+[2026-12-02 15:48:24] [STDERR] Waiting before starting run 3/5: ##########5    |  7/10 s 
+[2026-12-02 15:48:25] [STDERR] Waiting before starting run 3/5: ############   |  8/10 s 
+[2026-12-02 15:48:26] [STDERR] Waiting before starting run 3/5: #############5 |  9/10 s 
+[2026-12-02 15:48:27] [STDERR] Waiting before starting run 3/5: ###############| 10/10 s 
+[2026-12-02 15:48:27] [STDERR] Waiting before starting run 3/5: ###############| 10/10 s 
+[2026-12-02 15:48:31] [STDOUT] CoughMachine_MCU temperature: 25.1 °C, rel. humidity: 28.0%
+[2026-12-02 15:48:31] [STDOUT] Starting cough
+[2026-12-02 15:48:32] [STDOUT] Cough completed
+[2026-12-02 15:48:34] [STDOUT] Saved 1 run log(s) to C:\Data\Tests\261202_154026_test_ops_spraytec\run3
+[2026-12-02 15:48:34] [STDERR] 
+[2026-12-02 15:48:34] [STDERR] Recording OPS after cough...:                |  0/18 s 
+[2026-12-02 15:48:35] [STDERR] Recording OPS after cough...: 8              |  1/18 s 
+[2026-12-02 15:48:36] [STDERR] Recording OPS after cough...: #6             |  2/18 s 
+[2026-12-02 15:48:37] [STDERR] Recording OPS after cough...: ##5            |  3/18 s 
+[2026-12-02 15:48:38] [STDERR] Recording OPS after cough...: ###3           |  4/18 s 
+[2026-12-02 15:48:39] [STDERR] Recording OPS after cough...: ####1          |  5/18 s 
+[2026-12-02 15:48:40] [STDERR] Recording OPS after cough...: #####          |  6/18 s 
+[2026-12-02 15:48:41] [STDERR] Recording OPS after cough...: #####8         |  7/18 s 
+[2026-12-02 15:48:42] [STDERR] Recording OPS after cough...: ######6        |  8/18 s 
+[2026-12-02 15:48:43] [STDERR] Recording OPS after cough...: #######5       |  9/18 s 
+[2026-12-02 15:48:44] [STDERR] Recording OPS after cough...: ########3      | 10/18 s 
+[2026-12-02 15:48:45] [STDERR] Recording OPS after cough...: #########1     | 11/18 s 
+[2026-12-02 15:48:46] [STDERR] Recording OPS after cough...: ##########     | 12/18 s 
+[2026-12-02 15:48:47] [STDERR] Recording OPS after cough...: ##########8    | 13/18 s 
+[2026-12-02 15:48:48] [STDERR] Recording OPS after cough...: ###########6   | 14/18 s 
+[2026-12-02 15:48:49] [STDERR] Recording OPS after cough...: ############5  | 15/18 s 
+[2026-12-02 15:48:50] [STDERR] Recording OPS after cough...: #############3 | 16/18 s 
+[2026-12-02 15:48:51] [STDERR] Recording OPS after cough...: ##############1| 17/18 s 
+[2026-12-02 15:48:51] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:48:51] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:48:53] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\ops1.pdf
+[2026-12-02 15:48:54] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\ops2.pdf
+[2026-12-02 15:48:54] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\pressure_and_valve_in_time.pdf
+[2026-12-02 15:48:54] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\electronics_timing.pdf
+[2026-12-02 15:48:54] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run3\camera\261202_154854_after_cough.tif
+[2026-12-02 15:48:54] [STDOUT] 
+[2026-12-02 15:48:54] [STDOUT] STARTING RUN 4/5
+[2026-12-02 15:48:54] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154854_empty_channel.tif
+[2026-12-02 15:48:55] [STDOUT] Making a liquid film layer...
+[2026-12-02 15:48:55] [STDOUT] Infusing 0.0 mL at 0.02 mL/min to create fluid layer
+[2026-12-02 15:48:55] [STDOUT] SyringePump infusing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:49:02] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154902_film_after_infusion.tif
+[2026-12-02 15:49:03] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154903_film_after_settling.tif
+[2026-12-02 15:49:03] [STDOUT] Withdrawing 0.0 mL at 0.02 mL/min to partially remove fluid layer
+[2026-12-02 15:49:03] [STDOUT] SyringePump withdrawing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:49:11] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154911_film_after_withdrawal.tif
+[2026-12-02 15:49:11] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154911_final_film.tif
+[2026-12-02 15:49:11] [STDOUT] Warning: Film thickness measurement failed: No film edge pixels detected
+[2026-12-02 15:49:11] [STDOUT] Warning: Contact angle measurement failed: No film edge pixels detected
+[2026-12-02 15:49:11] [STDOUT] Film measurement failed, check images and logs
+[2026-12-02 15:49:11] [STDERR] 
+[2026-12-02 15:49:11] [STDERR] Waiting before starting run 4/5:                |  0/10 s 
+[2026-12-02 15:49:12] [STDERR] Waiting before starting run 4/5: #5             |  1/10 s 
+[2026-12-02 15:49:13] [STDERR] Waiting before starting run 4/5: ###            |  2/10 s 
+[2026-12-02 15:49:14] [STDERR] Waiting before starting run 4/5: ####5          |  3/10 s 
+[2026-12-02 15:49:15] [STDERR] Waiting before starting run 4/5: ######         |  4/10 s 
+[2026-12-02 15:49:16] [STDERR] Waiting before starting run 4/5: #######5       |  5/10 s 
+[2026-12-02 15:49:17] [STDERR] Waiting before starting run 4/5: #########      |  6/10 s 
+[2026-12-02 15:49:18] [STDERR] Waiting before starting run 4/5: ##########5    |  7/10 s 
+[2026-12-02 15:49:19] [STDERR] Waiting before starting run 4/5: ############   |  8/10 s 
+[2026-12-02 15:49:20] [STDERR] Waiting before starting run 4/5: #############5 |  9/10 s 
+[2026-12-02 15:49:21] [STDERR] Waiting before starting run 4/5: ###############| 10/10 s 
+[2026-12-02 15:49:21] [STDERR] Waiting before starting run 4/5: ###############| 10/10 s 
+[2026-12-02 15:49:25] [STDOUT] CoughMachine_MCU temperature: 25.2 °C, rel. humidity: 27.9%
+[2026-12-02 15:49:25] [STDOUT] Starting cough
+[2026-12-02 15:49:26] [STDOUT] Cough completed
+[2026-12-02 15:49:28] [STDOUT] Saved 1 run log(s) to C:\Data\Tests\261202_154026_test_ops_spraytec\run4
+[2026-12-02 15:49:28] [STDERR] 
+[2026-12-02 15:49:28] [STDERR] Recording OPS after cough...:                |  0/18 s 
+[2026-12-02 15:49:29] [STDERR] Recording OPS after cough...: 8              |  1/18 s 
+[2026-12-02 15:49:30] [STDERR] Recording OPS after cough...: #6             |  2/18 s 
+[2026-12-02 15:49:31] [STDERR] Recording OPS after cough...: ##5            |  3/18 s 
+[2026-12-02 15:49:32] [STDERR] Recording OPS after cough...: ###3           |  4/18 s 
+[2026-12-02 15:49:33] [STDERR] Recording OPS after cough...: ####1          |  5/18 s 
+[2026-12-02 15:49:34] [STDERR] Recording OPS after cough...: #####          |  6/18 s 
+[2026-12-02 15:49:35] [STDERR] Recording OPS after cough...: #####8         |  7/18 s 
+[2026-12-02 15:49:36] [STDERR] Recording OPS after cough...: ######6        |  8/18 s 
+[2026-12-02 15:49:37] [STDERR] Recording OPS after cough...: #######5       |  9/18 s 
+[2026-12-02 15:49:38] [STDERR] Recording OPS after cough...: ########3      | 10/18 s 
+[2026-12-02 15:49:39] [STDERR] Recording OPS after cough...: #########1     | 11/18 s 
+[2026-12-02 15:49:40] [STDERR] Recording OPS after cough...: ##########     | 12/18 s 
+[2026-12-02 15:49:41] [STDERR] Recording OPS after cough...: ##########8    | 13/18 s 
+[2026-12-02 15:49:42] [STDERR] Recording OPS after cough...: ###########6   | 14/18 s 
+[2026-12-02 15:49:43] [STDERR] Recording OPS after cough...: ############5  | 15/18 s 
+[2026-12-02 15:49:44] [STDERR] Recording OPS after cough...: #############3 | 16/18 s 
+[2026-12-02 15:49:45] [STDERR] Recording OPS after cough...: ##############1| 17/18 s 
+[2026-12-02 15:49:45] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:49:45] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:49:48] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\ops1.pdf
+[2026-12-02 15:49:48] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\ops2.pdf
+[2026-12-02 15:49:48] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\pressure_and_valve_in_time.pdf
+[2026-12-02 15:49:48] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\electronics_timing.pdf
+[2026-12-02 15:49:48] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run4\camera\261202_154948_after_cough.tif
+[2026-12-02 15:49:48] [STDOUT] 
+[2026-12-02 15:49:48] [STDOUT] STARTING RUN 5/5
+[2026-12-02 15:49:49] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_154949_empty_channel.tif
+[2026-12-02 15:49:49] [STDOUT] Making a liquid film layer...
+[2026-12-02 15:49:49] [STDOUT] Infusing 0.0 mL at 0.02 mL/min to create fluid layer
+[2026-12-02 15:49:49] [STDOUT] SyringePump infusing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:49:56] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_154956_film_after_infusion.tif
+[2026-12-02 15:49:57] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_154957_film_after_settling.tif
+[2026-12-02 15:49:57] [STDOUT] Withdrawing 0.0 mL at 0.02 mL/min to partially remove fluid layer
+[2026-12-02 15:49:57] [STDOUT] SyringePump withdrawing at 0.02 mL/min to 0 mL target
+[2026-12-02 15:50:05] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_155005_film_after_withdrawal.tif
+[2026-12-02 15:50:05] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_155005_final_film.tif
+[2026-12-02 15:50:05] [STDOUT] Warning: Film thickness measurement failed: No film edge pixels detected
+[2026-12-02 15:50:05] [STDOUT] Warning: Contact angle measurement failed: No film edge pixels detected
+[2026-12-02 15:50:05] [STDOUT] Film measurement failed, check images and logs
+[2026-12-02 15:50:05] [STDERR] 
+[2026-12-02 15:50:05] [STDERR] Waiting before starting run 5/5:                |  0/10 s 
+[2026-12-02 15:50:06] [STDERR] Waiting before starting run 5/5: #5             |  1/10 s 
+[2026-12-02 15:50:07] [STDERR] Waiting before starting run 5/5: ###            |  2/10 s 
+[2026-12-02 15:50:08] [STDERR] Waiting before starting run 5/5: ####5          |  3/10 s 
+[2026-12-02 15:50:09] [STDERR] Waiting before starting run 5/5: ######         |  4/10 s 
+[2026-12-02 15:50:10] [STDERR] Waiting before starting run 5/5: #######5       |  5/10 s 
+[2026-12-02 15:50:11] [STDERR] Waiting before starting run 5/5: #########      |  6/10 s 
+[2026-12-02 15:50:12] [STDERR] Waiting before starting run 5/5: ##########5    |  7/10 s 
+[2026-12-02 15:50:13] [STDERR] Waiting before starting run 5/5: ############   |  8/10 s 
+[2026-12-02 15:50:14] [STDERR] Waiting before starting run 5/5: #############5 |  9/10 s 
+[2026-12-02 15:50:15] [STDERR] Waiting before starting run 5/5: ###############| 10/10 s 
+[2026-12-02 15:50:15] [STDERR] Waiting before starting run 5/5: ###############| 10/10 s 
+[2026-12-02 15:50:19] [STDOUT] CoughMachine_MCU temperature: 25.3 °C, rel. humidity: 27.8%
+[2026-12-02 15:50:19] [STDOUT] Starting cough
+[2026-12-02 15:50:20] [STDOUT] Cough completed
+[2026-12-02 15:50:22] [STDOUT] Saved 1 run log(s) to C:\Data\Tests\261202_154026_test_ops_spraytec\run5
+[2026-12-02 15:50:22] [STDERR] 
+[2026-12-02 15:50:22] [STDERR] Recording OPS after cough...:                |  0/18 s 
+[2026-12-02 15:50:23] [STDERR] Recording OPS after cough...: 8              |  1/18 s 
+[2026-12-02 15:50:24] [STDERR] Recording OPS after cough...: #6             |  2/18 s 
+[2026-12-02 15:50:25] [STDERR] Recording OPS after cough...: ##5            |  3/18 s 
+[2026-12-02 15:50:26] [STDERR] Recording OPS after cough...: ###3           |  4/18 s 
+[2026-12-02 15:50:27] [STDERR] Recording OPS after cough...: ####1          |  5/18 s 
+[2026-12-02 15:50:28] [STDERR] Recording OPS after cough...: #####          |  6/18 s 
+[2026-12-02 15:50:29] [STDERR] Recording OPS after cough...: #####8         |  7/18 s 
+[2026-12-02 15:50:30] [STDERR] Recording OPS after cough...: ######6        |  8/18 s 
+[2026-12-02 15:50:31] [STDERR] Recording OPS after cough...: #######5       |  9/18 s 
+[2026-12-02 15:50:32] [STDERR] Recording OPS after cough...: ########3      | 10/18 s 
+[2026-12-02 15:50:33] [STDERR] Recording OPS after cough...: #########1     | 11/18 s 
+[2026-12-02 15:50:34] [STDERR] Recording OPS after cough...: ##########     | 12/18 s 
+[2026-12-02 15:50:35] [STDERR] Recording OPS after cough...: ##########8    | 13/18 s 
+[2026-12-02 15:50:36] [STDERR] Recording OPS after cough...: ###########6   | 14/18 s 
+[2026-12-02 15:50:37] [STDERR] Recording OPS after cough...: ############5  | 15/18 s 
+[2026-12-02 15:50:38] [STDERR] Recording OPS after cough...: #############3 | 16/18 s 
+[2026-12-02 15:50:39] [STDERR] Recording OPS after cough...: ##############1| 17/18 s 
+[2026-12-02 15:50:39] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:50:39] [STDERR] Recording OPS after cough...: ###############| 18/18 s 
+[2026-12-02 15:50:41] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\ops1.pdf
+[2026-12-02 15:50:42] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\ops2.pdf
+[2026-12-02 15:50:42] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\pressure_and_valve_in_time.pdf
+[2026-12-02 15:50:42] [STDOUT] Plot saved to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\electronics_timing.pdf
+[2026-12-02 15:50:42] [STDOUT] Saved image to: C:\Data\Tests\261202_154026_test_ops_spraytec\run5\camera\261202_155042_after_cough.tif
+[2026-12-02 15:50:43] [STDOUT] OPS1 data saved to C:\Data\Tests\261202_154026_test_ops_spraytec\ops\ops1_full.csv
+[2026-12-02 15:50:44] [STDOUT] OPS2 data saved to C:\Data\Tests\261202_154026_test_ops_spraytec\ops\ops2_full.csv
+[2026-12-02 15:50:44] [STDOUT] CoughMachine_MCU temperature: 25.3 °C, rel. humidity: 27.8%
+[2026-12-02 15:50:44] [STDOUT] Select SprayTec SMEA file (use Alt+Tab if window was accidentally unfocussed)
+[2026-12-02 15:50:49] [STDERR] 
+[2026-12-02 15:50:49] [STDERR] Copying SprayTec SMEA:                |        0/90161152 bytes 
+[2026-12-02 15:50:49] [STDERR] Copying SprayTec SMEA: ########3      | 50331648/90161152 bytes 
+[2026-12-02 15:50:49] [STDERR] Copying SprayTec SMEA: ###############| 90161152/90161152 bytes 
+[2026-12-02 15:50:49] [STDOUT] SprayTec SMEA file copied to C:\Data\Tests\261202_154026_test_ops_spraytec\spraytec\261119_export_tests.smea
+[2026-12-02 15:50:49] [STDOUT] Enter comments for this run (press ENTER to confirm, leave empty to skip): 
+[2026-12-02 15:50:49] [STDOUT] >> Comments saved to C:\Data\Tests\261202_154026_test_ops_spraytec\comments.txt
+[2026-12-02 15:50:55] [STDOUT] Press ENTER if the SprayTec has finished processing and exporting the measurement(s)... Gathering SprayTec data from append file: C:\Users\Public\Documents\Malvern Instruments\Spraytec\Export Data\SPRAYTEC_APPEND_FILE.txt
+[2026-12-02 15:51:02] [STDERR] 
+[2026-12-02 15:51:02] [STDERR] SprayTec:                |  0/19 blocks 
+[2026-12-02 15:51:02] [STDERR] SprayTec: ###############| 19/19 blocks 
+[2026-12-02 15:51:02] [STDERR] SprayTec: ###############| 19/19 blocks 
+[2026-12-02 15:51:02] [STDOUT] SprayTec warning: 2 measurement(s) before start time are still unprocessed.
+[2026-12-02 15:51:02] [STDOUT] SprayTec: extracted 5 file(s) to C:\Users\Public\Documents\Malvern Instruments\Spraytec\Export Data\spraytec_individual_measurements; copied 5 to run or unmatched folders.
+[2026-12-02 15:51:02] [STDOUT] Run metadata saved to C:\Data\Tests\261202_154026_test_ops_spraytec\metadata.json
+[2026-12-02 15:51:02] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\ops\ops1_zero.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\ops\plot_pngs\ops1_zero.png
+[2026-12-02 15:51:02] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run1\electronics_timing.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\plot_pngs\electronics_timing.png
+[2026-12-02 15:51:02] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run1\ops1.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\plot_pngs\ops1.png
+[2026-12-02 15:51:02] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run1\ops2.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\plot_pngs\ops2.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run1\pressure_and_valve_in_time.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run1\plot_pngs\pressure_and_valve_in_time.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run2\electronics_timing.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\plot_pngs\electronics_timing.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run2\ops1.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\plot_pngs\ops1.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run2\ops2.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\plot_pngs\ops2.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run2\pressure_and_valve_in_time.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run2\plot_pngs\pressure_and_valve_in_time.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run3\electronics_timing.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\plot_pngs\electronics_timing.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run3\ops1.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\plot_pngs\ops1.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run3\ops2.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\plot_pngs\ops2.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run3\pressure_and_valve_in_time.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run3\plot_pngs\pressure_and_valve_in_time.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run4\electronics_timing.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\plot_pngs\electronics_timing.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run4\ops1.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\plot_pngs\ops1.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run4\ops2.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\plot_pngs\ops2.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run4\pressure_and_valve_in_time.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run4\plot_pngs\pressure_and_valve_in_time.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run5\electronics_timing.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\plot_pngs\electronics_timing.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run5\ops1.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\plot_pngs\ops1.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run5\ops2.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\plot_pngs\ops2.png
+[2026-12-02 15:51:03] [STDOUT] Converted C:\Data\Tests\261202_154026_test_ops_spraytec\run5\pressure_and_valve_in_time.pdf to C:\Data\Tests\261202_154026_test_ops_spraytec\run5\plot_pngs\pressure_and_valve_in_time.png
+[2026-12-02 15:51:03] [STDOUT] Experiment completed, all data saved to  C:\Data\Tests\261202_154026_test_ops_spraytec
+[2026-12-02 15:51:03] [STDOUT] Exiting.
