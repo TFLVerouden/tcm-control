@@ -215,26 +215,26 @@ def generate_step_curve_csv(
 
 
 def main() -> None:
-    # generated = generate_step_curve_csv(
-    #     default_subfolder=None,
-    #     step_flow_rate_Lps=6.0,
-    #     closed_flow_rate_lps=0.0,
-    #     step_duration_ms=2000,
-    #     pre_record_ms=50,
-    #     post_record_ms=50,
-    #     solenoid_lead_ms=5,
-    #     solenoid_lag_ms=0,
-    #     polling_interval_ms=5,
-    #     trigger_at_start=True,
-    # )
-    # print(f"Step curve written to {generated}")
+    generated = generate_step_curve_csv(
+        default_subfolder=None,
+        step_flow_rate_Lps=10.0,
+        closed_flow_rate_lps=0.0,
+        step_duration_ms=300,
+        pre_record_ms=100,
+        post_record_ms=100,
+        solenoid_lead_ms=6,
+        solenoid_lag_ms=0,
+        polling_interval_ms=1,
+        trigger_at_start=True,
+    )
+    print(f"Step curve written to {generated}")
 
-    output_path = "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\src\\tcm_control\\flow_curves\\from_model\\gupta_71kg_1-94m.csv"
-    gupta_model = CoughModel.from_gupta("Male", weight_kg=71, height_m=1.94)
-    generated = generate_flow_curve_csv(
-        cough_model=gupta_model, output_csv_path=output_path, model_duration_ms=500, pre_record_ms=50, post_record_ms=50, solenoid_lead_ms=5, solenoid_lag_ms=0, polling_interval_ms=1, trigger_at_start=True)
+    # output_path = "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\src\\tcm_control\\flow_curves\\from_model\\gupta_71kg_1-94m.csv"
+    # gupta_model = CoughModel.from_gupta("Male", weight_kg=71, height_m=1.94)
+    # generated = generate_flow_curve_csv(
+    # cough_model=gupta_model, output_csv_path=output_path, model_duration_ms=500, pre_record_ms=50, post_record_ms=50, solenoid_lead_ms=5, solenoid_lag_ms=0, polling_interval_ms=1, trigger_at_start=True)
 
-    print(f"Flow curve written to {generated}")
+    # print(f"Flow curve written to {generated}")
 
 
 if __name__ == "__main__":
