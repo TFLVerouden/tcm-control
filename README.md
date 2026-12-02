@@ -197,7 +197,7 @@ Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
 full recording; after each run, the interval from `pre_run_s` before to
 `post_run_s` after the trigger is copied to `ops<N>.csv` in the run folder,
 with a `time_since_trigger_s` column, and plotted as a summed size
-distribution (`ops<N>.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
+distribution (`ops<N>_accumulated.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
 `devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
 Plotting code lives in `post_processing/size_distribution_plots.py`, which can
 also be run directly to view an existing ops file. Its
