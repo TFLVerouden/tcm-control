@@ -159,11 +159,11 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     [devices.ops]
     # Enable OPS recording in film mode.
     enabled = false  # optional; default: false
-    # OPS data included before the cough trigger in each run's ops.csv, in seconds.
+    # OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.
     # pre_run_s =  # prompted when required
-    # OPS data included after the cough trigger in each run's ops.csv, in seconds.
+    # OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.
     # post_run_s =  # prompted when required
-    # OPS zero-measurement duration in seconds, recorded at the start of the experiment.
+    # OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.
     zero_duration_s = 30.0  # optional; default: 30.0
     # Warn if any OPS bin accumulates more counts than this during the zero measurement.
     zero_max_counts = 20.0  # optional; default: 20.0
@@ -210,5 +210,6 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         # stage_pos_y_mm =  # optional; see description
 
     [geometry.ops]
-    # OPS position description; leave empty to prompt.
-    position = ""  # optional; default: ""
+    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
+    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
+    position_ops1 = ""

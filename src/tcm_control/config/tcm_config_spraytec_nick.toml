@@ -167,5 +167,5 @@ bin_boundaries_um = [
 ]
 
 [geometry.ops]
-# OPS position description; leave empty to prompt.
-position = "" # keep empty to prompt for a description
+# Position description per OPS (position_ops1, position_ops2, ...); keep empty to prompt.
+position_ops1 = ""

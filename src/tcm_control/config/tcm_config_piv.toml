@@ -76,4 +76,4 @@ wait_before_run_ms               = 0.0
         stage_pos_y_mm       = ""
 
     [geometry.ops]
-    position = ""
+    position_ops1 = ""

@@ -167,27 +167,42 @@ set `USE_CAMERA = False` to disable snapshots.
 ### Optical particle sizer
 
 The TSI 3330 OPS uses TCP, including over USB via TSI's Windows NDIS driver.
-Set the connection defaults in `OpticalParticleSizer.__init__` to match the
-address shown on the instrument. The instrument must already be powered on.
-After moving a USB connection from another PC, it may need a power cycle.
+Any number of OPS units can record at once. Each one is listed in the
+experiment config as `[geometry.ops].position_ops<N>` (`position_ops1`,
+`position_ops2`, ...): the key enables device `OPS<N>`, and its value
+describes where it is (leave it empty to be prompted). Device IP addresses are
+machine-specific and live in `.config/connections.ini`:
 
-Set `[devices.ops]` for the 17 boundaries of the 16 size channels, the
-number-concentration alarm threshold, and the pre- and post-run times around
-the cough trigger. After all devices are connected, film mode asks whether a
-zero measurement has already been done. Either way, the OPS then records
-continuously to `ops/ops_full.csv` in the experiment folder until the end of
-the experiment (one-second samples). If no zero measurement exists, the first
-`zero_duration_s` seconds are also saved as `ops/ops_zero.csv`, plotted, and a
-warning is printed if any bin accumulates more than `zero_max_counts` counts.
-Each trigger is marked in the `trigger_elapsed_s` column of `ops_full.csv`;
-after each run, the interval from `pre_run_s` before to `post_run_s` after the
-trigger is copied to `ops.csv` in the run folder, with a `time_since_trigger_s`
-column, and plotted as a summed size distribution (`ops.pdf`; bins above
-`DO_NOT_TRUST_ABOVE_UM` in `devices/ops.py` are shaded grey). Plotting code lives in
-`post_processing/size_distribution_plots.py`, which can also be run directly to
-view an existing ops file. Device identity, settings and connection
-information go in experiment metadata. Set `[geometry.ops].position` to a description or
-leave it empty to be prompted once. The description is saved in the metadata.
+```ini
+[ip_addresses]
+ops1 = 192.168.10.11
+ops2 = 192.168.10.12
+```
+
+A missing address is prompted for once and saved there. The instruments must
+already be powered on. After moving a USB connection from another PC, an OPS
+may need a power cycle.
+
+`[devices.ops]` holds the settings shared by all units: the 17 boundaries of
+the 16 size channels, the number-concentration alarm threshold, and the pre-
+and post-run times around the cough trigger. After all devices are connected,
+film mode starts every OPS recording continuously to `ops/ops<N>_full.csv` in
+the experiment folder until the end of the experiment (one-second samples).
+It then goes through the units one at a time, since there is one zero filter:
+for each OPS it asks whether a zero measurement has already been done, and if
+not, asks you to fit the filter, records `zero_duration_s` seconds as
+`ops/ops<N>_zero.csv`, plots it, warns if any bin accumulates more than
+`zero_max_counts` counts, and asks you to remove the filter again.
+Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
+full recording; after each run, the interval from `pre_run_s` before to
+`post_run_s` after the trigger is copied to `ops<N>.csv` in the run folder,
+with a `time_since_trigger_s` column, and plotted as a summed size
+distribution (`ops<N>.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
+`devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
+Plotting code lives in `post_processing/size_distribution_plots.py`, which can
+also be run directly to view an existing ops file. Device identity, settings,
+connection information and position of each OPS go in the experiment metadata
+under `devices.ops.OPS<N>`.
 The instrument's humidity field is a
 placeholder and is not an ambient humidity measurement. Unit measurements in
 the CSV are read after each bin sample and are not necessarily simultaneous.

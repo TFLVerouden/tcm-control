@@ -5,9 +5,10 @@ from pathlib import Path
 from typing import Optional
 
 from tcm_control.devices import CoughMachine, VerticalStage, SprayTec, Camera, SyringePump, OpticalParticleSizer
+from tcm_control.devices.ops import resolve_ip_address
 from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long
 from tcm_control import logger
-from tcm_control.initialise_config import load_experiment_config, resolve_tube_cleaning
+from tcm_control.initialise_config import load_experiment_config, ops_positions, resolve_tube_cleaning
 from tcm_control.interrupt_handling import (
     reset_interrupt_cleanup_state,
     set_active_output_dir,
@@ -184,7 +185,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         set_active_output_dir(None)
 
     # Devices must be available to cleanup even if setup fails
-    ops = None
+    ops_devices: list[OpticalParticleSizer] = []
     pump = None
     camera = None
     vertical_stage = None
@@ -233,19 +234,22 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                syringe_inputs["syringe_force_percent"])
             set_active_pump(pump)
 
-        # Connect to OPS when specified
+        # Connect to every OPS listed in geometry.ops (position_ops1, ...)
         ops_inputs = config["devices"]["ops"]
         if record_droplet_size_ops:
             assert ops_inputs is not None
-            ops = OpticalParticleSizer(
-                bin_boundaries_um=ops_inputs["bin_boundaries_um"],
-                alarm_threshold=ops_inputs["alarm_threshold"],
-                max_recording_s=ops_inputs["max_recording_s"],
-            )
-            ops_position = config["geometry"]["ops"]["position"] or prompt_input(
-                "Describe the OPS position and press ENTER: ", value_type="string"
-            )
-            config["geometry"]["ops"]["position"] = ops_position
+            ops_geometry = config["geometry"]["ops"]
+            for ops_name, ops_position in ops_positions(ops_geometry).items():
+                ops_devices.append(OpticalParticleSizer(
+                    bin_boundaries_um=ops_inputs["bin_boundaries_um"],
+                    alarm_threshold=ops_inputs["alarm_threshold"],
+                    max_recording_s=ops_inputs["max_recording_s"],
+                    name=ops_name,
+                    ip=resolve_ip_address(ops_name),
+                ))
+                ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
+                    f"Describe the {ops_name} position and press ENTER: ", value_type="string"
+                )
 
         # Set up SprayTec and position if enabled
         vertical_stage = None
@@ -303,31 +307,41 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
-        # Record OPS continuously from here on; zero-measure first if needed
+        # Record every OPS continuously from here on, then zero-measure each
+        # one in turn (a single zero filter is moved between devices)
         ops_dir: Optional[Path] = None
-        if ops is not None and experiment_mode == "film":
+        if ops_devices and experiment_mode == "film":
             assert output_dir is not None and ops_inputs is not None
             ops_dir = output_dir / "ops"
-            zero_done = prompt_yes_no(
-                "Has a zero measurement already been done on the OPS? "
-                "(press ENTER to confirm, type 'n' to record one now)",
-                default=True)
-            ops.start_recording(ops_dir)
-            if not zero_done:
+            for ops in ops_devices:
+                ops.start_recording(ops_dir)
+            for ops in ops_devices:
+                zero_done = prompt_yes_no(
+                    f"Has a zero measurement already been done on {ops.name}? "
+                    "(press ENTER to confirm, type 'n' to record one now)",
+                    default=True)
+                if zero_done:
+                    continue
+                prompt_yes_no(f"Press ENTER once the zero filter is fitted on {ops.name}...",
+                              default=True)
+                for other in ops_devices:
+                    other.check_recording()
+                zero_start_s = ops.recording_s()
                 wait_with_progress(
                     wait_s=ops_inputs["zero_duration_s"],
-                    label="Recording OPS zero measurement...",
+                    label=f"Recording {ops.name} zero measurement...",
                 )
+                prefix = ops.name.lower()
                 zero_path = ops.extract_zero(
-                    ops_dir / "ops_zero.csv", ops_inputs["zero_duration_s"])
+                    ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
                 plot_size_distribution(
                     zero_path, ops.bin_boundaries_um,
-                    output_path=ops_dir / "ops_zero.pdf",
-                    title="OPS zero measurement",
+                    output_path=ops_dir / f"{prefix}_zero.pdf",
+                    title=f"{ops.name} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
-                prompt_yes_no("Press ENTER to confirm that the zero filter has"
-                              "been removed from the OPS...", default=True)
+                prompt_yes_no(f"Press ENTER to confirm that the zero filter has "
+                              f"been removed from {ops.name}...", default=True)
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
@@ -368,7 +382,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if output_dir is not None:
             logger.write_run_metadata(output_dir, logger.build_run_metadata(
                 config, time_start=time_start, output_dir=output_dir, tcm=tcm,
-                pump=pump, camera=camera, ops=ops, spraytec=spraytec,
+                pump=pump, camera=camera, ops=ops_devices, spraytec=spraytec,
                 vertical_stage=vertical_stage,
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
                 spraytec_z_mm=spraytec_z_mm, spraytec_laser_intensity=spraytec_laser_intensity,
@@ -564,14 +578,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 "confirm_before_starting_next_run"
                             ],
                         )
-                    # Make sure the OPS has recorded long enough for the pre-run window
-                    if ops is not None and not is_test_run:
+                    # Make sure every OPS has recorded long enough for the pre-run window
+                    if ops_devices and not is_test_run:
                         assert ops_inputs is not None
                         wait_with_progress(
-                            wait_s=ops_inputs["pre_run_s"] - ops.recording_s(),
+                            wait_s=ops_inputs["pre_run_s"] - min(
+                                ops.recording_s() for ops in ops_devices),
                             label="Recording OPS before cough...",
                         )
-                        ops.check_recording()
+                        for ops in ops_devices:
+                            ops.check_recording()
 
                     countdown_beep()
 
@@ -591,9 +607,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             output_dir=run_dir,
                             save_logs=save_data,
                         )
-                    elif ops is not None:
+                    elif ops_devices:
                         assert ops_inputs is not None and run_dir is not None
-                        ops.mark_trigger()
+                        for ops in ops_devices:
+                            ops.mark_trigger()
                         tcm.start_run()
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
@@ -602,16 +619,19 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             save_logs=save_data,
                         )
                         wait_with_progress(
-                            wait_s=ops_inputs["post_run_s"] -
-                            ops.since_trigger_s(),
+                            wait_s=ops_inputs["post_run_s"] - min(
+                                ops.since_trigger_s() for ops in ops_devices),
                             label="Recording OPS after cough...",
                         )
-                        ops_path = ops.extract_around_trigger(
-                            run_dir / "ops.csv",
-                            ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
-                        plot_size_distribution(
-                            ops_path, ops.bin_boundaries_um,
-                            output_path=run_dir / "ops.pdf")
+                        for ops in ops_devices:
+                            prefix = ops.name.lower()
+                            ops_path = ops.extract_around_trigger(
+                                run_dir / f"{prefix}.csv",
+                                ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
+                            plot_size_distribution(
+                                ops_path, ops.bin_boundaries_um,
+                                output_path=run_dir / f"{prefix}.pdf",
+                                title=f"{ops.name} size distribution (run {run_idx + 1})")
                     else:
                         run_log_path = tcm.run(
                             output_dir=run_dir,
@@ -813,9 +833,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # During cleanup, just to be sure, get rid of excess heat
         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
 
-        # Stop the continuous OPS recording
-        if ops is not None and ops_dir is not None:
-            ops.stop_recording()
+        # Stop the continuous OPS recordings; report every failure, not just the first
+        if ops_dir is not None:
+            stop_errors = []
+            for ops in ops_devices:
+                try:
+                    ops.stop_recording()
+                except Exception as exc:
+                    stop_errors.append(exc)
+            if stop_errors:
+                raise ExceptionGroup("Stopping OPS recordings failed.", stop_errors)
 
         if save_data:
             assert output_dir is not None
@@ -864,7 +891,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 tcm=tcm,
                 pump=pump,
                 camera=camera,
-                ops=ops,
+                ops=ops_devices,
                 spraytec=spraytec,
                 spraytec_x_mm=spraytec_x_mm,
                 spraytec_y_mm=spraytec_y_mm,
@@ -896,11 +923,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # Release every device and the console log even if one release fails.
         # The cough machine stays open: interrupt cleanup still needs it.
         try:
-            if ops is not None:
+            for ops in ops_devices:
                 try:
                     ops.close()
                 except Exception as exc:
-                    print(f"Warning: Failed to release OPS: {exc}")
+                    print(f"Warning: Failed to release {ops.name}: {exc}")
 
             if camera is not None:
                 try:

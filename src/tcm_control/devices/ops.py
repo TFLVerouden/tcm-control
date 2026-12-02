@@ -1,6 +1,7 @@
 """Control and record a TSI 3330 optical particle sizer over TCP."""
 
 import csv
+import ipaddress
 import math
 import socket
 import threading
@@ -8,14 +9,19 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from tcm_utils.file_dialogs import read_repo_config_value, write_repo_config_value
+from tcm_utils.io_utils import prompt_input
 from tcm_utils.time_utils import timestamp_str
 
+from tcm_control.devices.base_serial import CONNECTIONS_FILENAME
+
+IP_ADDRESSES_SECTION = "ip_addresses"
+DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
-FULL_RECORDING_NAME = "ops_full.csv"
 START_TIMEOUT_S = 30.0
 NUMBER_OF_CHANNELS = 16
 START_TIME = "00:00"
@@ -57,18 +63,45 @@ def validate_bin_boundaries(values: object) -> list[float]:
     return boundaries
 
 
+def resolve_ip_address(name: str) -> str:
+    """Return the IP of OPS ``name`` from .config/connections.ini [ip_addresses].
+
+    The key is the lower-case device name (e.g. ``ops1``). A missing address is
+    prompted for and stored for next time.
+    """
+    key = name.lower()
+    location = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_SECTION,
+                "start": Path(__file__), "prefer_cwd": False}
+    stored = read_repo_config_value(key, **location)
+    while True:
+        address = (stored or prompt_input(
+            f"Enter the IP address of {name} and press ENTER: ",
+            value_type="string")).strip()
+        try:
+            ipaddress.ip_address(address)
+        except ValueError:
+            print(f"Invalid IP address for {name}: {address!r}")
+            stored = None
+            continue
+        if address != stored:
+            write_repo_config_value(key, address, **location)
+        return address
+
+
 class OpticalParticleSizer:
     def __init__(
         self,
         bin_boundaries_um: list[float],
         alarm_threshold: float,
         *,
+        name: str = "OPS",
         max_recording_s: int = DEFAULT_MAX_RECORDING_S,
-        ip: str = "192.168.1.50",
-        port: int = 3602,
+        ip: str,
+        port: int = DEFAULT_PORT,
         timeout_s: float = 5.0,
         idle_gap_s: float = 0.25,
     ) -> None:
+        self.name = name
         self.ip = ip
         self.port = port
         self.timeout_s = timeout_s
@@ -112,17 +145,17 @@ class OpticalParticleSizer:
         except Exception:
             self.close()
             raise
-        print(f"Connected to OpticalParticleSizer at {ip}:{port}")
+        print(f"Connected to {name} at {ip}:{port}")
 
     def _send(self, command: str) -> str:
         if self._socket is None:
-            raise RuntimeError("OpticalParticleSizer is not connected.")
+            raise RuntimeError(f"{self.name} is not connected.")
         self._socket.sendall((command + "\r").encode("ascii"))
         self._socket.settimeout(self.timeout_s)
         try:
             first = self._socket.recv(4096)
             if not first:
-                raise RuntimeError("OpticalParticleSizer connection closed.")
+                raise RuntimeError(f"{self.name} connection closed.")
             chunks = [first]
             self._socket.settimeout(self.idle_gap_s)
             while True:
@@ -132,24 +165,24 @@ class OpticalParticleSizer:
                     break
                 if not chunk:
                     raise RuntimeError(
-                        "OpticalParticleSizer connection closed.")
+                        f"{self.name} connection closed.")
                 chunks.append(chunk)
         except socket.timeout as exc:
             raise RuntimeError(
-                f"OpticalParticleSizer timed out on {command!r}") from exc
+                f"{self.name} timed out on {command!r}") from exc
         finally:
             self._socket.settimeout(self.timeout_s)
         reply = b"".join(chunks).decode("ascii").strip()
         if reply.upper().startswith(("ERROR", "FAIL")):
             raise RuntimeError(
-                f"OpticalParticleSizer rejected {command!r}: {reply}")
+                f"{self.name} rejected {command!r}: {reply}")
         return reply
 
     def _write(self, command: str) -> None:
         reply = self._send(command)
         if reply.upper() != "OK":
             raise RuntimeError(
-                f"OpticalParticleSizer rejected {command!r}: {reply}")
+                f"{self.name} rejected {command!r}: {reply}")
 
     def _configure(self) -> None:
         boundaries = ",".join(f"{value:g}" for value in self.bin_boundaries_um)
@@ -181,18 +214,18 @@ class OpticalParticleSizer:
             if status.casefold() == expected.casefold():
                 return
             if "error" in status.casefold():
-                raise RuntimeError(f"OpticalParticleSizer status: {status}")
+                raise RuntimeError(f"{self.name} status: {status}")
             time.sleep(0.1)
         raise TimeoutError(
-            f"OpticalParticleSizer did not reach {expected!r}; last status: {status!r}")
+            f"{self.name} did not reach {expected!r}; last status: {status!r}")
 
     def start_recording(self, output_dir: str | Path) -> Path:
-        """Start continuous recording to ``ops_full.csv`` in ``output_dir``."""
+        """Start continuous recording to ``<name>_full.csv`` in ``output_dir``."""
         if self._record_thread is not None:
-            raise RuntimeError("OpticalParticleSizer is already recording.")
+            raise RuntimeError(f"{self.name} is already recording.")
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
-        self._record_path = output_dir / FULL_RECORDING_NAME
+        self._record_path = output_dir / f"{self.name.lower()}_full.csv"
         self._record_error = None
         self._stop_event.clear()
         self._wait_for_status("Idle")
@@ -209,25 +242,25 @@ class OpticalParticleSizer:
                 self._write("MSTOP")
             except Exception as stop_error:
                 raise ExceptionGroup(
-                    "OpticalParticleSizer start and stop failed.",
+                    f"{self.name} start and stop failed.",
                     [start_error, stop_error],
                 ) from start_error
             raise
         self._record_thread = threading.Thread(
-            target=self._record, name="ops-recording")
+            target=self._record, name=f"{self.name.lower()}-recording")
         try:
             self._record_thread.start()
         except Exception:
             self._record_thread = None
             self._write("MSTOP")
             raise
-        print("OpticalParticleSizer recording started")
+        print(f"{self.name} recording started")
         return self._record_path
 
     def mark_trigger(self) -> None:
         """Mark the cough trigger; it is written to the first sample at or after it."""
         if self._record_thread is None:
-            raise RuntimeError("OpticalParticleSizer is not recording.")
+            raise RuntimeError(f"{self.name} is not recording.")
         self.check_recording()
         offset = time.monotonic() - self._started_at
         self._trigger_offset_s = offset
@@ -247,10 +280,10 @@ class OpticalParticleSizer:
         while self._last_second is None or self._last_second < elapsed_s:
             self.check_recording()
             if self._record_thread is None or not self._record_thread.is_alive():
-                raise RuntimeError("OpticalParticleSizer is not recording.")
+                raise RuntimeError(f"{self.name} is not recording.")
             if time.monotonic() > deadline:
                 raise TimeoutError(
-                    f"OpticalParticleSizer sample at {elapsed_s} s did not arrive.")
+                    f"{self.name} sample at {elapsed_s} s did not arrive.")
             time.sleep(POLL_INTERVAL_S)
 
     def extract_interval(
@@ -290,9 +323,9 @@ class OpticalParticleSizer:
                             [*row[:2], f"{elapsed - trigger_s:.3f}", *row[2:]])
         return output_path
 
-    def extract_zero(self, output_path: str | Path, duration_s: float) -> Path:
-        """Extract the first ``duration_s`` seconds of the recording."""
-        return self.extract_interval(output_path, 0, duration_s)
+    def extract_zero(self, output_path: str | Path, start_s: float, duration_s: float) -> Path:
+        """Extract the ``duration_s`` seconds of recording that follow ``start_s``."""
+        return self.extract_interval(output_path, start_s, start_s + duration_s)
 
     def extract_around_trigger(self, output_path: str | Path, pre_s: float, post_s: float) -> Path:
         """Extract the interval around the last marked trigger."""
@@ -321,28 +354,28 @@ class OpticalParticleSizer:
                 while not self._stop_event.is_set():
                     if time.monotonic() - self._started_at >= self.max_recording_s:
                         raise TimeoutError(
-                            f"OpticalParticleSizer recording reached the {self.max_recording_s}-second limit."
+                            f"{self.name} recording reached the {self.max_recording_s}-second limit."
                         )
                     response = self._send("RMLOGGEDBINS").split("\r")
                     if len(response) < 2:
                         raise RuntimeError(
-                            "Invalid OpticalParticleSizer bin response.")
+                            f"Invalid {self.name} bin response.")
                     fields = [part.strip() for part in response[0].split(",")]
                     bins = [part.strip()
                             for part in response[1].split(",") if part.strip()]
                     if len(fields) < 3 or len(bins) != 17:
                         raise RuntimeError(
-                            f"Invalid OpticalParticleSizer bin response: {response!r}")
+                            f"Invalid {self.name} bin response: {response!r}")
                     second = int(fields[0])
                     if last_second is None and second > SAMPLE_INTERVAL_S:
                         raise RuntimeError(
-                            f"OpticalParticleSizer missed initial samples before {second} s.")
+                            f"{self.name} missed initial samples before {second} s.")
                     if last_second is not None and second < last_second:
                         raise RuntimeError(
-                            "OpticalParticleSizer sample time went backwards.")
+                            f"{self.name} sample time went backwards.")
                     if last_second is not None and second > last_second + SAMPLE_INTERVAL_S:
                         raise RuntimeError(
-                            f"OpticalParticleSizer missed samples after {last_second} s.")
+                            f"{self.name} missed samples after {last_second} s.")
                     if second != last_second:
                         unit = [part.strip()
                                 for part in self._send("RMUNITMEAS").split(",")]
@@ -350,7 +383,7 @@ class OpticalParticleSizer:
                                     for part in self._send("RMMESSAGES").split(",")]
                         if len(unit) < 8 or len(messages) < 3:
                             raise RuntimeError(
-                                "Invalid OpticalParticleSizer unit or message response.")
+                                f"Invalid {self.name} unit or message response.")
                         sample_time = timestamp_str(
                             self._started_wall + timedelta(seconds=second),
                             include_us=True,
@@ -368,7 +401,7 @@ class OpticalParticleSizer:
                         self._stop_event.wait(POLL_INTERVAL_S)
                 if last_second is None:
                     raise RuntimeError(
-                        "OpticalParticleSizer recorded no samples.")
+                        f"{self.name} recorded no samples.")
         except Exception as exc:
             self._record_error = exc
             self._stop_event.set()
@@ -378,7 +411,7 @@ class OpticalParticleSizer:
             except Exception as exc:
                 if self._record_error is not None:
                     self._record_error = ExceptionGroup(
-                        "OpticalParticleSizer recording and stop failed.",
+                        f"{self.name} recording and stop failed.",
                         [self._record_error, exc],
                     )
                 else:
@@ -387,20 +420,21 @@ class OpticalParticleSizer:
     def check_recording(self) -> None:
         if self._record_error is not None:
             raise RuntimeError(
-                "OpticalParticleSizer recording failed.") from self._record_error
+                f"{self.name} recording failed.") from self._record_error
 
     def stop_recording(self) -> Path:
         if self._record_thread is None or self._record_path is None:
-            raise RuntimeError("OpticalParticleSizer is not recording.")
+            raise RuntimeError(f"{self.name} is not recording.")
         self._stop_event.set()
         self._record_thread.join()
         self._record_thread = None
         self.check_recording()
-        print(f"OpticalParticleSizer data saved to {self._record_path}")
+        print(f"{self.name} data saved to {self._record_path}")
         return self._record_path
 
     def metadata(self) -> dict:
         return {
+            "name": self.name,
             "model": self.model,
             "serial_number": self.serial_number,
             "firmware_version": self.firmware_version,

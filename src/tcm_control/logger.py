@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 import time
+from collections.abc import Sequence
 from typing import Any, TextIO
 
 from tcm_utils.io_utils import create_timestamped_filename, save_metadata_json
@@ -367,7 +368,7 @@ def build_run_metadata(
     time_finish: str | None = None, temperature_start: float | None = None,
     humidity_start: float | None = None, temperature_finish: float | None = None,
     humidity_finish: float | None = None, comments: str | None = None,
-    pump: Any = None, camera: Any = None, ops: Any = None,
+    pump: Any = None, camera: Any = None, ops: Sequence[Any] = (),
     spraytec: Any = None, vertical_stage: Any = None,
     spraytec_x_mm: float | None = None, spraytec_y_mm: float | None = None,
     spraytec_z_mm: float | None = None, spraytec_audit_path: Path | None = None,
@@ -421,7 +422,14 @@ def build_run_metadata(
                 "cough_machine": tcm.metadata(),
                 "pump": pump.metadata() if pump is not None else None,
                 "camera": camera.metadata() if camera is not None else None,
-                "ops": ops.metadata() if ops is not None else None,
+                "ops": {
+                    device.name: {
+                        **device.metadata(),
+                        "position": config.get("geometry", {}).get("ops", {}).get(
+                            f"position_{device.name.lower()}"),
+                    }
+                    for device in ops
+                } or None,
                 "spraytec": {
                     **(spraytec.metadata() if spraytec is not None else {}),
                     "measurement_position_mm": {

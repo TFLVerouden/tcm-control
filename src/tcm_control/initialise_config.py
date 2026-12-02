@@ -7,7 +7,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 
@@ -361,27 +361,51 @@ class SprayTec(Settings):
         return value.strip().replace("\\", "/") or None if value is not None else None
 
 
-class OPSGeometry(Settings):
-    position: str = setting(
-        "OPS position description; leave empty to prompt.", default="")
+OPS_POSITION_KEY = re.compile(r"position_ops([1-9][0-9]*)")
 
-    @field_validator("position")
+
+class OPSGeometry(Settings):
+    """One ``position_ops<N>`` key per OPS; each key enables that device."""
+    model_config = ConfigDict(extra="allow")
+    template_lines: ClassVar[tuple[str, ...]] = (
+        "# Position description per OPS, one key per device (position_ops1, position_ops2, ...);",
+        "# leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].",
+        'position_ops1 = ""',
+    )
+
+    @model_validator(mode="before")
     @classmethod
-    def normalize_position(cls, value: str) -> str:
-        return value.strip()
+    def check_position_keys(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        for key, item in value.items():
+            if not OPS_POSITION_KEY.fullmatch(key):
+                raise ValueError(
+                    f"Unexpected key {key!r}; use position_ops1, position_ops2, ...")
+            if not isinstance(item, str):
+                raise ValueError(f"{key} must be a string.")
+        return {key: item.strip() for key, item in value.items()}
+
+
+def ops_positions(geometry: dict[str, Any]) -> dict[str, str]:
+    """Return ``{"OPS<N>": position}`` for each configured OPS, ordered by N."""
+    numbered = sorted(
+        (int(match.group(1)), value) for key, value in geometry.items()
+        if (match := OPS_POSITION_KEY.fullmatch(key)))
+    return {f"OPS{number}": value for number, value in numbered}
 
 
 class OPS(Settings):
     enabled: StrictBool = setting(
         "Enable OPS recording in film mode.", default=False)
     pre_run_s: NonNegative | None = setting(
-        "OPS data included before the cough trigger in each run's ops.csv, in seconds.",
+        "OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     post_run_s: NonNegative | None = setting(
-        "OPS data included after the cough trigger in each run's ops.csv, in seconds.",
+        "OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     zero_duration_s: Positive = setting(
-        "OPS zero-measurement duration in seconds, recorded at the start of the experiment.",
+        "OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.",
         default=30.0)
     zero_max_counts: NonNegative = setting(
         "Warn if any OPS bin accumulates more counts than this during the zero measurement.",
@@ -534,6 +558,10 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
         contexts.add("film")
         if config.devices.ops.enabled:
             contexts.add("ops")
+            if not ops_positions(config.geometry.ops.model_dump()):
+                raise ValueError(
+                    "OPS is enabled but [geometry.ops] lists no devices; "
+                    "add position_ops1 (, position_ops2, ...).")
         if config.devices.spraytec.enabled:
             contexts.add("spraytec")
     _prompt_syringe_profile(config.devices.syringe_pump, contexts)
@@ -590,6 +618,9 @@ def render_config_template(*, include_comments: bool = True) -> str:
                     if include_comments:
                         line += f"  # optional; default: {default}"
                     lines.append(line)
+        for line in getattr(model, "template_lines", ()):
+            if include_comments or not line.startswith("#"):
+                lines.append(f"{indent}{line}")
         lines.append("")
         for name, field in fields.items():
             if isinstance(field.annotation, type) and issubclass(field.annotation, Settings):
