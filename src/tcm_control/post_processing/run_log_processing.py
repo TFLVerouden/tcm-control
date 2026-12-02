@@ -9,6 +9,7 @@ from tcm_utils.plot_style import (
     set_grid
 )
 from tcm_utils.cvd_check import set_cvd_friendly_colors, get_color
+from tcm_utils.scientific_cmaps import get_color
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -174,7 +175,7 @@ def plot_cough_machine_timing(
 
     # Plot a histogram of the time differences between consecutive steps in the run log
     fig, ax = plt.subplots(figsize=(8, 4))
-    ax.hist(time_diffs_us, bins=100, color="#0072B2", edgecolor="black")
+    ax.hist(time_diffs_us, bins=100, color="#0072B2", edgecolor=None)
     ax.set_title(f"Run {run_log_path.name} timing")
     ax.set_xlabel("Deviation from the 1 ms step size (us)")
     ax.set_ylabel("Count")

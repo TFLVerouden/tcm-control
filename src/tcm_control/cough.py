@@ -16,6 +16,7 @@ from tcm_control.interrupt_handling import (
 )
 
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
+from tcm_control.post_processing.size_distribution_plots import plot_size_distribution
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
     make_liquid_film,
@@ -239,6 +240,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             ops = OpticalParticleSizer(
                 bin_boundaries_um=ops_inputs["bin_boundaries_um"],
                 alarm_threshold=ops_inputs["alarm_threshold"],
+                max_recording_s=ops_inputs["max_recording_s"],
             )
             ops_position = config["geometry"]["ops"]["position"] or prompt_input(
                 "Describe the OPS position and press ENTER: ", value_type="string"
@@ -300,6 +302,32 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
+
+        # Record OPS continuously from here on; zero-measure first if needed
+        ops_dir: Optional[Path] = None
+        if ops is not None and experiment_mode == "film":
+            assert output_dir is not None and ops_inputs is not None
+            ops_dir = output_dir / "ops"
+            zero_done = prompt_yes_no(
+                "Has a zero measurement already been done on the OPS? "
+                "(press ENTER to confirm, type 'n' to record one now)",
+                default=True)
+            ops.start_recording(ops_dir)
+            if not zero_done:
+                wait_with_progress(
+                    wait_s=ops_inputs["zero_duration_s"],
+                    label="Recording OPS zero measurement...",
+                )
+                zero_path = ops.extract_zero(
+                    ops_dir / "ops_zero.csv", ops_inputs["zero_duration_s"])
+                plot_size_distribution(
+                    zero_path, ops.bin_boundaries_um,
+                    output_path=ops_dir / "ops_zero.pdf",
+                    title="OPS zero measurement",
+                    warn_above_counts=ops_inputs["zero_max_counts"],
+                )
+                prompt_yes_no("Press ENTER to confirm that the zero filter has"
+                              "been removed from the OPS...", default=True)
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
@@ -519,7 +547,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Wait between coughs if needed
                     if run_idx == 0:
                         # Ask user to start the experiment
-                        ask_start_confirmation(experiment_name=experiment_name)
+                        ask_start_confirmation(experiment_name=experiment_name,
+                                               confirm_before_starting_run=cough_inputs["confirm_before_starting_next_run"])
 
                         # Record temperature and humidity at the start of the series of runs
                         temperature_start, humidity_start = tcm.read_temperature_humidity(
@@ -535,56 +564,60 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 "confirm_before_starting_next_run"
                             ],
                         )
-                    # Start OPS recording
+                    # Make sure the OPS has recorded long enough for the pre-run window
                     if ops is not None and not is_test_run:
-                        assert run_dir is not None and ops_inputs is not None
-                        ops.start_recording(run_dir)
+                        assert ops_inputs is not None
                         wait_with_progress(
-                            wait_s=ops_inputs["pre_run_s"],
+                            wait_s=ops_inputs["pre_run_s"] - ops.recording_s(),
                             label="Recording OPS before cough...",
                         )
                         ops.check_recording()
 
-                    try:
-                        countdown_beep()
+                    countdown_beep()
 
-                        # Record the ambient conditions immediately before the cough
-                        temperature, humidity = tcm.read_temperature_humidity(
-                            show_reading=True,
+                    # Record the ambient conditions immediately before the cough
+                    temperature, humidity = tcm.read_temperature_humidity(
+                        show_reading=True,
+                    )
+                    if run_dir is not None:
+                        logger.write_ambient_measurement(
+                            run_dir, temperature, humidity)
+
+                    # Start run, wait to finish, receive run log and extract OPS data
+                    if is_test_run:
+                        tcm.start_run(trigger=False)
+                        tcm.wait_for_run_finished()
+                        run_log_path = tcm.receive_run_log(
+                            output_dir=run_dir,
+                            save_logs=save_data,
                         )
-                        if run_dir is not None:
-                            logger.write_ambient_measurement(
-                                run_dir, temperature, humidity)
-
-                        # Start run, wait to finish, collect OPS data and receive run log
-                        if is_test_run:
-                            tcm.start_run(trigger=False)
-                            tcm.wait_for_run_finished()
-                            run_log_path = tcm.receive_run_log(
-                                output_dir=run_dir,
-                                save_logs=save_data,
-                            )
-                        elif ops is not None:
-                            assert ops_inputs is not None
-                            ops.check_recording()
-                            tcm.start_run()
-                            tcm.wait_for_run_finished()
-                            ops.finish_after(ops_inputs["post_run_s"])
-                            run_log_path = tcm.receive_run_log(
-                                output_dir=run_dir,
-                                run_nr_start=(run_idx + 1),
-                                save_logs=save_data,
-                            )
-                            ops.collect_recording()
-                        else:
-                            run_log_path = tcm.run(
-                                output_dir=run_dir,
-                                run_nr_start=(run_idx + 1),
-                                save_logs=save_data,
-                            )
-                    finally:
-                        if ops is not None and not is_test_run:
-                            ops.stop_if_recording()
+                    elif ops is not None:
+                        assert ops_inputs is not None and run_dir is not None
+                        ops.mark_trigger()
+                        tcm.start_run()
+                        tcm.wait_for_run_finished()
+                        run_log_path = tcm.receive_run_log(
+                            output_dir=run_dir,
+                            run_nr_start=(run_idx + 1),
+                            save_logs=save_data,
+                        )
+                        wait_with_progress(
+                            wait_s=ops_inputs["post_run_s"] -
+                            ops.since_trigger_s(),
+                            label="Recording OPS after cough...",
+                        )
+                        ops_path = ops.extract_around_trigger(
+                            run_dir / "ops.csv",
+                            ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
+                        plot_size_distribution(
+                            ops_path, ops.bin_boundaries_um,
+                            output_path=run_dir / "ops.pdf")
+                    else:
+                        run_log_path = tcm.run(
+                            output_dir=run_dir,
+                            run_nr_start=(run_idx + 1),
+                            save_logs=save_data,
+                        )
 
                     # POST-RUN =================================================
                     # Plot run log
@@ -776,6 +809,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # ------------------------------------------------------------------
         # During cleanup, just to be sure, get rid of excess heat
         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
+
+        # Stop the continuous OPS recording
+        if ops is not None and ops_dir is not None:
+            ops.stop_recording()
 
         if save_data:
             assert output_dir is not None

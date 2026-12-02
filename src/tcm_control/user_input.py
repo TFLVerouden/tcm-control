@@ -11,8 +11,11 @@ if TYPE_CHECKING:
     from tcm_control.devices.vertical_stage import VerticalStage
 
 
-def ask_start_confirmation(experiment_name: Optional[str]) -> None:
+def ask_start_confirmation(experiment_name: Optional[str],
+                           confirm_before_starting_run: bool = True) -> None:
     """Ask the user to confirm experiment start."""
+    if not confirm_before_starting_run:
+        return
     if experiment_name:
         prompt = f"Press ENTER to start experiment \"{experiment_name}\"..."
     else:
@@ -24,6 +27,27 @@ def ask_start_confirmation(experiment_name: Optional[str]) -> None:
     if not result:
         print("Aborted.")
         raise SystemExit(1)
+
+
+def wait_or_confirm_next_run(
+    *,
+    next_run_number: int,
+    nr_runs: int,
+    multi_run_interval_s: float,
+    confirm_before_starting_next_run: bool,
+) -> None:
+    """Handle optional inter-run waiting and user confirmation prompts."""
+    if multi_run_interval_s > 0:
+        wait_with_progress(
+            float(multi_run_interval_s),
+            label=f"Waiting before starting run {next_run_number}/{nr_runs}",
+        )
+
+    if confirm_before_starting_next_run:
+        prompt_yes_no(
+            f"Press ENTER to continue with run {next_run_number}/{nr_runs}...",
+            default=True,
+        )
 
 
 def ask_user_for_comments(output_dir: Path) -> str:
@@ -126,24 +150,3 @@ def set_spraytec_pos(
         spraytec_target_z_mm,
         lift_pos_z_mm,
     )
-
-
-def wait_or_confirm_next_run(
-    *,
-    next_run_number: int,
-    nr_runs: int,
-    multi_run_interval_s: float,
-    confirm_before_starting_next_run: bool,
-) -> None:
-    """Handle optional inter-run waiting and user confirmation prompts."""
-    if multi_run_interval_s > 0:
-        wait_with_progress(
-            float(multi_run_interval_s),
-            label=f"Waiting before starting run {next_run_number}/{nr_runs}",
-        )
-
-    if confirm_before_starting_next_run:
-        prompt_yes_no(
-            f"Press ENTER to continue with run {next_run_number}/{nr_runs}...",
-            default=True,
-        )

@@ -159,10 +159,16 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     [devices.ops]
     # Enable OPS recording in film mode.
     enabled = false  # optional; default: false
-    # OPS recording time before the cough in seconds.
+    # OPS data included before the cough trigger in each run's ops.csv, in seconds.
     # pre_run_s =  # prompted when required
-    # OPS recording time after the cough in seconds.
+    # OPS data included after the cough trigger in each run's ops.csv, in seconds.
     # post_run_s =  # prompted when required
+    # OPS zero-measurement duration in seconds, recorded at the start of the experiment.
+    zero_duration_s = 30.0  # optional; default: 30.0
+    # Warn if any OPS bin accumulates more counts than this during the zero measurement.
+    zero_max_counts = 20.0  # optional; default: 20.0
+    # Instrument logging duration in seconds; must cover the whole experiment.
+    max_recording_s = 7200  # optional; default: 7200
     # OPS concentration alarm threshold in particles/cm3.
     # alarm_threshold =  # prompted when required
     # 17 OPS bin boundaries in micrometres, from 0.3 to 10.

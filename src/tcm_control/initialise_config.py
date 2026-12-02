@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from tcm_utils.file_dialogs import pick_file, ensure_directory_path
 from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
-from tcm_control.devices.ops import MAX_RECORDING_S, validate_bin_boundaries
+from tcm_control.devices.ops import DEFAULT_MAX_RECORDING_S, validate_bin_boundaries
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
     DEFAULT_CLEAN_DRYING_DURATION_S,
@@ -375,9 +375,20 @@ class OPS(Settings):
     enabled: StrictBool = setting(
         "Enable OPS recording in film mode.", default=False)
     pre_run_s: NonNegative | None = setting(
-        "OPS recording time before the cough in seconds.", required_for="ops")
+        "OPS data included before the cough trigger in each run's ops.csv, in seconds.",
+        required_for="ops")
     post_run_s: NonNegative | None = setting(
-        "OPS recording time after the cough in seconds.", required_for="ops")
+        "OPS data included after the cough trigger in each run's ops.csv, in seconds.",
+        required_for="ops")
+    zero_duration_s: Positive = setting(
+        "OPS zero-measurement duration in seconds, recorded at the start of the experiment.",
+        default=30.0)
+    zero_max_counts: NonNegative = setting(
+        "Warn if any OPS bin accumulates more counts than this during the zero measurement.",
+        default=20.0)
+    max_recording_s: Annotated[int, Field(gt=0)] = setting(
+        "Instrument logging duration in seconds; must cover the whole experiment.",
+        default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] | None = setting(
         "OPS concentration alarm threshold in particles/cm3.", required_for="ops")
     bin_boundaries_um: list[float] | None = setting(
@@ -387,14 +398,6 @@ class OPS(Settings):
     @classmethod
     def check_boundaries(cls, value: object) -> list[float] | None:
         return None if value is None else validate_bin_boundaries(value)
-
-    @model_validator(mode="after")
-    def check_duration(self) -> OPS:
-        if (self.pre_run_s is not None and self.post_run_s is not None
-                and self.pre_run_s + self.post_run_s >= MAX_RECORDING_S):
-            raise ValueError(
-                "OPS pre- and post-run durations must total less than the recording limit")
-        return self
 
 
 class Devices(Settings):
