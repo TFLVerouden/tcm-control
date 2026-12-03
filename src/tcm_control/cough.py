@@ -721,6 +721,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     take_snapshot(camera, tcm, filename="after_cough")
 
                     # Clean the channel
+                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    if run_idx == cough_inputs["nr_runs"] - 1:
+                        tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
                         camera=camera,
@@ -900,6 +903,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     tcm.set_nebuliser_pressure(0.0)
 
                     # Run cleaning routine every run
+                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    if run_idx == cough_inputs["nr_runs"] - 1:
+                        tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
                         camera=camera,
@@ -924,7 +930,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # ------------------------------------------------------------------
         # 6) Finalize run and write (meta)data
         # ------------------------------------------------------------------
-        # During cleanup, just to be sure, get rid of excess heat
+        # Get rid of excess heat (droplet mode has no final cleaning to do this)
         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
 
         # Stop the continuous OPS recordings

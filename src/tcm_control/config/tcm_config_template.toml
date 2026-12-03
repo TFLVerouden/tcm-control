@@ -11,7 +11,7 @@ save_data = true  # optional; default: true
 [run]
 # Enable cough-machine debug mode.
 debug_mode = false  # optional; default: false
-# Turn off fan in electronics box during the experiment.
+# Turn off fan in electronics box during the experiment, until the final cleaning.
 fan_off_during_experiment = true  # optional; default: true
 # Number of coughs in the experiment.
 nr_runs = 1  # optional; default: 1
