@@ -147,7 +147,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording in film mode.
+    # Enable SprayTec recording (any mode).
     enabled = false  # optional; default: false
     # SprayTec append file; leave empty to select it.
     # append_file_path =  # optional; see description
@@ -157,7 +157,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # smea_file_path =  # optional; see description
 
     [devices.ops]
-    # Enable OPS recording in film mode.
+    # Enable OPS recording (any mode).
     enabled = false  # optional; default: false
     # OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.
     # pre_run_s =  # prompted when required

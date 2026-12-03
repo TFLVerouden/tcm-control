@@ -21,16 +21,14 @@ from tcm_control.post_processing.metadata_summary_plots import (
     plot_temperature_humidity,
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.size_distribution_plots import (
-    plot_accumulated_ops_size_distribution,
-    plot_ops_counts_in_time,
-)
+from tcm_control.post_processing.size_distribution_plots import plot_accumulated_ops_size_distribution
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
     make_liquid_film,
     measure_plate_height,
     record_film_measurement,
 )
+from tcm_control.ops_recording import save_ops_run_data, wait_for_ops_pre_run
 from tcm_control.clean_tubes import clean_tubes
 from tcm_control.clean_channel import clean_channel
 from tcm_control.user_input import (
@@ -91,7 +89,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     record_droplet_size_spraytec = config["devices"]["spraytec"]["enabled"]
     record_droplet_size_ops = config["devices"]["ops"]["enabled"]
-    if record_droplet_size_ops and experiment_mode == "film" and not save_data:
+    if record_droplet_size_ops and not save_data:
         raise ValueError(
             "OPS recording requires an experiment output directory.")
 
@@ -327,7 +325,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # Record every OPS continuously from here on, then zero-measure each
         # one in turn (a single zero filter is moved between devices)
         ops_dir: Optional[Path] = None
-        if ops_devices and experiment_mode == "film":
+        if ops_devices:
             assert output_dir is not None and ops_inputs is not None
             ops_dir = output_dir / "ops"
 
@@ -600,13 +598,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Make sure every OPS has recorded long enough for the pre-run window
                     if ops_devices and not is_test_run:
                         assert ops_inputs is not None
-                        wait_with_progress(
-                            wait_s=ops_inputs["pre_run_s"] - min(
-                                ops.recording_s() for ops in ops_devices),
-                            label="Recording OPS before cough...",
-                        )
-                        for ops in ops_devices:
-                            ops.check_recording()
+                        wait_for_ops_pre_run(ops_devices, ops_inputs)
 
                     countdown_beep()
 
@@ -638,24 +630,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
-                        wait_with_progress(
-                            wait_s=ops_inputs["post_run_s"] - min(
-                                ops.since_trigger_s() for ops in ops_devices),
-                            label="Recording OPS after cough...",
-                        )
-                        # Save and plot each OPS's data around the trigger
-                        ops_paths = []
-                        for ops in ops_devices:
-                            prefix = ops.name.lower()
-                            ops_path = ops.extract_around_trigger(
-                                run_dir / f"{prefix}.csv",
-                                ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
-                            plot_accumulated_ops_size_distribution(
-                                ops_path, ops.bin_boundaries_um,
-                                output_path=run_dir / f"{prefix}_accumulated.pdf")
-                            ops_paths.append(ops_path)
-                        # Plot the total counts of all OPS units in time in one figure
-                        plot_ops_counts_in_time(ops_paths, output_dir=run_dir)
+                        # Wait for the post-run window, save and plot the OPS data
+                        save_ops_run_data(ops_devices, ops_inputs, run_dir)
                     else:
                         run_log_path = tcm.run(
                             output_dir=run_dir,
@@ -762,6 +738,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         )
 
                     # ALL RUNS
+                    # Make sure every OPS has recorded long enough for the pre-run window
+                    if ops_devices:
+                        assert ops_inputs is not None
+                        wait_for_ops_pre_run(ops_devices, ops_inputs)
+
                     # Start seeding air flow
                     beep()
                     print("Turning on nebuliser air flow")
@@ -786,6 +767,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         if run_dir is not None:
                             logger.write_ambient_measurement(
                                 run_dir, temperature, humidity)
+
+                        # Mark the trigger on every OPS right before the cough
+                        for ops in ops_devices:
+                            ops.mark_trigger()
 
                         # Start the run
                         tcm.start_run()
@@ -818,6 +803,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 experiment_dir=run_dir,
                                 show=False,
                             )
+
+                        # Wait for the post-run window, save and plot the OPS data
+                        # (before flushing and cleaning, which would add particles)
+                        if ops_devices:
+                            assert ops_inputs is not None and run_dir is not None
+                            save_ops_run_data(ops_devices, ops_inputs, run_dir)
 
                     finally:
                         # Always stop pump, even if the run or waits raise an error

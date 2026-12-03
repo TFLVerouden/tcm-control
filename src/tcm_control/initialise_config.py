@@ -347,7 +347,7 @@ class SprayTecGeometry(Settings):
 
 class SprayTec(Settings):
     enabled: StrictBool = setting(
-        "Enable SprayTec recording in film mode.", default=False)
+        "Enable SprayTec recording (any mode).", default=False)
     append_file_path: str | None = setting(
         "SprayTec append file; leave empty to select it.")
     ssop_file_path: str | None = setting(
@@ -401,7 +401,7 @@ def ops_positions(geometry: dict[str, Any]) -> dict[str, str]:
 
 class OPS(Settings):
     enabled: StrictBool = setting(
-        "Enable OPS recording in film mode.", default=False)
+        "Enable OPS recording (any mode).", default=False)
     pre_run_s: NonNegative | None = setting(
         "OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
@@ -547,28 +547,24 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
         if isinstance(device, dict) and "enabled" in device and not isinstance(device["enabled"], bool):
             raise ValueError(
                 f"Config [devices.{name}].enabled must be a boolean.")
-        if isinstance(device, dict) and (mode == "piv" or device.get("enabled", False) is False):
+        if isinstance(device, dict) and device.get("enabled", False) is False:
             devices[name] = {"enabled": False}
             geometry.pop(name, None)
-            if mode == "piv":
-                devices[name]["enabled"] = False
 
     config = ExperimentConfig.model_validate(raw)
-    if config.experiment.mode == "piv":
-        config.devices.ops.enabled = False
-        config.devices.spraytec.enabled = False
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
-        if config.devices.ops.enabled:
-            contexts.add("ops")
-            # At least one OPS must be listed for OPS recording to make sense
-            if not ops_positions(config.geometry.ops.model_dump()):
-                raise ValueError(
-                    "OPS is enabled but [geometry.ops] lists no devices; "
-                    "add position_ops1 (, position_ops2, ...).")
-        if config.devices.spraytec.enabled:
-            contexts.add("spraytec")
+    # OPS and SprayTec can be enabled in every mode
+    if config.devices.ops.enabled:
+        contexts.add("ops")
+        # At least one OPS must be listed for OPS recording to make sense
+        if not ops_positions(config.geometry.ops.model_dump()):
+            raise ValueError(
+                "OPS is enabled but [geometry.ops] lists no devices; "
+                "add position_ops1 (, position_ops2, ...).")
+    if config.devices.spraytec.enabled:
+        contexts.add("spraytec")
     _prompt_syringe_profile(config.devices.syringe_pump, contexts)
     _prompt_required(config, contexts)
 

@@ -83,8 +83,10 @@ order; select the appropriate `PRESSURE_COMMAND` for the output filenames.
 ## Film and PIV output
 
 Set `[devices.spraytec].enabled` and `[devices.ops].enabled` to enable either
-instrument; both default to `false` and are disabled in PIV mode. Older
-recording flags under `[inputs.cough]` are no longer accepted.
+instrument; both default to `false` and work the same way in every mode (droplet
+mode prepares them, but has no runs yet). OPS recording requires
+`experiment.save_data = true`. Older recording flags under `[inputs.cough]` are
+no longer accepted.
 
 Each saved experiment contains one folder per run: `run` for a single run, or
 `run1`, `run2`, etc. for multiple runs. The run log CSV and its plot are saved
@@ -140,9 +142,9 @@ after cleaning has been attempted. Configured values remain in `configuration`.
 For direct device use, `read_temperature_humidity(save_csv=path)` saves the
 reading in the same CSV format; omit `save_csv` to read without saving.
 
-Film runs also contain camera images and `film_measurement.csv`, and OPS data
-when OPS recording is enabled. The film CSV records paths relative to its run
-folder for the background, original film and processed images, the plate and
+Film and PIV runs also contain OPS data when OPS recording is enabled. Film runs
+contain camera images and `film_measurement.csv`. The film CSV records paths
+relative to its run folder for the background, original film and processed images, the plate and
 film-level standard deviations, the combined film-height error, the contact
 method, and any measurement failure messages. The height error combines plate
 and film-level standard deviations in quadrature; it does not include camera
@@ -202,7 +204,7 @@ may need a power cycle.
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
 and post-run times around the cough trigger. After all devices are connected,
-film mode starts every OPS recording continuously to `ops/ops<N>_full.csv` in
+every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
 for each OPS it asks whether a zero measurement has already been done, and if
@@ -215,6 +217,10 @@ full recording; after each run, the interval from `pre_run_s` before to
 with a `time_since_trigger_s` column, and plotted as a summed size
 distribution (`ops<N>_accumulated.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
 `devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
+In PIV mode, the pre-run window is completed before the seeding air is turned on,
+and the post-run window before the nebuliser chamber is flushed and the channel is
+cleaned. Any seeding within these windows is counted too, as it is by the SprayTec.
+The shared steps around a cough are in `ops_recording.py`.
 Plotting code lives in `post_processing/size_distribution_plots.py`, which can
 also be run directly to view an existing ops file. Its
 `plot_ops_counts_in_time()` plots the total count over all bins in time for one
