@@ -114,6 +114,10 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
 # Settings used in droplet mode.
 # Droplets to skip before recording in droplet mode.
 nr_droplets_to_skip_before_recording = 0  # optional; default: 0
+# Syringe pump rate while making droplets in mL/min.
+# infuse_rate_ml_min =  # prompted when required
+# Volume per run in mL at which the pump stops by itself, including skipped droplets; choose more than needed for one cough.
+# max_infuse_volume_ml =  # prompted when required
 
 [devices]
 # Device configuration.

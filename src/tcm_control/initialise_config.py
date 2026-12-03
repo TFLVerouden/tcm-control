@@ -173,19 +173,24 @@ class RunSettings(Run):
 class Droplet(Settings):
     nr_droplets_to_skip_before_recording: Annotated[int, Field(ge=0)] = setting(
         "Droplets to skip before recording in droplet mode.", default=0)
+    infuse_rate_ml_min: Positive | None = setting(
+        "Syringe pump rate while making droplets in mL/min.", required_for="droplet")
+    max_infuse_volume_ml: Positive | None = setting(
+        "Volume per run in mL at which the pump stops by itself, including skipped droplets; "
+        "choose more than needed for one cough.", required_for="droplet")
 
 
 class Syringe(Settings):
     syringe_vendor_code: str | None = setting(
-        "Syringe vendor code.", required_for="film")
+        "Syringe vendor code.", required_for="syringe_pump")
     syringe_volume_mL: Positive | None = setting(
-        "Syringe volume in mL.", required_for="film")
+        "Syringe volume in mL.", required_for="syringe_pump")
     syringe_diameter_mm: Positive | None = setting(
-        "Syringe diameter in mm.", required_for="film")
+        "Syringe diameter in mm.", required_for="syringe_pump")
     syringe_gang: Annotated[int, Field(gt=0)] | None = setting(
-        "Number of syringes in the gang.", required_for="film")
+        "Number of syringes in the gang.", required_for="syringe_pump")
     syringe_force_percent: Annotated[float, Field(gt=0, le=100)] | None = setting(
-        "Pump force in percent, in multiples of 10.", required_for="film")
+        "Pump force in percent, in multiples of 10.", required_for="syringe_pump")
 
     @field_validator("syringe_vendor_code")
     @classmethod
@@ -201,8 +206,8 @@ class Syringe(Settings):
 
 
 def _prompt_syringe_profile(syringe: Syringe, contexts: set[str]) -> None:
-    """Fill unspecified film syringe settings from a selectable profile."""
-    if "film" not in contexts or all(
+    """Fill unspecified syringe settings from a selectable profile."""
+    if "syringe_pump" not in contexts or all(
             getattr(syringe, name) is not None for name in Syringe.model_fields):
         return
 
@@ -554,7 +559,9 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     config = ExperimentConfig.model_validate(raw)
     contexts = {"always"}
     if config.experiment.mode == "film":
-        contexts.add("film")
+        contexts |= {"film", "syringe_pump"}
+    if config.experiment.mode == "droplet":
+        contexts |= {"droplet", "syringe_pump"}
     # OPS and SprayTec can be enabled in every mode
     if config.devices.ops.enabled:
         contexts.add("ops")
