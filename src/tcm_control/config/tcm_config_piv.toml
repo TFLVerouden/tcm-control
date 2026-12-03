@@ -22,8 +22,17 @@ wait_before_run_ms               = 0.0
     intermediate_diff_bar = 0.1
     intermediate_time_s   = 5
 
-    [run.cleaning]
-    cycle_count = 0
+    [run.clean_channel]
+
+        [run.clean_channel.air_bursts]
+        burst_repetitions  = 1
+        burst_duration_s   = 10.0
+        burst_pressure_bar = 5.0
+
+        [run.clean_channel.drying]
+        drying_duration_s       = 30.0
+        drying_pressure_bar     = 2.5
+        drying_valve_current_ma = 13.0
 
 [piv]
 

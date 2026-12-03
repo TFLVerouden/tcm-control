@@ -100,10 +100,12 @@ experiment_dir/
 |-- run1/
 |   |-- log1_YYMMDD_HHMMSS.csv
 |   |-- pressure_and_valve_in_time.pdf
+|   |-- electronics_timing.pdf
 |   `-- temperature_humidity.csv
 `-- run2/
     |-- log2_YYMMDD_HHMMSS.csv
     |-- pressure_and_valve_in_time.pdf
+    |-- electronics_timing.pdf
     `-- temperature_humidity.csv
 ```
 
@@ -142,25 +144,26 @@ after cleaning has been attempted. Configured values remain in `configuration`.
 For direct device use, `read_temperature_humidity(save_csv=path)` saves the
 reading in the same CSV format; omit `save_csv` to read without saving.
 
-Film and PIV runs also contain OPS data when OPS recording is enabled. Film runs
-contain camera images and `film_measurement.csv`. The film CSV records paths
-relative to its run folder for the background, original film and processed images, the plate and
-film-level standard deviations, the combined film-height error, the contact
-method, and any measurement failure messages. The height error combines plate
-and film-level standard deviations in quadrature; it does not include camera
-scale uncertainty. Contact-angle uncertainty is not calculated. Algorithm
-settings and detection choices are recorded under `runtime.processing.film_height`
-in `metadata.json`. Film
-measurements are no longer duplicated in the experiment metadata. SprayTec
-measurements are exported after the experiment and matched
-chronologically to run folders only if the counts agree and the timestamps
-are unambiguous. Otherwise, new measurements are saved in
-`spraytec_unmatched` in the experiment folder and a warning is printed.
-For saved SprayTec experiments, set `ssop_file_path` and `smea_file_path` under
-`[devices.spraytec]`, or leave them empty to select the files. The SSOP is copied
-to the experiment's `spraytec` folder during setup; the SMEA is copied there
-after recording, before comments. Source and copied paths are recorded in
-metadata. SMEA files larger than 100 MB produce a warning before copying.
+Film and PIV runs also contain OPS data when OPS recording is enabled. Both
+contain camera images of the empty channel, after the cough and after cleaning
+(when bursts are configured). Film runs also contain images of the layer and
+`film_measurement.csv`. The film CSV records paths relative to its run folder
+for the background, original film and processed images, the plate and film-level
+standard deviations, the combined film-height error, the contact method, and any
+measurement failure messages. The height error combines plate and film-level
+standard deviations in quadrature; it does not include camera scale uncertainty.
+Contact-angle uncertainty is not calculated. Algorithm settings and detection
+choices are recorded under `runtime.processing.film_height` in `metadata.json`.
+Film measurements are no longer duplicated in the experiment metadata. SprayTec
+measurements are exported after the experiment and matched chronologically to
+run folders only if the counts agree and the timestamps are unambiguous.
+Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
+folder and a warning is printed. For saved SprayTec experiments, set
+`ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
+empty to select the files. The SSOP is copied to the experiment's `spraytec`
+folder during setup; the SMEA is copied there after recording, before comments.
+Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
+produce a warning before copying.
 
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
@@ -173,7 +176,9 @@ skipped if tube cleaning is skipped or no cleaning bursts are configured.
 After each configured cleaning and drying sequence, inspect the displayed camera
 snapshot and press Enter in the terminal if the channel is clean, or enter `n`
 to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
-the configured camera; PIV connects it when cleaning or drying is enabled.
+the configured camera. In PIV mode, the nebuliser chamber is flushed before
+cleaning. If a PIV run fails or is interrupted, seeding is turned off, but
+flushing and cleaning are skipped.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
