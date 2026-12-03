@@ -22,6 +22,7 @@ from tcm_control.post_processing.metadata_summary_plots import (
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
 from tcm_control.post_processing.size_distribution_plots import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
     make_liquid_film,
@@ -86,6 +87,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     # Cache the selected mode for the central match/case branch below
     experiment_mode = config["experiment"]["mode"]
     save_data = config["experiment"]["save_data"]
+
+    # Camera images go to this folder when data saving is disabled
+    temp_dir = find_repo_root() / ".temp"
 
     record_droplet_size_spraytec = config["devices"]["spraytec"]["enabled"]
     record_droplet_size_ops = config["devices"]["ops"]["enabled"]
@@ -222,7 +226,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             camera_inputs = config["devices"]["camera"]
             camera_output_dir = output_dir
             if not save_data:
-                camera_output_dir = find_repo_root() / ".temp"
+                camera_output_dir = temp_dir
             camera = Camera(exposure_us=camera_inputs["camera_exposure_us"],
                             output_dir=camera_output_dir,
                             roi=camera_inputs["roi"],
@@ -1006,6 +1010,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     set_active_tcm(None)
     set_active_pump(None)
     set_active_output_dir(None)
+
+    # Offer to delete temporary images and leftover logs, also from earlier
+    # experiments (the console log of this one has been moved or removed above)
+    remove_temporary_files(
+        [temp_dir, find_repo_root() / logger.PENDING_CONSOLE_LOGS_DIRNAME])
 
     # Return output directory
     return output_dir

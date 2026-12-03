@@ -318,8 +318,14 @@ background and final snapshots and saved final measurement are unchanged.
 During layer creation, additional TIFF snapshots are saved after infusion,
 after the intermediate settling period, and after withdrawal, whether or not
 live preview is enabled. They use the camera's current output directory.
-When film data saving is disabled, snapshots are temporary and removed after
-the experiment, including when live preview is enabled.
+When data saving is disabled, film and PIV snapshots are stored in `.temp` in
+the repository root. If `.temp` or `.logs` contains files at the end of any
+experiment, you are asked once whether to delete both folders; press Enter to
+keep them or type `y` to delete them. `.logs` holds console logs left by aborted
+experiments, but also run logs (`.csv`) saved there by separate scripts such as
+`scripts/upload_flow_curve.py`; the prompt shows how many `.csv` files there are.
+After an aborted experiment, the next completed one asks. To clean up without an
+experiment, run `python -m tcm_control.post_processing.temporary_files`.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are not saved. A desktop display is required.
