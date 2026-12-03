@@ -534,6 +534,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         assert ops_inputs is not None and run_dir is not None
                         save_ops_run_data(ops_devices, ops_inputs, run_dir)
 
+                # TODO: Without a final cleaning, the fan goes to full speed directly
+                # after the last run (see step 6). Check whether this is the right
+                # place to turn it on, or whether to wait a little first.
+
             case "film":
                 # --------------------------------------------------------------
                 # 6B) Film atomisation mode
