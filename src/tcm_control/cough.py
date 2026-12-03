@@ -422,72 +422,117 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # 6A) Droplet atomisation mode
                 # --------------------------------------------------------------
 
-                raise NotImplementedError("W.I.P.")
+                if pump is None:
+                    raise RuntimeError(
+                        "Droplet mode requires an initialized pump")
 
-                #     assert pump is not None
+                # Remind the user to check this mode before relying on its data
+                print(
+                    "\nWARNING: Droplet mode is untested on the setup. Test whether "
+                    f"the wait of {cough_inputs['wait_before_run_ms']} ms between droplet "
+                    "detection and cough is right (run.wait_before_run_ms).")
 
-                #     # Wait for user to start the experiment
-                #     ask_start_confirmation(experiment_name=experiment_name)
+                droplet_inputs = config["droplet"]
+                nr_droplets_to_skip = droplet_inputs["nr_droplets_to_skip_before_recording"]
 
-                #     # Execute configured number of single-cough runs
-                #     for run_idx in range(cough_inputs["nr_runs"]):
-                #         # Turn on syringe pump
-                #         pump.infuse(
-                #             pump_rate_ml_mn=pump_inputs["pump_rate_ml_per_min"])
+                # Make sure the syringe does not run empty during the experiment
+                if not prompt_yes_no(
+                    "Press ENTER to confirm the syringe is filled with > "
+                    f"{droplet_inputs['max_infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
+                    default=True,
+                ):
+                    print("Aborted.")
+                    exit(1)
 
-                #         # Optionally let pump run before recording
-                #         nr_droplets_to_skip = pump_inputs[
-                #             "nr_droplets_to_skip_before_recording"
-                #         ]
-                #         if nr_droplets_to_skip > 0:
-                #             print("Flushing before starting cough")
-                #             tcm.count_droplets(
-                #                 nr_droplets=nr_droplets_to_skip, let_drip=True)
+                # Ask user to start the experiment
+                ask_start_confirmation(experiment_name=experiment_name,
+                                       confirm_before_starting_run=cough_inputs["confirm_before_starting_next_run"])
 
-                #         # Record the ambient conditions immediately before the cough
-                #         temperature, humidity = tcm.read_temperature_humidity(
-                #             show_reading=True,
-                #         )
+                # Execute configured number of single-cough runs
+                for run_idx in range(cough_inputs["nr_runs"]):
+                    # Wait between coughs if needed
+                    if run_idx > 0:
+                        wait_or_confirm_next_run(
+                            next_run_number=(run_idx + 1),
+                            nr_runs=cough_inputs["nr_runs"],
+                            multi_run_interval_s=float(
+                                cough_inputs["multi_run_interval_s"]),
+                            confirm_before_starting_next_run=cough_inputs[
+                                "confirm_before_starting_next_run"
+                            ],
+                        )
+                    print(
+                        f"\nSTARTING RUN {run_idx + 1}/{cough_inputs['nr_runs']}")
 
-                #         # Then go into droplet detection mode
-                #         saved_run_log_paths = tcm.detect_droplets_and_run(
-                #             nr_runs=1,
-                #             output_dir=output_dir,
-                #             run_nr_start=(run_idx + 1),
-                #             save_logs=save_data,
-                #         )
+                    # Create a separate folder for each run when saving is enabled
+                    run_dir = logger.create_run_dir(
+                        output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    if run_dir is not None:
+                        run_dirs.append(run_dir)
 
-                #         # Turn off pump
-                #         pump.stop()
+                    # Make sure every OPS has recorded long enough for the pre-run window
+                    if ops_devices:
+                        assert ops_inputs is not None
+                        wait_for_ops_pre_run(ops_devices, ops_inputs)
 
-                #         # Save the ambient conditions and plot the run log
-                #         for run_log_path in saved_run_log_paths:
-                #             run_dir = run_log_path.parent
-                #             logger.write_ambient_measurement(
-                #                 run_dir, temperature, humidity)
-                #             plot_run_log(
-                #                 run_log_path=run_log_path,
-                #                 experiment_dir=run_dir,
-                #                 show=False,
-                #             )
-                #             plot_cough_machine_timing(
-                #                 run_log_path=run_log_path,
-                #                 experiment_dir=run_dir,
-                #                 show=False,
-                #             )
+                    # Start making droplets; the pump keeps running in the background
+                    if not pump.infuse(
+                        volume_ml=droplet_inputs["max_infuse_volume_ml"],
+                        rate_ml_min=droplet_inputs["infuse_rate_ml_min"],
+                        wait_for_completion=False,
+                    ):
+                        raise RuntimeError(
+                            "Droplet run aborted: syringe pump did not start. "
+                            "Check the pump display and the syringe.")
 
-                #         # Skip inter-run wait/confirm prompts after the final run
-                #         is_last_run = run_idx == (cough_inputs["nr_runs"] - 1)
-                #         if not is_last_run:
-                #             wait_or_confirm_next_run(
-                #                 next_run_number=(run_idx + 2),
-                #                 nr_runs=cough_inputs["nr_runs"],
-                #                 multi_run_interval_s=float(
-                #                     cough_inputs["multi_run_interval_s"]),
-                #                 confirm_before_starting_next_run=cough_inputs[
-                #                     "confirm_before_starting_next_run"
-                #                 ],
-                #             )
+                    # Optionally skip the first droplets. With let_drip, detection goes on
+                    # until the cough is armed, so a missed droplet cannot stall the count.
+                    if nr_droplets_to_skip > 0:
+                        print("Skipping droplets before starting cough")
+                        tcm.count_droplets(
+                            nr_droplets=nr_droplets_to_skip, let_drip=True)
+
+                    # Record the ambient conditions immediately before the cough
+                    temperature, humidity = tcm.read_temperature_humidity(
+                        show_reading=True,
+                    )
+                    if run_dir is not None:
+                        logger.write_ambient_measurement(
+                            run_dir, temperature, humidity)
+
+                    # Wait for a droplet, which starts the cough, and receive the run
+                    # log. The trigger is marked on every OPS at the detection.
+                    saved_run_log_paths = tcm.detect_droplets_and_run(
+                        nr_runs=1,
+                        output_dir=run_dir,
+                        run_nr_start=(run_idx + 1),
+                        save_logs=save_data,
+                        separate_run_dirs=False,
+                        on_detected=lambda: [ops.mark_trigger()
+                                             for ops in ops_devices],
+                    )
+
+                    # Stop the motor, but keep the pump connected for the next run
+                    # (pump.stop() would also close the connection)
+                    pump.clear_previous_command_state()
+
+                    # Plot run log
+                    for run_log_path in saved_run_log_paths:
+                        plot_run_log(
+                            run_log_path=run_log_path,
+                            experiment_dir=run_dir,
+                            show=False,
+                        )
+                        plot_cough_machine_timing(
+                            run_log_path=run_log_path,
+                            experiment_dir=run_dir,
+                            show=False,
+                        )
+
+                    # Wait for the post-run window, save and plot the OPS data
+                    if ops_devices:
+                        assert ops_inputs is not None and run_dir is not None
+                        save_ops_run_data(ops_devices, ops_inputs, run_dir)
 
             case "film":
                 # --------------------------------------------------------------

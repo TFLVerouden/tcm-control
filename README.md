@@ -80,11 +80,11 @@ To analyze existing measurements instead, set `INPUT_FILE` to their path.
 Input files contain gauge pressure in bar and sensor current in mA, in that
 order; select the appropriate `PRESSURE_COMMAND` for the output filenames.
 
-## Film and PIV output
+## Experiment output
 
 Set `[devices.spraytec].enabled` and `[devices.ops].enabled` to enable either
-instrument; both default to `false` and work the same way in every mode (droplet
-mode prepares them, but has no runs yet). OPS recording requires
+instrument; both default to `false` and work the same way in every mode. OPS
+recording requires
 `experiment.save_data = true`. Older recording flags under `[inputs.cough]` are
 no longer accepted.
 
@@ -114,8 +114,9 @@ console log remain in `experiment_dir`. The example filenames are timestamped;
 the exact run-log names can vary. When calling device methods directly,
 `run()` and `receive_run_log()` save into the `output_dir` you provide.
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
-saves a batch into separate `run`/`runN` folders. Droplet experiment mode itself
-is not yet implemented.
+saves a batch into separate `run`/`runN` folders, unless you pass
+`separate_run_dirs=False`. Its optional `on_detected` function is called at each
+droplet detection.
 
 After all runs, `post_processing/metadata_summary_plots.py` makes summary plots of
 the experiment. `temperature_humidity.pdf` shows the temperature (left axis) and
@@ -144,7 +145,7 @@ after cleaning has been attempted. Configured values remain in `configuration`.
 For direct device use, `read_temperature_humidity(save_csv=path)` saves the
 reading in the same CSV format; omit `save_csv` to read without saving.
 
-Film and PIV runs also contain OPS data when OPS recording is enabled. Both
+Runs also contain OPS data when OPS recording is enabled. Film and PIV runs
 contain camera images of the empty channel, after the cough and after cleaning
 (when bursts are configured). Film runs also contain images of the layer and
 `film_measurement.csv`. The film CSV records paths relative to its run folder
@@ -170,6 +171,22 @@ experiment starts. When saving is enabled, its data is stored in
 `test_run_after_tube_cleaning`; it does not trigger external instruments or
 record OPS data and is not included in SprayTec run matching. The test is
 skipped if tube cleaning is skipped or no cleaning bursts are configured.
+
+### Droplet mode
+
+In droplet mode, a falling droplet starts the cough. The loop has been brought up
+to date, but **has not been tested on the setup yet**. In each run, the syringe
+pump makes droplets at `[droplet].infuse_rate_ml_min`. The first
+`nr_droplets_to_skip_before_recording` droplets are only counted; the next one
+starts the cough after `run.wait_before_run_ms`. The pump stops after each cough,
+and the skipped droplets are repeated in the next run. The OPS trigger is marked
+when the droplet is detected.
+
+The pump stops by itself after `[droplet].max_infuse_volume_ml` per run, including
+the skipped droplets. If no droplet has been detected by then, the run keeps
+waiting; press Ctrl+C to stop. Droplet mode does not use the camera and does not
+clean the channel. `src/tcm_control/config/tcm_config_droplet.toml` is an example
+config, used by `run_droplet_demo.py`.
 
 ### Channel cleaning
 
@@ -253,8 +270,9 @@ Define each setting in its Pydantic model in
 validation and optional `required_for` condition. The entire resolved config
 is automatically included in metadata. Read the value where it is used in
 `cough.py`; runtime measurements still belong in `build_run_metadata`.
-Existing prompt conditions are `mode`, `always`, `film`, `ops`, `spraytec`,
-`clean_tubes`, and `clean_repetition`. Use an optional field with a default of
+Existing prompt conditions are `mode`, `always`, `film`, `droplet`,
+`syringe_pump` (film and droplet), `ops`, `spraytec`, `clean_tubes`, and
+`clean_repetition`. Use an optional field with a default of
 `None` for a value that should be prompted when its condition applies.
 
 Settings are grouped under `experiment`, `run`, `film`, `piv`, `droplet`,

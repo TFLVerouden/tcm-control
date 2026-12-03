@@ -1,0 +1,47 @@
+# WARNING: Droplet mode is UNTESTED on the setup.
+# Test the 59.5 ms wait between droplet detection and cough (run.wait_before_run_ms)
+# before using this config: it comes from the old demo config.
+
+[experiment]
+name             = ""
+mode             = "droplet"
+save_data        = false
+series_directory = ""
+
+[run]
+debug_mode                       = false
+fan_off_during_experiment        = true
+nr_runs                          = 10
+multi_run_interval_s             = 0.0
+confirm_before_starting_next_run = true
+flow_curve_csv_path              = "step_10-0Lps_300ms"
+wait_before_run_ms               = 59.5  # untested, see top of file
+
+    [run.tank]
+    pressure_bar          = 1.5
+    settling_time_s       = 60.0
+    avg_window_s          = 1.0
+    tolerance_bar         = 0.2
+    poll_interval_s       = 0.2
+    intermediate_diff_bar = ""
+    intermediate_time_s   = ""
+
+[droplet]
+nr_droplets_to_skip_before_recording = 0
+infuse_rate_ml_min                   = 0.1
+max_infuse_volume_ml                 = ""  # prompted
+
+[devices]
+
+    [devices.syringe_pump]  # prompted, select a syringe profile
+    syringe_vendor_code   = ""
+    syringe_volume_mL     = ""
+    syringe_diameter_mm   = ""
+    syringe_gang          = ""
+    syringe_force_percent = ""
+
+    [devices.spraytec]
+    enabled = false
+
+    [devices.ops]
+    enabled = false
