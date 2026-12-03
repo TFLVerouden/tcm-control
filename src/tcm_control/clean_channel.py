@@ -218,8 +218,10 @@ def _clean_once(
             pressure_bar=nebuliser_pressure_bar, echo=echo)
         wait_with_progress(wetting_duration_s, label="Wetting the channel...")
 
-        # Turn everything off again
+        # Turn everything off again; this also resets the fan, so restore its speed
+        fan_speed = tcm._fan_speed
         tcm.quit(echo=echo)
+        tcm.set_fan_speed(fan_speed, echo=echo)
 
     original_setpoint_bar = tcm._target_pressure_bar
     if original_setpoint_bar is None:
