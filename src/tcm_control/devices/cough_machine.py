@@ -801,11 +801,10 @@ class CoughMachine(PoFSerialDevice):
 
         cmd = "D" if (
             target_droplets is None or let_drip) else f"D {target_droplets}"
-        reply, _lines = self._query_and_drain(
-            cmd, expected="DROPLET_ARMED", echo=echo)
-
-        if reply != "DROPLET_ARMED":
-            raise RuntimeError(f"Unexpected reply to {cmd}: {reply!r}")
+        # Do not read past the reply, so a droplet falling directly after is kept
+        if not self.write(cmd):
+            raise RuntimeError(f"Failed to send {cmd} command")
+        self._wait_for_line("DROPLET_ARMED", timeout=2.0, echo=echo)
 
         if target_droplets is None:
             def handle_detection(detections: int) -> None:
@@ -843,27 +842,31 @@ class CoughMachine(PoFSerialDevice):
         output_dir: Optional[str | Path] = None,
         log_timeout_s: float = 10.0,
         save_logs: bool = True,
+        separate_run_dirs: bool = True,
+        on_detected: Optional[Callable[[], None]] = None,
     ) -> list[Path]:
         """Arm droplet-triggered run mode (`D!` or `D! <n>`) and collect run logs.
 
         For each detected droplet, waits for and captures one streamed run log.
-        Saves them in run folders under output_dir (or the default log directory)
-        and returns the saved file paths.
+        Saves them in run folders under output_dir (or the default log directory),
+        or directly in output_dir when separate_run_dirs is False, and returns the
+        saved file paths. on_detected is called at each detection, before the cough.
         """
         if nr_runs is not None and int(nr_runs) <= 0:
             raise ValueError("nr_runs must be >= 1 when provided")
 
         cmd = "D!" if nr_runs is None else f"D! {nr_runs}"
-        reply, _lines = self._query_and_drain(
-            cmd, expected="DROPLET_ARMED", echo=echo)
-
-        if reply != "DROPLET_ARMED":
-            raise RuntimeError(f"Unexpected reply to {cmd}: {reply!r}")
+        # Do not read past the reply, so a droplet falling directly after is kept
+        if not self.write(cmd):
+            raise RuntimeError(f"Failed to send {cmd} command")
+        self._wait_for_line("DROPLET_ARMED", timeout=2.0, echo=echo)
 
         print("Ready for cough; waiting for next droplet")
         results: list[list[str]] = []
 
         def handle_detection(_detections: int) -> None:
+            if on_detected is not None:
+                on_detected()
             result = self._receive_run_log(
                 timeout_s=log_timeout_s,
                 echo=echo,
@@ -882,7 +885,7 @@ class CoughMachine(PoFSerialDevice):
             results,
             output_dir=output_dir,
             run_nr_start=run_nr_start,
-            separate_run_dirs=True,
+            separate_run_dirs=separate_run_dirs,
         )
         return saved_paths
 
