@@ -8,6 +8,14 @@ How to install tcm-utils to a virtual environment[^1]?
 [^1] The reason it is not included in [pyproject.toml](/pyproject.toml), is that editable installs on a relative path are [not allowed by `setuptools`](https://github.com/pypa/setuptools/discussions/2951).
 [^2] On Windows, one might have issues activating this virtual environment because the terminal in VS Code is not allowed to run scripts. We tried to mitigate this using the default profile specified in [settings.json](/.vscode/settings.json), but the error and how to fix it are described [here on StackOverflow](https://stackoverflow.com/questions/56199111/visual-studio-code-cmd-error-cannot-be-loaded-because-running-scripts-is-disabl).
 
+## Run manual serial control on Windows
+
+After installing the project and `tcm-utils` into the repository's `.venv`, run
+`run_manual_serial_control.bat` from File Explorer or Windows Terminal. It runs
+[`scripts/manual_serial_control.py`](scripts/manual_serial_control.py) with that
+virtual environment's Python interpreter. You can also create a desktop shortcut
+to the batch file.
+
 ## Run an experiment from VS Code
 
 `python run.py path\to\experiment.toml` runs the specified configuration.
