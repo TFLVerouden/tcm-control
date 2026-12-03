@@ -93,6 +93,8 @@ directly in that folder (there is no `run_logs` subfolder). For example:
 ```text
 experiment_dir/
 |-- metadata.json
+|-- film_height_contact_angle.pdf  (film mode)
+|-- temperature_humidity.pdf
 |-- run1/
 |   |-- log1_YYMMDD_HHMMSS.csv
 |   |-- pressure_and_valve_in_time.pdf
@@ -110,6 +112,20 @@ the exact run-log names can vary. When calling device methods directly,
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
 saves a batch into separate `run`/`runN` folders. Droplet experiment mode itself
 is not yet implemented.
+
+After all runs, `post_processing/metadata_summary_plots.py` makes summary plots of
+the experiment. `temperature_humidity.pdf` shows the temperature (left axis) and
+relative humidity (right axis) in time: circles are the readings before each run
+(`temperature_humidity.csv`), triangles the reading before a test run (a folder with
+`test` in its name), and open diamonds the start and finish readings from
+`metadata.json`. Both y-axes span the same number of degrees and percents. The start
+reading is taken at launch (`runtime.time.start`); experiments before 3 December
+2026 took it just before the first run, so there it is plotted too early.
+
+In film mode, `film_height_contact_angle.pdf` shows the film height (left axis) and
+contact angle (right axis) from `film_measurement.csv` in the same way, with
+`film_height_error_mm` as error bars on the film height. Failed
+measurements are left out; without any successful one, the plot is skipped.
 
 An unavailable sensor value is left empty and a warning is printed; the
 experiment start and finish readings remain in `metadata.json`.

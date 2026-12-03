@@ -16,6 +16,10 @@ from tcm_control.interrupt_handling import (
     set_active_tcm,
 )
 
+from tcm_control.post_processing.metadata_summary_plots import (
+    plot_film_height_contact_angle,
+    plot_temperature_humidity,
+)
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
 from tcm_control.post_processing.size_distribution_plots import (
     plot_accumulated_ops_size_distribution,
@@ -160,6 +164,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     # Capture run start timestamp once and reuse it across artifacts and metadata
     time_start = timestamp_str()
+
+    # Record the ambient conditions at launch, so they belong to time_start
+    temperature_start, humidity_start = tcm.read_temperature_humidity(
+        show_reading=True,
+    )
+
     output_dir: Optional[Path] = None
     console_log_path: Optional[Path] = None
     if save_data:
@@ -200,7 +210,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if output_dir is not None:
             logger.write_run_metadata(
                 output_dir, logger.build_run_metadata(
-                    config, time_start=time_start, output_dir=output_dir, tcm=tcm),
+                    config, time_start=time_start, output_dir=output_dir, tcm=tcm,
+                    temperature_start=temperature_start, humidity_start=humidity_start),
                 title="Initial run metadata snapshot",)
 
         # ----------------------------------------------------------------------
@@ -394,6 +405,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if output_dir is not None:
             logger.write_run_metadata(output_dir, logger.build_run_metadata(
                 config, time_start=time_start, output_dir=output_dir, tcm=tcm,
+                temperature_start=temperature_start, humidity_start=humidity_start,
                 pump=pump, camera=camera, ops=ops_devices, spraytec=spraytec,
                 vertical_stage=vertical_stage,
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
@@ -575,11 +587,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Ask user to start the experiment
                         ask_start_confirmation(experiment_name=experiment_name,
                                                confirm_before_starting_run=cough_inputs["confirm_before_starting_next_run"])
-
-                        # Record temperature and humidity at the start of the series of runs
-                        temperature_start, humidity_start = tcm.read_temperature_humidity(
-                            show_reading=True,
-                        )
                     if run_idx > 0:
                         wait_or_confirm_next_run(
                             next_run_number=(run_idx + 1),
@@ -723,11 +730,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # Ask user to start the experiment
                 # ask_start_confirmation(experiment_name=experiment_name)
                 # countdown_beep()
-
-                # Record temperature and humidity
-                temperature_start, humidity_start = tcm.read_temperature_humidity(
-                    show_reading=True,
-                )
 
                 # Execute configured number of PIV runs with pump start/stop timing
                 for run_idx in range(cough_inputs["nr_runs"]):
@@ -915,6 +917,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Persist full run metadata snapshot.
             logger.write_run_metadata(
                 experiment_dir=output_dir, meta=metadata)
+
+            # Make summary plots of the complete experiment (reads metadata.json)
+            plot_temperature_humidity(output_dir)
+            if experiment_mode == "film":
+                plot_film_height_contact_angle(output_dir)
 
             # Export all pdfs as pngs for convenience
             export_all_pdfs_to_pngs_in_directory(output_dir)
