@@ -6,7 +6,7 @@ series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" # optional; see d
 
 [run]
 debug_mode = false  # optional; default: false
-fan_off_during_experiment = false  # optional; default: true
+fan_off_during_experiment = true  # optional; default: true
 nr_runs = 5  # optional; default: 1
 multi_run_interval_s = 0.0  # optional; default: 0.0
 confirm_before_starting_next_run = false  # optional; default: true
@@ -41,9 +41,9 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
 [film]
     [film.layer]
     film_settling_time_s = 30 # prompted when required
-    infuse_volume_ml = 4 # prompted when required
+    infuse_volume_ml = 3.5 # prompted when required
     infuse_rate_ml_min = 15 # prompted when required
-    withdraw_volume_ml = 3.5 # prompted when required
+    withdraw_volume_ml = 2.5 # prompted when required
     withdraw_rate_ml_min = 5 # prompted when required
 
     [film.clean_tubes]
@@ -84,7 +84,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     [devices.spraytec]
     enabled = true  # optional; default: false
     append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt" # optional; see description
-    ssop_file_path = ""  # leave empty to select the SSOP file
+    ssop_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\SOP\\261204_full_layer_tests.ssop"  # leave empty to select the SSOP file
     smea_file_path = ""  # leave empty to select the SMEA file
 
     [devices.ops]

@@ -16,14 +16,20 @@ from tcm_control.interrupt_handling import (
     set_active_tcm,
 )
 
+from tcm_control.post_processing.metadata_summary_plots import (
+    plot_film_height_contact_angle,
+    plot_temperature_humidity,
+)
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.size_distribution_plots import plot_size_distribution
+from tcm_control.post_processing.size_distribution_plots import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
     make_liquid_film,
     measure_plate_height,
     record_film_measurement,
 )
+from tcm_control.ops_recording import save_ops_run_data, wait_for_ops_pre_run
 from tcm_control.clean_tubes import clean_tubes
 from tcm_control.clean_channel import clean_channel
 from tcm_control.user_input import (
@@ -82,9 +88,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     experiment_mode = config["experiment"]["mode"]
     save_data = config["experiment"]["save_data"]
 
+    # Camera images go to this folder when data saving is disabled
+    temp_dir = find_repo_root() / ".temp"
+
     record_droplet_size_spraytec = config["devices"]["spraytec"]["enabled"]
     record_droplet_size_ops = config["devices"]["ops"]["enabled"]
-    if record_droplet_size_ops and experiment_mode == "film" and not save_data:
+    if record_droplet_size_ops and not save_data:
         raise ValueError(
             "OPS recording requires an experiment output directory.")
 
@@ -157,6 +166,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     # Capture run start timestamp once and reuse it across artifacts and metadata
     time_start = timestamp_str()
+
+    # Record the ambient conditions at launch, so they belong to time_start
+    temperature_start, humidity_start = tcm.read_temperature_humidity(
+        show_reading=True,
+    )
+
     output_dir: Optional[Path] = None
     console_log_path: Optional[Path] = None
     if save_data:
@@ -197,23 +212,21 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if output_dir is not None:
             logger.write_run_metadata(
                 output_dir, logger.build_run_metadata(
-                    config, time_start=time_start, output_dir=output_dir, tcm=tcm),
+                    config, time_start=time_start, output_dir=output_dir, tcm=tcm,
+                    temperature_start=temperature_start, humidity_start=humidity_start),
                 title="Initial run metadata snapshot",)
 
         # ----------------------------------------------------------------------
         # 4) Set up external device connections
         # ----------------------------------------------------------------------
 
-        # Film uses the camera throughout; PIV uses it for channel inspection.
-        if experiment_mode == "film" or (
-            experiment_mode == "piv"
-            and (burst_inputs["burst_repetitions"] > 0 or drying_inputs["drying_duration_s"] > 0)
-        ):
+        # Film and PIV use the camera to image the channel in every run
+        if experiment_mode in ["film", "piv"]:
             # The camera output directory is changed to the current run below
             camera_inputs = config["devices"]["camera"]
             camera_output_dir = output_dir
-            if experiment_mode == "film" and not save_data:
-                camera_output_dir = find_repo_root() / ".temp"
+            if not save_data:
+                camera_output_dir = temp_dir
             camera = Camera(exposure_us=camera_inputs["camera_exposure_us"],
                             output_dir=camera_output_dir,
                             roi=camera_inputs["roi"],
@@ -313,7 +326,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # Record every OPS continuously from here on, then zero-measure each
         # one in turn (a single zero filter is moved between devices)
         ops_dir: Optional[Path] = None
-        if ops_devices and experiment_mode == "film":
+        if ops_devices:
             assert output_dir is not None and ops_inputs is not None
             ops_dir = output_dir / "ops"
 
@@ -343,7 +356,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 prefix = ops.name.lower()
                 zero_path = ops.extract_zero(
                     ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
-                plot_size_distribution(
+                plot_accumulated_ops_size_distribution(
                     zero_path, ops.bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
                     title=f"{ops.name} zero measurement",
@@ -391,6 +404,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if output_dir is not None:
             logger.write_run_metadata(output_dir, logger.build_run_metadata(
                 config, time_start=time_start, output_dir=output_dir, tcm=tcm,
+                temperature_start=temperature_start, humidity_start=humidity_start,
                 pump=pump, camera=camera, ops=ops_devices, spraytec=spraytec,
                 vertical_stage=vertical_stage,
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
@@ -415,9 +429,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 #     # Wait for user to start the experiment
                 #     ask_start_confirmation(experiment_name=experiment_name)
 
-                #     # Record temperature and humidity
-                #     temperature_start, humidity_start = tcm.read_temperature_humidity()
-
                 #     # Execute configured number of single-cough runs
                 #     for run_idx in range(cough_inputs["nr_runs"]):
                 #         # Turn on syringe pump
@@ -433,6 +444,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 #             tcm.count_droplets(
                 #                 nr_droplets=nr_droplets_to_skip, let_drip=True)
 
+                #         # Record the ambient conditions immediately before the cough
+                #         temperature, humidity = tcm.read_temperature_humidity(
+                #             show_reading=True,
+                #         )
+
                 #         # Then go into droplet detection mode
                 #         saved_run_log_paths = tcm.detect_droplets_and_run(
                 #             nr_runs=1,
@@ -443,6 +459,22 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                 #         # Turn off pump
                 #         pump.stop()
+
+                #         # Save the ambient conditions and plot the run log
+                #         for run_log_path in saved_run_log_paths:
+                #             run_dir = run_log_path.parent
+                #             logger.write_ambient_measurement(
+                #                 run_dir, temperature, humidity)
+                #             plot_run_log(
+                #                 run_log_path=run_log_path,
+                #                 experiment_dir=run_dir,
+                #                 show=False,
+                #             )
+                #             plot_cough_machine_timing(
+                #                 run_log_path=run_log_path,
+                #                 experiment_dir=run_dir,
+                #                 show=False,
+                #             )
 
                 #         # Skip inter-run wait/confirm prompts after the final run
                 #         is_last_run = run_idx == (cough_inputs["nr_runs"] - 1)
@@ -572,11 +604,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Ask user to start the experiment
                         ask_start_confirmation(experiment_name=experiment_name,
                                                confirm_before_starting_run=cough_inputs["confirm_before_starting_next_run"])
-
-                        # Record temperature and humidity at the start of the series of runs
-                        temperature_start, humidity_start = tcm.read_temperature_humidity(
-                            show_reading=True,
-                        )
                     if run_idx > 0:
                         wait_or_confirm_next_run(
                             next_run_number=(run_idx + 1),
@@ -590,13 +617,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Make sure every OPS has recorded long enough for the pre-run window
                     if ops_devices and not is_test_run:
                         assert ops_inputs is not None
-                        wait_with_progress(
-                            wait_s=ops_inputs["pre_run_s"] - min(
-                                ops.recording_s() for ops in ops_devices),
-                            label="Recording OPS before cough...",
-                        )
-                        for ops in ops_devices:
-                            ops.check_recording()
+                        wait_for_ops_pre_run(ops_devices, ops_inputs)
 
                     countdown_beep()
 
@@ -628,20 +649,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
-                        wait_with_progress(
-                            wait_s=ops_inputs["post_run_s"] - min(
-                                ops.since_trigger_s() for ops in ops_devices),
-                            label="Recording OPS after cough...",
-                        )
-                        # Save and plot each OPS's data around the trigger
-                        for ops in ops_devices:
-                            prefix = ops.name.lower()
-                            ops_path = ops.extract_around_trigger(
-                                run_dir / f"{prefix}.csv",
-                                ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
-                            plot_size_distribution(
-                                ops_path, ops.bin_boundaries_um,
-                                output_path=run_dir / f"{prefix}.pdf")
+                        # Wait for the post-run window, save and plot the OPS data
+                        save_ops_run_data(ops_devices, ops_inputs, run_dir)
                     else:
                         run_log_path = tcm.run(
                             output_dir=run_dir,
@@ -667,6 +676,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     take_snapshot(camera, tcm, filename="after_cough")
 
                     # Clean the channel
+                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    if run_idx == cough_inputs["nr_runs"] - 1:
+                        tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
                         camera=camera,
@@ -683,7 +695,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
                         redo_on_request=True,
                     )
-                    title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 0 else "cleanned_channel_after_1_attempt"
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
 
@@ -695,6 +706,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # ------------------------------------------------------------------
                 # 5C) PIV mode
                 # ------------------------------------------------------------------
+
+                if camera is None:
+                    raise RuntimeError(
+                        "PIV mode requires an initialized camera")
 
                 # Initialise nebuliser parameters
                 nebuliser_inputs = config["piv"]["nebuliser"]
@@ -714,13 +729,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 )
 
                 # Ask user to start the experiment
-                # ask_start_confirmation(experiment_name=experiment_name)
-                # countdown_beep()
-
-                # Record temperature and humidity
-                temperature_start, humidity_start = tcm.read_temperature_humidity(
-                    show_reading=True,
-                )
+                ask_start_confirmation(experiment_name=experiment_name,
+                                       confirm_before_starting_run=cough_inputs["confirm_before_starting_next_run"])
 
                 # Execute configured number of PIV runs with pump start/stop timing
                 for run_idx in range(cough_inputs["nr_runs"]):
@@ -729,8 +739,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         output_dir, run_idx + 1, cough_inputs["nr_runs"])
                     if run_dir is not None:
                         run_dirs.append(run_dir)
-                        if camera is not None:
-                            camera.output_dir = run_dir / "camera"
+                        camera.output_dir = run_dir / "camera"
+
+                    # Empty channel "background" picture
+                    take_snapshot(camera, tcm, filename="empty_channel")
 
                     # FROM SECOND RUN ONWARDS
                     if run_idx > 0:
@@ -753,16 +765,21 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         )
 
                     # ALL RUNS
+                    # Make sure every OPS has recorded long enough for the pre-run window
+                    if ops_devices:
+                        assert ops_inputs is not None
+                        wait_for_ops_pre_run(ops_devices, ops_inputs)
+
                     # Start seeding air flow
                     beep()
                     print("Turning on nebuliser air flow")
                     tcm.set_nebuliser_pressure(nebuliser_pressure_bar)
-                    pump_stopped = False
+                    seeding_stopped = False
 
                     # If an error occurs, the nebuliser will always be turned off
                     try:
 
-                        # Optional pre-run pump lead-in time for stable nebulisation
+                        # Optional pre-run seeding airflow lead-in time for stable nebulisation
                         if nebuliser_inputs["pre_run_start_s"] > 0:
                             print(
                                 f"Waiting {nebuliser_inputs['pre_run_start_s']} s before run {run_idx + 1}/{cough_inputs['nr_runs']}"
@@ -778,29 +795,37 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             logger.write_ambient_measurement(
                                 run_dir, temperature, humidity)
 
+                        # Mark the trigger on every OPS right before the cough
+                        for ops in ops_devices:
+                            ops.mark_trigger()
+
                         # Start the run
                         tcm.start_run()
                         tcm.wait_for_run_finished()
+                        finished_time = time.monotonic()
 
-                        # Optional post-run pump tail time after actuation finishes
-                        if nebuliser_inputs["post_run_finish_s"] > 0:
-                            print(
-                                f"Waiting {nebuliser_inputs['post_run_finish_s']} s after run {run_idx + 1}/{cough_inputs['nr_runs']}"
-                            )
-                            time.sleep(
-                                float(nebuliser_inputs["post_run_finish_s"]))
-
-                        # Turn off nebuliser
-                        tcm.set_nebuliser(False)
-                        print("Turning off nebuliser air flow")
-                        tcm.set_nebuliser_pressure(0.0)
-                        pump_stopped = True
-
+                        # Receive the run log first: the MCU sends it directly after the
+                        # run, and it would otherwise be read as the reply to the next command
                         run_log_path = tcm.receive_run_log(
                             output_dir=run_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
+
+                        # Optional post-run seeding airflow tail time after actuation finishes
+                        # (counted from the end of the run, so receiving the log is included)
+                        if nebuliser_inputs["post_run_finish_s"] > 0:
+                            print(
+                                f"Waiting {nebuliser_inputs['post_run_finish_s']} s after run {run_idx + 1}/{cough_inputs['nr_runs']}"
+                            )
+                            time.sleep(max(0.0, float(nebuliser_inputs["post_run_finish_s"])
+                                           - (time.monotonic() - finished_time)))
+
+                        # Turn off nebuliser
+                        tcm.set_nebuliser(False)
+                        print("Turning off nebuliser air flow")
+                        tcm.set_nebuliser_pressure(0.0)
+                        seeding_stopped = True
 
                         # Plot run log
                         if save_data and run_log_path is not None:
@@ -809,38 +834,62 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 experiment_dir=run_dir,
                                 show=False,
                             )
+                            plot_cough_machine_timing(
+                                run_log_path=run_log_path,
+                                experiment_dir=run_dir,
+                                show=False,
+                            )
+
+                        # Wait for the post-run window, save and plot the OPS data
+                        # (before flushing and cleaning, which would add particles)
+                        if ops_devices:
+                            assert ops_inputs is not None and run_dir is not None
+                            save_ops_run_data(ops_devices, ops_inputs, run_dir)
 
                     finally:
-                        # Always stop pump, even if the run or waits raise an error
-                        if not pump_stopped:
+                        # Always stop seeding, even if the run or waits raise an error
+                        if not seeding_stopped:
                             tcm.set_nebuliser_pressure(0.0)
                             tcm.set_nebuliser(False)
 
-                        # Flush nebuliser chamber before cleaning channel
-                        tcm.set_nebuliser_pressure(0.3)
-                        wait_with_progress(
-                            wait_s=5, label="Flushing nebuliser chamber...")
-                        tcm.set_nebuliser_pressure(0.0)
+                    # Image the channel after the run
+                    take_snapshot(camera, tcm, filename="after_cough")
 
-                        # Run cleaning routine every run
-                        clean_channel(tcm,
-                                      camera=camera,
-                                      wetting_duration_s=wetting_inputs["wetting_duration_s"],
-                                      wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
-                                      wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
-                                      nebuliser_fill_time_s=wetting_inputs["nebuliser_fill_time_s"],
-                                      nebuliser_pressure_bar=wetting_inputs["nebuliser_pressure_bar"],
-                                      burst_pressure_bar=burst_inputs["burst_pressure_bar"],
-                                      burst_duration_s=burst_inputs["burst_duration_s"],
-                                      burst_repetitions=burst_inputs["burst_repetitions"],
-                                      drying_pressure_bar=drying_inputs["drying_pressure_bar"],
-                                      drying_duration_s=drying_inputs["drying_duration_s"],
-                                      drying_valve_current_ma=drying_inputs["drying_valve_current_ma"])
+                    # Flush nebuliser chamber before cleaning channel
+                    tcm.set_nebuliser_pressure(0.3)
+                    wait_with_progress(
+                        wait_s=5, label="Flushing nebuliser chamber...")
+                    tcm.set_nebuliser_pressure(0.0)
+
+                    # Run cleaning routine every run
+                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    if run_idx == cough_inputs["nr_runs"] - 1:
+                        tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
+                    cleaning_attempts = clean_channel(
+                        tcm,
+                        camera=camera,
+                        wetting_duration_s=wetting_inputs["wetting_duration_s"],
+                        wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
+                        wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
+                        nebuliser_fill_time_s=wetting_inputs["nebuliser_fill_time_s"],
+                        nebuliser_pressure_bar=wetting_inputs["nebuliser_pressure_bar"],
+                        burst_pressure_bar=burst_inputs["burst_pressure_bar"],
+                        burst_duration_s=burst_inputs["burst_duration_s"],
+                        burst_repetitions=burst_inputs["burst_repetitions"],
+                        drying_pressure_bar=drying_inputs["drying_pressure_bar"],
+                        drying_duration_s=drying_inputs["drying_duration_s"],
+                        drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
+                    )
+
+                    # Image the channel after cleaning only if cycle count > 0
+                    if burst_inputs["burst_repetitions"] > 0:
+                        title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
+                        take_snapshot(camera, tcm, filename=title)
 
         # ------------------------------------------------------------------
         # 6) Finalize run and write (meta)data
         # ------------------------------------------------------------------
-        # During cleanup, just to be sure, get rid of excess heat
+        # Get rid of excess heat (droplet mode has no final cleaning to do this)
         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
 
         # Stop the continuous OPS recordings
@@ -909,6 +958,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             logger.write_run_metadata(
                 experiment_dir=output_dir, meta=metadata)
 
+            # Make summary plots of the complete experiment (reads metadata.json)
+            plot_temperature_humidity(output_dir)
+            if experiment_mode == "film":
+                plot_film_height_contact_angle(output_dir)
+
             # Export all pdfs as pngs for convenience
             export_all_pdfs_to_pngs_in_directory(output_dir)
 
@@ -966,6 +1020,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     set_active_tcm(None)
     set_active_pump(None)
     set_active_output_dir(None)
+
+    # Offer to delete temporary images and leftover logs, also from earlier
+    # experiments (the console log of this one has been moved or removed above)
+    remove_temporary_files(
+        [temp_dir, find_repo_root() / logger.PENDING_CONSOLE_LOGS_DIRNAME])
 
     # Return output directory
     return output_dir

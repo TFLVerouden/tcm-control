@@ -73,7 +73,7 @@ class Run(Settings):
     debug_mode: StrictBool = setting(
         "Enable cough-machine debug mode.", default=False)
     fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment.", default=True)
+        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
     nr_runs: int = setting("Number of coughs in the experiment.", default=1)
     multi_run_interval_s: float = setting(
         "Wait between runs in seconds.", default=0.0)
@@ -347,7 +347,7 @@ class SprayTecGeometry(Settings):
 
 class SprayTec(Settings):
     enabled: StrictBool = setting(
-        "Enable SprayTec recording in film mode.", default=False)
+        "Enable SprayTec recording (any mode).", default=False)
     append_file_path: str | None = setting(
         "SprayTec append file; leave empty to select it.")
     ssop_file_path: str | None = setting(
@@ -401,26 +401,26 @@ def ops_positions(geometry: dict[str, Any]) -> dict[str, str]:
 
 class OPS(Settings):
     enabled: StrictBool = setting(
-        "Enable OPS recording in film mode.", default=False)
+        "Enable OPS recording (any mode).", default=False)
     pre_run_s: NonNegative | None = setting(
-        "OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.",
+        "Included OPS data before the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     post_run_s: NonNegative | None = setting(
-        "OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.",
+        "Included OPS data after the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     zero_duration_s: Positive = setting(
-        "OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.",
+        "Zero-measurement duration for OPS in seconds, recorded per OPS at the start of the experiment.",
         default=30.0)
     zero_max_counts: NonNegative = setting(
-        "Warn if any OPS bin accumulates more counts than this during the zero measurement.",
+        "Number of counts to warn if any OPS bin accumulates more during the zero measurement.",
         default=20.0)
     max_recording_s: Annotated[int, Field(gt=0)] = setting(
         "Instrument logging duration in seconds; must cover the whole experiment.",
         default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] | None = setting(
-        "OPS concentration alarm threshold in particles/cm3.", required_for="ops")
+        "Concentration alarm threshold for OPS in particles/cm3.", required_for="ops")
     bin_boundaries_um: list[float] | None = setting(
-        "17 OPS bin boundaries in micrometres, from 0.3 to 10.", required_for="ops")
+        "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 
     @field_validator("bin_boundaries_um", mode="before")
     @classmethod
@@ -547,28 +547,24 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
         if isinstance(device, dict) and "enabled" in device and not isinstance(device["enabled"], bool):
             raise ValueError(
                 f"Config [devices.{name}].enabled must be a boolean.")
-        if isinstance(device, dict) and (mode == "piv" or device.get("enabled", False) is False):
+        if isinstance(device, dict) and device.get("enabled", False) is False:
             devices[name] = {"enabled": False}
             geometry.pop(name, None)
-            if mode == "piv":
-                devices[name]["enabled"] = False
 
     config = ExperimentConfig.model_validate(raw)
-    if config.experiment.mode == "piv":
-        config.devices.ops.enabled = False
-        config.devices.spraytec.enabled = False
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
-        if config.devices.ops.enabled:
-            contexts.add("ops")
-            # At least one OPS must be listed for OPS recording to make sense
-            if not ops_positions(config.geometry.ops.model_dump()):
-                raise ValueError(
-                    "OPS is enabled but [geometry.ops] lists no devices; "
-                    "add position_ops1 (, position_ops2, ...).")
-        if config.devices.spraytec.enabled:
-            contexts.add("spraytec")
+    # OPS and SprayTec can be enabled in every mode
+    if config.devices.ops.enabled:
+        contexts.add("ops")
+        # At least one OPS must be listed for OPS recording to make sense
+        if not ops_positions(config.geometry.ops.model_dump()):
+            raise ValueError(
+                "OPS is enabled but [geometry.ops] lists no devices; "
+                "add position_ops1 (, position_ops2, ...).")
+    if config.devices.spraytec.enabled:
+        contexts.add("spraytec")
     _prompt_syringe_profile(config.devices.syringe_pump, contexts)
     _prompt_required(config, contexts)
 

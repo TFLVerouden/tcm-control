@@ -91,8 +91,10 @@ order; select the appropriate `PRESSURE_COMMAND` for the output filenames.
 ## Film and PIV output
 
 Set `[devices.spraytec].enabled` and `[devices.ops].enabled` to enable either
-instrument; both default to `false` and are disabled in PIV mode. Older
-recording flags under `[inputs.cough]` are no longer accepted.
+instrument; both default to `false` and work the same way in every mode (droplet
+mode prepares them, but has no runs yet). OPS recording requires
+`experiment.save_data = true`. Older recording flags under `[inputs.cough]` are
+no longer accepted.
 
 Each saved experiment contains one folder per run: `run` for a single run, or
 `run1`, `run2`, etc. for multiple runs. The run log CSV and its plot are saved
@@ -101,13 +103,17 @@ directly in that folder (there is no `run_logs` subfolder). For example:
 ```text
 experiment_dir/
 |-- metadata.json
+|-- film_height_contact_angle.pdf  (film mode)
+|-- temperature_humidity.pdf
 |-- run1/
 |   |-- log1_YYMMDD_HHMMSS.csv
-|   |-- pressure_and_valve_timing.pdf
+|   |-- pressure_and_valve_in_time.pdf
+|   |-- electronics_timing.pdf
 |   `-- temperature_humidity.csv
 `-- run2/
     |-- log2_YYMMDD_HHMMSS.csv
-    |-- pressure_and_valve_timing.pdf
+    |-- pressure_and_valve_in_time.pdf
+    |-- electronics_timing.pdf
     `-- temperature_humidity.csv
 ```
 
@@ -118,6 +124,20 @@ the exact run-log names can vary. When calling device methods directly,
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
 saves a batch into separate `run`/`runN` folders. Droplet experiment mode itself
 is not yet implemented.
+
+After all runs, `post_processing/metadata_summary_plots.py` makes summary plots of
+the experiment. `temperature_humidity.pdf` shows the temperature (left axis) and
+relative humidity (right axis) in time: circles are the readings before each run
+(`temperature_humidity.csv`), triangles the reading before a test run (a folder with
+`test` in its name), and open diamonds the start and finish readings from
+`metadata.json`. Both y-axes span the same number of degrees and percents. The start
+reading is taken at launch (`runtime.time.start`); experiments before 3 December
+2026 took it just before the first run, so there it is plotted too early.
+
+In film mode, `film_height_contact_angle.pdf` shows the film height (left axis) and
+contact angle (right axis) from `film_measurement.csv` in the same way, with
+`film_height_error_mm` as error bars on the film height. Failed
+measurements are left out; without any successful one, the plot is skipped.
 
 An unavailable sensor value is left empty and a warning is printed; the
 experiment start and finish readings remain in `metadata.json`.
@@ -132,25 +152,26 @@ after cleaning has been attempted. Configured values remain in `configuration`.
 For direct device use, `read_temperature_humidity(save_csv=path)` saves the
 reading in the same CSV format; omit `save_csv` to read without saving.
 
-Film runs also contain camera images and `film_measurement.csv`, and OPS data
-when OPS recording is enabled. The film CSV records paths relative to its run
-folder for the background, original film and processed images, the plate and
-film-level standard deviations, the combined film-height error, the contact
-method, and any measurement failure messages. The height error combines plate
-and film-level standard deviations in quadrature; it does not include camera
-scale uncertainty. Contact-angle uncertainty is not calculated. Algorithm
-settings and detection choices are recorded under `runtime.processing.film_height`
-in `metadata.json`. Film
-measurements are no longer duplicated in the experiment metadata. SprayTec
-measurements are exported after the experiment and matched
-chronologically to run folders only if the counts agree and the timestamps
-are unambiguous. Otherwise, new measurements are saved in
-`spraytec_unmatched` in the experiment folder and a warning is printed.
-For saved SprayTec experiments, set `ssop_file_path` and `smea_file_path` under
-`[devices.spraytec]`, or leave them empty to select the files. The SSOP is copied
-to the experiment's `spraytec` folder during setup; the SMEA is copied there
-after recording, before comments. Source and copied paths are recorded in
-metadata. SMEA files larger than 100 MB produce a warning before copying.
+Film and PIV runs also contain OPS data when OPS recording is enabled. Both
+contain camera images of the empty channel, after the cough and after cleaning
+(when bursts are configured). Film runs also contain images of the layer and
+`film_measurement.csv`. The film CSV records paths relative to its run folder
+for the background, original film and processed images, the plate and film-level
+standard deviations, the combined film-height error, the contact method, and any
+measurement failure messages. The height error combines plate and film-level
+standard deviations in quadrature; it does not include camera scale uncertainty.
+Contact-angle uncertainty is not calculated. Algorithm settings and detection
+choices are recorded under `runtime.processing.film_height` in `metadata.json`.
+Film measurements are no longer duplicated in the experiment metadata. SprayTec
+measurements are exported after the experiment and matched chronologically to
+run folders only if the counts agree and the timestamps are unambiguous.
+Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
+folder and a warning is printed. For saved SprayTec experiments, set
+`ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
+empty to select the files. The SSOP is copied to the experiment's `spraytec`
+folder during setup; the SMEA is copied there after recording, before comments.
+Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
+produce a warning before copying.
 
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
@@ -163,7 +184,9 @@ skipped if tube cleaning is skipped or no cleaning bursts are configured.
 After each configured cleaning and drying sequence, inspect the displayed camera
 snapshot and press Enter in the terminal if the channel is clean, or enter `n`
 to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
-the configured camera; PIV connects it when cleaning or drying is enabled.
+the configured camera. In PIV mode, the nebuliser chamber is flushed before
+cleaning. If a PIV run fails or is interrupted, seeding is turned off, but
+flushing and cleaning are skipped.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
@@ -194,7 +217,7 @@ may need a power cycle.
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
 and post-run times around the cough trigger. After all devices are connected,
-film mode starts every OPS recording continuously to `ops/ops<N>_full.csv` in
+every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
 for each OPS it asks whether a zero measurement has already been done, and if
@@ -205,10 +228,17 @@ Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
 full recording; after each run, the interval from `pre_run_s` before to
 `post_run_s` after the trigger is copied to `ops<N>.csv` in the run folder,
 with a `time_since_trigger_s` column, and plotted as a summed size
-distribution (`ops<N>.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
+distribution (`ops<N>_accumulated.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
 `devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
+In PIV mode, the pre-run window is completed before the seeding air is turned on,
+and the post-run window before the nebuliser chamber is flushed and the channel is
+cleaned. Any seeding within these windows is counted too, as it is by the SprayTec.
+The shared steps around a cough are in `ops_recording.py`.
 Plotting code lives in `post_processing/size_distribution_plots.py`, which can
-also be run directly to view an existing ops file. Device identity, settings,
+also be run directly to view an existing ops file. Its
+`plot_ops_counts_in_time()` plots the total count over all bins in time for one
+or multiple `ops<N>.csv` files; after each run, all OPS units are plotted together
+in `ops_counts_in_time.pdf` in the run folder. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`.
 The instrument's humidity field is a
@@ -296,8 +326,14 @@ background and final snapshots and saved final measurement are unchanged.
 During layer creation, additional TIFF snapshots are saved after infusion,
 after the intermediate settling period, and after withdrawal, whether or not
 live preview is enabled. They use the camera's current output directory.
-When film data saving is disabled, snapshots are temporary and removed after
-the experiment, including when live preview is enabled.
+When data saving is disabled, film and PIV snapshots are stored in `.temp` in
+the repository root. If `.temp` or `.logs` contains files at the end of any
+experiment, you are asked once whether to delete both folders; press Enter to
+keep them or type `y` to delete them. `.logs` holds console logs left by aborted
+experiments, but also run logs (`.csv`) saved there by separate scripts such as
+`scripts/upload_flow_curve.py`; the prompt shows how many `.csv` files there are.
+After an aborted experiment, the next completed one asks. To clean up without an
+experiment, run `python -m tcm_control.post_processing.temporary_files`.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are not saved. A desktop display is required.

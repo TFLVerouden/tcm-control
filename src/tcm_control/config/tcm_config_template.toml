@@ -11,7 +11,7 @@ save_data = true  # optional; default: true
 [run]
 # Enable cough-machine debug mode.
 debug_mode = false  # optional; default: false
-# Turn off fan in electronics box during the experiment.
+# Turn off fan in electronics box during the experiment, until the final cleaning.
 fan_off_during_experiment = true  # optional; default: true
 # Number of coughs in the experiment.
 nr_runs = 1  # optional; default: 1
@@ -147,7 +147,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording in film mode.
+    # Enable SprayTec recording (any mode).
     enabled = false  # optional; default: false
     # SprayTec append file; leave empty to select it.
     # append_file_path =  # optional; see description
@@ -157,7 +157,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # smea_file_path =  # optional; see description
 
     [devices.ops]
-    # Enable OPS recording in film mode.
+    # Enable OPS recording (any mode).
     enabled = false  # optional; default: false
     # OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.
     # pre_run_s =  # prompted when required
