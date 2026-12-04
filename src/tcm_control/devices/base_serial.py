@@ -49,34 +49,44 @@ class PoFSerialDevice(SerialDevice):
         return reply.strip() if isinstance(reply, str) else "", None
 
     def _connect(self) -> None:
-        # Auto connect to device; suppress print of connection attempts
         # TODO: Give more specific error message if id or version does not match
-        if self._debug:
-            connected = self.auto_connect(
-                filepath_last_known_port=CONNECTIONS_FILENAME
-            )
-        else:
-            with (
-                open(os.devnull, "w") as devnull,
-                contextlib.redirect_stdout(devnull),
-                contextlib.redirect_stderr(devnull),
-            ):
+        # Keep trying to auto connect until the device is found; the user
+        # presses ENTER to retry or Ctrl+C to abort.
+        while True:
+            # Auto connect to device; suppress print of connection attempts
+            if self._debug:
                 connected = self.auto_connect(
                     filepath_last_known_port=CONNECTIONS_FILENAME
                 )
+            else:
+                with (
+                    open(os.devnull, "w") as devnull,
+                    contextlib.redirect_stdout(devnull),
+                    contextlib.redirect_stderr(devnull),
+                ):
+                    connected = self.auto_connect(
+                        filepath_last_known_port=CONNECTIONS_FILENAME
+                    )
 
-        if not connected:
-            raise SystemError(
-                f"Serial device {self.name} not found via auto_connect. It might be turned off or serial port is in use by another programme.")
-        else:
-            # Drain any boot/session leftovers before issuing new commands.
-            pending = self._read_lines(timeout=0.5)
-            if pending:
-                if self._debug:
-                    for line in pending:
-                        print(f"[{self.name}] {line}")
-                self._check_errors(pending, raise_on_error=True)
-            print(f"Connected to serial device {self.name} at {self.ser.port}")
+            if connected:
+                break
+
+            # Device not found: ask the user to fix the cause, then retry
+            input(
+                f"Serial device {self.name} ({self.long_name}) not found. "
+                "Check that it is plugged in and turned on, and that no other "
+                "programme (e.g. a serial monitor) is using its port.\n"
+                "Press ENTER to retry, or Ctrl+C to abort..."
+            )
+
+        # Drain any boot/session leftovers before issuing new commands.
+        pending = self._read_lines(timeout=0.5)
+        if pending:
+            if self._debug:
+                for line in pending:
+                    print(f"[{self.name}] {line}")
+            self._check_errors(pending, raise_on_error=True)
+        print(f"Connected to serial device {self.name} at {self.ser.port}")
 
     # ------------------------------------------------------------------
     # Low-level helpers

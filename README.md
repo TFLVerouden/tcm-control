@@ -169,9 +169,25 @@ Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
 folder and a warning is printed. For saved SprayTec experiments, set
 `ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
-folder during setup; the SMEA is copied there after recording, before comments.
+folder during setup; the SMEA is copied there after you confirm that the
+SprayTec has finished exporting. Before the SOP is started, you are asked to
+confirm that the SprayTec windows are clean.
 Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
+
+The SprayTec measurement-volume position is stored relative to the trachea exit,
+in mm, under `devices.spraytec.measurement_position_mm` in the metadata. x runs
+along the airflow, y across it, and z is the height. The x and y values are read
+off the stage rulers (`[geometry.spraytec.position]` `x_ruler_mm` and
+`y_ruler_mm`, prompted when empty). z is reached by moving the lift to
+`spraytec_target_z_mm` (prompted when empty). The three zero readings in
+`[geometry.spraytec]` convert them:
+
+```text
+x = x_ruler_zero_mm - x_ruler_mm      (the x ruler runs in the opposite direction)
+y = y_ruler_mm - y_ruler_zero_mm
+z = z_lift_mm - z_lift_zero_mm        (z_lift_mm is the lift height, stored in the metadata)
+```
 
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
@@ -212,9 +228,10 @@ ops1 = 192.168.10.11
 ops2 = 192.168.10.12
 ```
 
-A missing address is prompted for once and saved there. The instruments must
-already be powered on. After moving a USB connection from another PC, an OPS
-may need a power cycle.
+A missing address is prompted for once and saved there. If an OPS cannot be
+reached, you are asked to check it; press ENTER to retry, or type a new IP
+address, which is also saved there. After moving a USB connection from another
+PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
