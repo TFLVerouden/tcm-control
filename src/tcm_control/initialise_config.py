@@ -158,7 +158,17 @@ class CleanChannel(Settings):
     drying: Drying = Field(default_factory=Drying)
 
 
+class NebuliserFlush(Settings):
+    flush_duration_s: NonNegative = setting(
+        "Nebuliser chamber flush duration in seconds.", default=5.0)
+    flush_pressure_bar: Pressure = setting(
+        "Nebuliser chamber flush pressure in bar.", default=0.3)
+
+
 class Nebuliser(Settings):
+    nebulisers_enabled: StrictBool = setting(
+        "Turn on the nebulisers; set to false to run with seeding airflow only (no particles).",
+        default=True)
     fill_time_s: NonNegative = setting(
         "Nebuliser filling time in seconds.", default=60.0)
     pressure_bar: Positive = setting("Nebuliser pressure in bar.", default=0.1)
@@ -166,6 +176,7 @@ class Nebuliser(Settings):
         "Nebulisation time before the cough in seconds.", default=0.0)
     post_run_finish_s: NonNegative = setting(
         "Nebulisation time after the cough in seconds.", default=0.0)
+    flush: NebuliserFlush = Field(default_factory=NebuliserFlush)
 
 
 class RunSettings(Run):

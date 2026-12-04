@@ -200,11 +200,16 @@ skipped if tube cleaning is skipped or no cleaning bursts are configured.
 After each configured cleaning and drying sequence, inspect the displayed camera
 snapshot and press Enter in the terminal if the channel is clean, or enter `n`
 to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
-the configured camera. Set `[run.clean_channel].confirm_clean = false` to
-continue directly after each cleaning, without the snapshot window or the
-question; the `cleaned_channel_after_1_attempt` image is still saved. In PIV mode, the nebuliser chamber is flushed before
-cleaning. If a PIV run fails or is interrupted, seeding is turned off, but
-flushing and cleaning are skipped.
+the configured camera. In PIV mode, the nebuliser chamber is flushed before
+cleaning, using `[piv.nebuliser.flush]` (`flush_duration_s`, `flush_pressure_bar`).
+Before the first PIV run you are also asked whether to flush the nebuliser
+system with the same settings. Set `piv.nebuliser.nebulisers_enabled = false`
+to run PIV without seeding: the nebulisers stay off and the filling waits are
+skipped, but the seeding airflow, its timing windows and the flush are unchanged.
+If a PIV run fails or is interrupted, seeding is turned off, but flushing and 
+cleaning are skipped.In film mode, Set `[run.clean_channel].confirm_clean = false`
+to continue directly after each cleaning, without the snapshot window or the
+question; the `cleaned_channel_after_1_attempt` image is still saved.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the

@@ -103,6 +103,8 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
 # Settings used in PIV mode.
 
     [piv.nebuliser]
+    # Turn on the nebulisers; set to false to run with seeding airflow only (no particles).
+    nebulisers_enabled = true  # optional; default: true
     # Nebuliser filling time in seconds.
     fill_time_s = 60.0  # optional; default: 60.0
     # Nebuliser pressure in bar.
@@ -111,6 +113,12 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     pre_run_start_s = 0.0  # optional; default: 0.0
     # Nebulisation time after the cough in seconds.
     post_run_finish_s = 0.0  # optional; default: 0.0
+
+        [piv.nebuliser.flush]
+        # Nebuliser chamber flush duration in seconds.
+        flush_duration_s = 5.0  # optional; default: 5.0
+        # Nebuliser chamber flush pressure in bar.
+        flush_pressure_bar = 0.3  # optional; default: 0.3
 
 [droplet]
 # Settings used in droplet mode.
