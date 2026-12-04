@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from tcm_utils.file_dialogs import pick_file, ensure_directory_path
 from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
-from tcm_control.devices.ops import DEFAULT_MAX_RECORDING_S, validate_bin_boundaries
+from tcm_control.devices.ops import DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, validate_bin_boundaries
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
     DEFAULT_CLEAN_DRYING_DURATION_S,
@@ -150,6 +150,9 @@ class Drying(Settings):
 
 
 class CleanChannel(Settings):
+    confirm_clean: StrictBool = setting(
+        "After each cleaning in film and PIV runs, show the channel and wait for confirmation "
+        "that it is clean; false continues directly.", default=True)
     wetting: Wetting = Field(default_factory=Wetting)
     air_bursts: AirBursts = Field(default_factory=AirBursts)
     drying: Drying = Field(default_factory=Drying)
@@ -417,8 +420,8 @@ class OPS(Settings):
     max_recording_s: Annotated[int, Field(gt=0)] = setting(
         "Instrument logging duration in seconds; must cover the whole experiment.",
         default=DEFAULT_MAX_RECORDING_S)
-    alarm_threshold: Annotated[float, Field(ge=0, le=10000)] | None = setting(
-        "Concentration alarm threshold for OPS in particles/cm3.", required_for="ops")
+    alarm_threshold: Annotated[float, Field(ge=0, le=10000)] = setting(
+        "Concentration alarm threshold for OPS in particles/cm3.", default=DEFAULT_ALARM_THRESHOLD)
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 

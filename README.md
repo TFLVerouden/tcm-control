@@ -184,7 +184,9 @@ skipped if tube cleaning is skipped or no cleaning bursts are configured.
 After each configured cleaning and drying sequence, inspect the displayed camera
 snapshot and press Enter in the terminal if the channel is clean, or enter `n`
 to repeat cleaning. The snapshot closes when you answer. Film and PIV runs use
-the configured camera. In PIV mode, the nebuliser chamber is flushed before
+the configured camera. Set `[run.clean_channel].confirm_clean = false` to
+continue directly after each cleaning, without the snapshot window or the
+question; the `cleaned_channel_after_1_attempt` image is still saved. In PIV mode, the nebuliser chamber is flushed before
 cleaning. If a PIV run fails or is interrupted, seeding is turned off, but
 flushing and cleaning are skipped.
 
@@ -216,7 +218,9 @@ may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
-and post-run times around the cough trigger. After all devices are connected,
+and post-run times around the cough trigger. The alarm threshold is optional;
+without it, `DEFAULT_ALARM_THRESHOLD` in `devices/ops.py` (4000 particles/cm3)
+is used. After all devices are connected,
 every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:

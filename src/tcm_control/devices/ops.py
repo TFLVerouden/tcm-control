@@ -20,6 +20,8 @@ DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
+# Concentration alarm threshold in particles/cm3, used when the config sets none
+DEFAULT_ALARM_THRESHOLD = 4000.0
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
 START_TIMEOUT_S = 30.0
@@ -95,7 +97,7 @@ class OpticalParticleSizer:
     def __init__(
         self,
         bin_boundaries_um: list[float],
-        alarm_threshold: float,
+        alarm_threshold: float = DEFAULT_ALARM_THRESHOLD,
         *,
         name: str = "OPS",
         max_recording_s: int = DEFAULT_MAX_RECORDING_S,

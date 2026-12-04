@@ -41,6 +41,8 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # intermediate_time_s =  # optional; see description
 
     [run.clean_channel]
+    # After each cleaning in film and PIV runs, show the channel and wait for confirmation that it is clean; false continues directly.
+    confirm_clean = true  # optional; default: true
 
         [run.clean_channel.wetting]
         # Wetting duration in seconds.
@@ -159,19 +161,19 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     [devices.ops]
     # Enable OPS recording (any mode).
     enabled = false  # optional; default: false
-    # OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.
+    # Included OPS data before the cough trigger in each run's ops<N>.csv, in seconds.
     # pre_run_s =  # prompted when required
-    # OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.
+    # Included OPS data after the cough trigger in each run's ops<N>.csv, in seconds.
     # post_run_s =  # prompted when required
-    # OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.
+    # Zero-measurement duration for OPS in seconds, recorded per OPS at the start of the experiment.
     zero_duration_s = 30.0  # optional; default: 30.0
-    # Warn if any OPS bin accumulates more counts than this during the zero measurement.
+    # Number of counts to warn if any OPS bin accumulates more during the zero measurement.
     zero_max_counts = 20.0  # optional; default: 20.0
     # Instrument logging duration in seconds; must cover the whole experiment.
     max_recording_s = 7200  # optional; default: 7200
-    # OPS concentration alarm threshold in particles/cm3.
-    # alarm_threshold =  # prompted when required
-    # 17 OPS bin boundaries in micrometres, from 0.3 to 10.
+    # Concentration alarm threshold for OPS in particles/cm3.
+    alarm_threshold = 4000.0  # optional; default: 4000.0
+    # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
 
 [geometry]
