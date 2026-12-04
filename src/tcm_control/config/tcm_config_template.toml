@@ -41,6 +41,8 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # intermediate_time_s =  # optional; see description
 
     [run.clean_channel]
+    # After each cleaning in film and PIV runs, show the channel and wait for confirmation that it is clean; false continues directly.
+    confirm_clean = true  # optional; default: true
 
         [run.clean_channel.wetting]
         # Wetting duration in seconds.
@@ -178,7 +180,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # Instrument logging duration in seconds; must cover the whole experiment.
     max_recording_s = 7200  # optional; default: 7200
     # Concentration alarm threshold for OPS in particles/cm3.
-    # alarm_threshold =  # prompted when required
+    alarm_threshold = 4000.0  # optional; default: 4000.0
     # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
 

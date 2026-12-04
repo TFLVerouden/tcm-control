@@ -16,10 +16,16 @@ from tcm_utils.time_utils import timestamp_str
 from tcm_control.devices.base_serial import CONNECTIONS_FILENAME
 
 IP_ADDRESSES_SECTION = "ip_addresses"
+# Where OPS IP addresses are stored: always the control repo's .config,
+# wherever the script is started from
+IP_CONFIG_LOCATION = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_SECTION,
+                      "start": Path(__file__), "prefer_cwd": False}
 DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
+# Concentration alarm threshold in particles/cm3, used when the config sets none
+DEFAULT_ALARM_THRESHOLD = 4000.0
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
 START_TIMEOUT_S = 30.0
@@ -69,11 +75,8 @@ def resolve_ip_address(name: str) -> str:
     The key is the lower-case device name (e.g. ``ops1``). A missing address is
     prompted for and stored for next time.
     """
-    # Always use the control repo's .config, wherever the script is started from
     key = name.lower()
-    location = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_SECTION,
-                "start": Path(__file__), "prefer_cwd": False}
-    stored = read_repo_config_value(key, **location)
+    stored = read_repo_config_value(key, **IP_CONFIG_LOCATION)
 
     # Use the stored address, or ask until a valid one is entered and save it
     while True:
@@ -87,7 +90,7 @@ def resolve_ip_address(name: str) -> str:
             stored = None
             continue
         if address != stored:
-            write_repo_config_value(key, address, **location)
+            write_repo_config_value(key, address, **IP_CONFIG_LOCATION)
         return address
 
 
@@ -95,7 +98,7 @@ class OpticalParticleSizer:
     def __init__(
         self,
         bin_boundaries_um: list[float],
-        alarm_threshold: float,
+        alarm_threshold: float = DEFAULT_ALARM_THRESHOLD,
         *,
         name: str = "OPS",
         max_recording_s: int = DEFAULT_MAX_RECORDING_S,
@@ -129,8 +132,36 @@ class OpticalParticleSizer:
         self._trigger_offset_s: float | None = None
         self._last_second: int | None = None
 
+        # Keep trying to open the TCP connection until the OPS answers; the
+        # user presses ENTER to retry, types a new IP address, or presses
+        # Ctrl+C to abort.
+        while True:
+            try:
+                self._socket = socket.create_connection(
+                    (self.ip, port), timeout_s)
+                break
+            except OSError as exc:
+                answer = input(
+                    f"{name} not reachable at {self.ip}:{port} ({exc}). Check "
+                    "that it is turned on and connected to the network, and "
+                    "that no other programme (e.g. TSI software) is connected "
+                    "to it.\nPress ENTER to retry, type a new IP address, or "
+                    "press Ctrl+C to abort: "
+                ).strip()
+                if not answer:
+                    continue
+
+                # A new IP address was typed: check it, then store it for next time
+                try:
+                    ipaddress.ip_address(answer)
+                except ValueError:
+                    print(f"Invalid IP address for {name}: {answer!r}")
+                    continue
+                self.ip = answer
+                write_repo_config_value(
+                    name.lower(), self.ip, **IP_CONFIG_LOCATION)
+
         try:
-            self._socket = socket.create_connection((ip, port), timeout_s)
             self.model = self._send("RDMN")
             if self.model.strip() != "3330":
                 raise RuntimeError(f"Unexpected OPS model: {self.model!r}")
@@ -148,7 +179,7 @@ class OpticalParticleSizer:
         except Exception:
             self.close()
             raise
-        print(f"Connected to {name} at {ip}:{port}")
+        print(f"Connected to {name} at {self.ip}:{port}")
 
     def _send(self, command: str) -> str:
         if self._socket is None:

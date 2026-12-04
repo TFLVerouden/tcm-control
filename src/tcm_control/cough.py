@@ -104,6 +104,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     wetting_inputs = cleaning_inputs["wetting"]
     burst_inputs = cleaning_inputs["air_bursts"]
     drying_inputs = cleaning_inputs["drying"]
+    # Without confirmation, skip the cleaning check window too, so nothing pauses
+    confirm_clean = cleaning_inputs["confirm_clean"]
 
     # --------------------------------------------------------------------------
     # 2) Make connection to cough machine
@@ -307,6 +309,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
+
+            # The SOP measures its background at the start, so the windows must be clean
+            prompt_yes_no(
+                "Press ENTER to confirm that the SprayTec windows are clean...",
+                default=True)
 
             spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
@@ -673,7 +680,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -685,7 +692,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
-                        redo_on_request=True,
+                        redo_on_request=confirm_clean,
                     )
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
@@ -876,7 +883,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -888,6 +895,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
+                        redo_on_request=confirm_clean,
                     )
 
                     # Image the channel after cleaning only if cycle count > 0
@@ -915,11 +923,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
             time_finish = timestamp_str()
 
-            if record_droplet_size_spraytec:
-                assert spraytec is not None
-                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["smea_file_path"], file_type="smea")
-
             # Collect comments
             comments = ask_user_for_comments(output_dir=output_dir)
 
@@ -931,6 +934,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     "Press ENTER if the SprayTec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
+                # Copy the SMEA only now, so it contains the completed export
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
                 # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],

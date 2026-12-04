@@ -169,7 +169,9 @@ Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
 folder and a warning is printed. For saved SprayTec experiments, set
 `ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
-folder during setup; the SMEA is copied there after recording, before comments.
+folder during setup; the SMEA is copied there after you confirm that the
+SprayTec has finished exporting. Before the SOP is started, you are asked to
+confirm that the SprayTec windows are clean.
 Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
 
@@ -203,8 +205,11 @@ cleaning, using `[piv.nebuliser.flush]` (`flush_duration_s`, `flush_pressure_bar
 Before the first PIV run you are also asked whether to flush the nebuliser
 system with the same settings. Set `piv.nebuliser.nebulisers_enabled = false`
 to run PIV without seeding: the nebulisers stay off and the filling waits are
-skipped, but the seeding airflow, its timing windows and the flush are unchanged. If a PIV run fails or is interrupted, seeding is turned
-off, but flushing and cleaning are skipped.
+skipped, but the seeding airflow, its timing windows and the flush are unchanged.
+If a PIV run fails or is interrupted, seeding is turned off, but flushing and 
+cleaning are skipped.In film mode, Set `[run.clean_channel].confirm_clean = false`
+to continue directly after each cleaning, without the snapshot window or the
+question; the `cleaned_channel_after_1_attempt` image is still saved.
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
@@ -228,13 +233,16 @@ ops1 = 192.168.10.11
 ops2 = 192.168.10.12
 ```
 
-A missing address is prompted for once and saved there. The instruments must
-already be powered on. After moving a USB connection from another PC, an OPS
-may need a power cycle.
+A missing address is prompted for once and saved there. If an OPS cannot be
+reached, you are asked to check it; press ENTER to retry, or type a new IP
+address, which is also saved there. After moving a USB connection from another
+PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
-and post-run times around the cough trigger. After all devices are connected,
+and post-run times around the cough trigger. The alarm threshold is optional;
+without it, `DEFAULT_ALARM_THRESHOLD` in `devices/ops.py` (4000 particles/cm3)
+is used. After all devices are connected,
 every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
