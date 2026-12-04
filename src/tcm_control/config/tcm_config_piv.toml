@@ -37,7 +37,7 @@ wait_before_run_ms               = 0.0
 [piv]
 
     [piv.nebuliser]
-    nebulisers_enabled = true # optional; default: true
+    nebulisers_enabled = false # optional; default: true
     fill_time_s        = 20.0
     pressure_bar       = 0.1
     pre_run_start_s    = 0.0
@@ -59,14 +59,13 @@ wait_before_run_ms               = 0.0
     live_preview       = true
 
     [devices.spraytec]
-    enabled          = false
+    enabled          = true
     append_file_path = ""
 
     [devices.ops]
     enabled = true
     pre_run_s = 10
     post_run_s = 20
-    alarm_threshold = 4000
     bin_boundaries_um = [
         0.300,
         0.374,
@@ -90,14 +89,14 @@ wait_before_run_ms               = 0.0
 [geometry]
 
     [geometry.spraytec]
-    x_ruler_zero_mm = ""
-    y_ruler_zero_mm = ""
-    z_lift_zero_mm  = ""
+    x_ruler_zero_mm = 1030.3
+    y_ruler_zero_mm = 111.6
+    z_lift_zero_mm  = 339.7
 
         [geometry.spraytec.position]
         x_ruler_mm           = ""
-        y_ruler_mm           = ""
-        spraytec_target_z_mm = ""
+        y_ruler_mm           = 111.6
+        spraytec_target_z_mm = 0
 
     [geometry.ops]
     position_ops2 = "slightly behind spraytec"

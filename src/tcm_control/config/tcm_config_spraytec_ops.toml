@@ -120,7 +120,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # Stage x (along-airflow) ruler zero reading in mm.
     x_ruler_zero_mm = 1030.3
     # Stage y (cross-airflow) ruler zero reading in mm.
-    y_ruler_zero_mm = 123.1
+    y_ruler_zero_mm = 111.6
     # Lift z (height) screen zero reading in mm.
     z_lift_zero_mm = 339.7
 
