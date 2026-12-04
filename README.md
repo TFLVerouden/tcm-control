@@ -224,9 +224,10 @@ ops1 = 192.168.10.11
 ops2 = 192.168.10.12
 ```
 
-A missing address is prompted for once and saved there. The instruments must
-already be powered on. After moving a USB connection from another PC, an OPS
-may need a power cycle.
+A missing address is prompted for once and saved there. If an OPS cannot be
+reached, you are asked to check it; press ENTER to retry, or type a new IP
+address, which is also saved there. After moving a USB connection from another
+PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
 the 16 size channels, the number-concentration alarm threshold, and the pre-
