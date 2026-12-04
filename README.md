@@ -171,8 +171,8 @@ folder and a warning is printed. For saved SprayTec experiments, set
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
 folder during setup; the SMEA is copied there after you confirm that the
 SprayTec has finished exporting. Before the SOP is started, you are asked to
-confirm that the SprayTec windows are clean.
-Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
+confirm that the SprayTec windows are clean or indicate that this has not been
+checked. Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
 
 The SprayTec measurement-volume position is stored relative to the trachea exit,

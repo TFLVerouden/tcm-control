@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, TextIO
 
 from tcm_utils.io_utils import create_timestamped_filename, save_metadata_json
@@ -373,6 +373,10 @@ def build_run_metadata(
     spraytec_x_mm: float | None = None, spraytec_y_mm: float | None = None,
     spraytec_z_mm: float | None = None, spraytec_audit_path: Path | None = None,
     spraytec_laser_intensity: float | None = None, z_lift_mm: float | None = None,
+    spraytec_windows_clean: bool | None = None,
+    ops_zero_measurement_this_round: Mapping[str, bool] | None = None,
+    film_tubes_cleaned: bool | None = None,
+    piv_nebuliser_flushed: bool | None = None,
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
     # Device modules import logger, so defer this device-dependent module.
@@ -390,6 +394,11 @@ def build_run_metadata(
                 "humidity": {"start": humidity_start, "finish": humidity_finish},
             },
             "comments": comments,
+            "preparation": {
+                "spraytec_windows_clean": spraytec_windows_clean,
+                "film_tubes_cleaned": film_tubes_cleaned,
+                "piv_nebuliser_flushed": piv_nebuliser_flushed,
+            },
             "processing": {
                 "film_height": {
                     "image_crop_left": liquid_film.IMAGE_CROP_LEFT,
@@ -428,6 +437,8 @@ def build_run_metadata(
                         **device.metadata(),
                         "position": config.get("geometry", {}).get("ops", {}).get(
                             f"position_{device.name.lower()}"),
+                        "zero_measurement_this_round":
+                            (ops_zero_measurement_this_round or {}).get(device.name),
                     }
                     for device in ops
                 } or None,

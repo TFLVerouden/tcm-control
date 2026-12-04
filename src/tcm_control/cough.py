@@ -206,6 +206,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     pump = None
     camera = None
     vertical_stage = None
+    spraytec_windows_clean: Optional[bool] = None
+    ops_zero_measurement_this_round: dict[str, bool] = {}
+    film_tubes_cleaned: Optional[bool] = (
+        False if experiment_mode == "film" else None)
+    piv_nebuliser_flushed: Optional[bool] = (
+        False if experiment_mode == "piv" else None)
 
     # Enter the main experiment try/finally block to ensure cleanup occurs even if an error occurs
     try:
@@ -215,7 +221,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             logger.write_run_metadata(
                 output_dir, logger.build_run_metadata(
                     config, time_start=time_start, output_dir=output_dir, tcm=tcm,
-                    temperature_start=temperature_start, humidity_start=humidity_start),
+                    temperature_start=temperature_start, humidity_start=humidity_start,
+                    spraytec_windows_clean=spraytec_windows_clean,
+                    ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                    film_tubes_cleaned=film_tubes_cleaned,
+                    piv_nebuliser_flushed=piv_nebuliser_flushed),
                 title="Initial run metadata snapshot",)
 
         # ----------------------------------------------------------------------
@@ -311,8 +321,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
             # The SOP measures its background at the start, so the windows must be clean
-            prompt_yes_no(
-                "Press ENTER to confirm that the SprayTec windows are clean...",
+            spraytec_windows_clean = prompt_yes_no(
+                "Press ENTER to confirm that the SprayTec windows are clean "
+                "or type 'n' if this was not checked: ",
                 default=True)
 
             spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
@@ -341,6 +352,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     "(press ENTER to confirm, type 'n' to record one now)",
                     default=True)
                 if zero_done:
+                    ops_zero_measurement_this_round[ops.name] = False
                     continue
 
                 # Record the zero window from the moment the filter is fitted
@@ -362,6 +374,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     title=f"{ops.name} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
+                ops_zero_measurement_this_round[ops.name] = True
                 prompt_yes_no(f"Press ENTER to confirm that the zero filter has "
                               f"been removed from {ops.name}...", default=True)
 
@@ -410,6 +423,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
                 spraytec_z_mm=spraytec_z_mm, spraytec_laser_intensity=spraytec_laser_intensity,
                 z_lift_mm=z_lift_mm,
+                spraytec_windows_clean=spraytec_windows_clean,
+                ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                film_tubes_cleaned=film_tubes_cleaned,
+                piv_nebuliser_flushed=piv_nebuliser_flushed,
             ))
 
         # Track run folders and cleaning settings shared by film and PIV modes
@@ -517,6 +534,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         cleaning_tube_inputs,
                         cleaning_inputs,
                     )
+                    film_tubes_cleaned = True
                     test_run_after_cleaning = burst_inputs["burst_repetitions"] > 0
 
                 # RUNS =========================================================
@@ -733,6 +751,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         wait_s=flush_inputs["flush_duration_s"],
                         label="Flushing nebuliser chamber...")
                     tcm.set_nebuliser_pressure(0.0)
+                    piv_nebuliser_flushed = True
 
                 # Fill the nebuliser tank (skipped when the nebulisers are disabled)
                 if nebulisers_enabled:
@@ -969,6 +988,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_laser_intensity=spraytec_laser_intensity,
                 z_lift_mm=z_lift_mm,
                 vertical_stage=vertical_stage,
+                spraytec_windows_clean=spraytec_windows_clean,
+                ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                film_tubes_cleaned=film_tubes_cleaned,
+                piv_nebuliser_flushed=piv_nebuliser_flushed,
             )
             # Persist full run metadata snapshot.
             logger.write_run_metadata(
