@@ -169,7 +169,9 @@ Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
 folder and a warning is printed. For saved SprayTec experiments, set
 `ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
-folder during setup; the SMEA is copied there after recording, before comments.
+folder during setup; the SMEA is copied there after you confirm that the
+SprayTec has finished exporting. Before the SOP is started, you are asked to
+confirm that the SprayTec windows are clean.
 Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
 
