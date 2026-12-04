@@ -37,10 +37,15 @@ wait_before_run_ms               = 0.0
 [piv]
 
     [piv.nebuliser]
-    fill_time_s       = 20.0
-    pressure_bar      = 0.1
-    pre_run_start_s   = 0.0
-    post_run_finish_s = 0.0
+    nebulisers_enabled = true # optional; default: true
+    fill_time_s        = 20.0
+    pressure_bar       = 0.1
+    pre_run_start_s    = 0.0
+    post_run_finish_s  = 0.0
+
+        [piv.nebuliser.flush]
+        flush_duration_s   = 5.0
+        flush_pressure_bar = 0.3
 
 [devices]
 
@@ -87,7 +92,7 @@ wait_before_run_ms               = 0.0
     [geometry.spraytec]
     x_ruler_zero_mm = ""
     y_ruler_zero_mm = ""
-    z_lift_zero_mm = ""
+    z_lift_zero_mm  = ""
 
         [geometry.spraytec.position]
         x_ruler_mm           = ""

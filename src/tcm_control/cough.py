@@ -707,18 +707,32 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 nebuliser_inputs = config["piv"]["nebuliser"]
                 nebuliser_pressure_bar = nebuliser_inputs["pressure_bar"]
                 nebuliser_fill_time_s = nebuliser_inputs["fill_time_s"]
+                nebulisers_enabled = nebuliser_inputs["nebulisers_enabled"]
+                flush_inputs = nebuliser_inputs["flush"]
+                if not nebulisers_enabled:
+                    print("Nebulisers are disabled: running with seeding airflow only")
 
                 # FIRST RUN
                 # Ask for confirmation that the laser is turned on
                 prompt_yes_no(
                     "Press ENTER to confirm that the PIV laser is turned on...")
 
-                # Fill the nebuliser tank
-                tcm.set_nebuliser(True)
-                wait_with_progress(
-                    wait_s=nebuliser_fill_time_s,
-                    label="Filling nebuliser tank...",
-                )
+                # Optionally flush the nebuliser system to remove leftover particles
+                if prompt_yes_no("Flush the nebuliser system before starting? (press ENTER to confirm, type 'n' to skip)"):
+                    tcm.set_nebuliser_pressure(
+                        flush_inputs["flush_pressure_bar"])
+                    wait_with_progress(
+                        wait_s=flush_inputs["flush_duration_s"],
+                        label="Flushing nebuliser chamber...")
+                    tcm.set_nebuliser_pressure(0.0)
+
+                # Fill the nebuliser tank (skipped when the nebulisers are disabled)
+                if nebulisers_enabled:
+                    tcm.set_nebuliser(True)
+                    wait_with_progress(
+                        wait_s=nebuliser_fill_time_s,
+                        label="Filling nebuliser tank...",
+                    )
 
                 # Ask user to start the experiment
                 ask_start_confirmation(experiment_name=experiment_name,
@@ -739,11 +753,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # FROM SECOND RUN ONWARDS
                     if run_idx > 0:
                         # Before each run, fill the nebuliser tank again
-                        tcm.set_nebuliser(True)
-                        wait_with_progress(
-                            wait_s=nebuliser_fill_time_s,
-                            label="Filling nebuliser tank...",
-                        )
+                        if nebulisers_enabled:
+                            tcm.set_nebuliser(True)
+                            wait_with_progress(
+                                wait_s=nebuliser_fill_time_s,
+                                label="Filling nebuliser tank...",
+                            )
 
                         # Confirm before starting next run
                         wait_or_confirm_next_run(
@@ -848,9 +863,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     take_snapshot(camera, tcm, filename="after_cough")
 
                     # Flush nebuliser chamber before cleaning channel
-                    tcm.set_nebuliser_pressure(0.3)
+                    tcm.set_nebuliser_pressure(
+                        flush_inputs["flush_pressure_bar"])
                     wait_with_progress(
-                        wait_s=5, label="Flushing nebuliser chamber...")
+                        wait_s=flush_inputs["flush_duration_s"],
+                        label="Flushing nebuliser chamber...")
                     tcm.set_nebuliser_pressure(0.0)
 
                     # Run cleaning routine every run
