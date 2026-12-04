@@ -165,6 +165,20 @@ folder during setup; the SMEA is copied there after recording, before comments.
 Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
 
+The SprayTec measurement-volume position is stored relative to the trachea exit,
+in mm, under `devices.spraytec.measurement_position_mm` in the metadata. x runs
+along the airflow, y across it, and z is the height. The x and y values are read
+off the stage rulers (`[geometry.spraytec.position]` `x_ruler_mm` and
+`y_ruler_mm`, prompted when empty). z is reached by moving the lift to
+`spraytec_target_z_mm` (prompted when empty). The three zero readings in
+`[geometry.spraytec]` convert them:
+
+```text
+x = x_ruler_zero_mm - x_ruler_mm      (the x ruler runs in the opposite direction)
+y = y_ruler_mm - y_ruler_zero_mm
+z = z_lift_mm - z_lift_zero_mm        (z_lift_mm is the lift height, stored in the metadata)
+```
+
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
 `test_run_after_tube_cleaning`; it does not trigger external instruments or

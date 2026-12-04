@@ -311,37 +311,21 @@ class CameraInputs(Settings):
 
 
 class SprayTecPosition(Settings):
+    x_ruler_mm: float | None = setting(
+        "Stage x (along-airflow) ruler reading in mm; leave empty to prompt.")
+    y_ruler_mm: float | None = setting(
+        "Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.")
     spraytec_target_z_mm: float | None = setting(
-        "Target SprayTec height in mm; leave empty to prompt.")
-    stage_pos_x_mm: float | None = setting(
-        "Stage x ruler reading in mm; leave empty to prompt.")
-    stage_pos_y_mm: float | None = setting(
-        "Stage y ruler reading in mm; leave empty to prompt.")
+        "Target SprayTec z (height) in mm; leave empty to prompt.")
 
 
 class SprayTecGeometry(Settings):
-    tcm_trachea_bottom_z_mm: float | None = setting(
-        "Trachea bottom height in mm.", required_for="spraytec")
-    tcm_trachea_height_mm: float | None = setting(
-        "Trachea height in mm.", required_for="spraytec")
-    lift_zero_z_mm: float | None = setting(
-        "Lift zero height in mm.", required_for="spraytec")
-    spraytec_to_lift_z_mm: float | None = setting(
-        "SprayTec-to-lift vertical offset in mm.", required_for="spraytec")
-    tcm_trachea_exit_to_ref_x_mm: float | None = setting(
-        "Trachea-exit x offset from reference in mm.", required_for="spraytec")
-    tcm_trachea_exit_to_ref_y_mm: float | None = setting(
-        "Trachea-exit y offset from reference in mm.", required_for="spraytec")
-    spraytec_to_ref_x_mm: float | None = setting(
-        "SprayTec x offset from reference in mm.", required_for="spraytec")
-    spraytec_to_ref_y_mm: float | None = setting(
-        "SprayTec y offset from reference in mm.", required_for="spraytec")
-    stage_pos_x_zero_mm: float | None = setting(
-        "Stage x zero ruler reading in mm.", required_for="spraytec")
-    stage_pos_y_zero_mm: float | None = setting(
-        "Stage y zero ruler reading in mm.", required_for="spraytec")
-    table_height_mm: float | None = setting(
-        "Table height in mm.", required_for="spraytec")
+    x_ruler_zero_mm: float | None = setting(
+        "Stage x (along-airflow) ruler zero reading in mm.", required_for="spraytec")
+    y_ruler_zero_mm: float | None = setting(
+        "Stage y (cross-airflow) ruler zero reading in mm.", required_for="spraytec")
+    z_lift_zero_mm: float | None = setting(
+        "Lift z (height) screen zero reading in mm.", required_for="spraytec")
     position: SprayTecPosition = Field(default_factory=SprayTecPosition)
 
 

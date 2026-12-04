@@ -159,55 +159,39 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     [devices.ops]
     # Enable OPS recording (any mode).
     enabled = false  # optional; default: false
-    # OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.
+    # Included OPS data before the cough trigger in each run's ops<N>.csv, in seconds.
     # pre_run_s =  # prompted when required
-    # OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.
+    # Included OPS data after the cough trigger in each run's ops<N>.csv, in seconds.
     # post_run_s =  # prompted when required
-    # OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.
+    # Zero-measurement duration for OPS in seconds, recorded per OPS at the start of the experiment.
     zero_duration_s = 30.0  # optional; default: 30.0
-    # Warn if any OPS bin accumulates more counts than this during the zero measurement.
+    # Number of counts to warn if any OPS bin accumulates more during the zero measurement.
     zero_max_counts = 20.0  # optional; default: 20.0
     # Instrument logging duration in seconds; must cover the whole experiment.
     max_recording_s = 7200  # optional; default: 7200
-    # OPS concentration alarm threshold in particles/cm3.
+    # Concentration alarm threshold for OPS in particles/cm3.
     # alarm_threshold =  # prompted when required
-    # 17 OPS bin boundaries in micrometres, from 0.3 to 10.
+    # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
 
 [geometry]
 # Measurement geometry and positions.
 
     [geometry.spraytec]
-    # Trachea bottom height in mm.
-    # tcm_trachea_bottom_z_mm =  # prompted when required
-    # Trachea height in mm.
-    # tcm_trachea_height_mm =  # prompted when required
-    # Lift zero height in mm.
-    # lift_zero_z_mm =  # prompted when required
-    # SprayTec-to-lift vertical offset in mm.
-    # spraytec_to_lift_z_mm =  # prompted when required
-    # Trachea-exit x offset from reference in mm.
-    # tcm_trachea_exit_to_ref_x_mm =  # prompted when required
-    # Trachea-exit y offset from reference in mm.
-    # tcm_trachea_exit_to_ref_y_mm =  # prompted when required
-    # SprayTec x offset from reference in mm.
-    # spraytec_to_ref_x_mm =  # prompted when required
-    # SprayTec y offset from reference in mm.
-    # spraytec_to_ref_y_mm =  # prompted when required
-    # Stage x zero ruler reading in mm.
-    # stage_pos_x_zero_mm =  # prompted when required
-    # Stage y zero ruler reading in mm.
-    # stage_pos_y_zero_mm =  # prompted when required
-    # Table height in mm.
-    # table_height_mm =  # prompted when required
+    # Stage x (along-airflow) ruler zero reading in mm.
+    # x_ruler_zero_mm =  # prompted when required
+    # Stage y (cross-airflow) ruler zero reading in mm.
+    # y_ruler_zero_mm =  # prompted when required
+    # Lift z (height) screen zero reading in mm.
+    # z_lift_zero_mm =  # prompted when required
 
         [geometry.spraytec.position]
-        # Target SprayTec height in mm; leave empty to prompt.
+        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
+        # x_ruler_mm =  # optional; see description
+        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
+        # y_ruler_mm =  # optional; see description
+        # Target SprayTec z (height) in mm; leave empty to prompt.
         # spraytec_target_z_mm =  # optional; see description
-        # Stage x ruler reading in mm; leave empty to prompt.
-        # stage_pos_x_mm =  # optional; see description
-        # Stage y ruler reading in mm; leave empty to prompt.
-        # stage_pos_y_mm =  # optional; see description
 
     [geometry.ops]
     # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
