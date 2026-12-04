@@ -1,13 +1,13 @@
 [experiment]
-name             = ""
+name             = "protocol_check"
 mode             = "piv"
 save_data        = true
-series_directory = ""
+series_directory = "C:\\Data\\Tests\\261204_piv_tests"
 
 [run]
 debug_mode                       = false
 fan_off_during_experiment        = true
-nr_runs                          = 1
+nr_runs                          = 3
 multi_run_interval_s             = 0.0
 confirm_before_starting_next_run = true
 flow_curve_csv_path              = "step_10-0Lps_300ms"
@@ -37,7 +37,7 @@ wait_before_run_ms               = 0.0
 [piv]
 
     [piv.nebuliser]
-    fill_time_s       = 60.0
+    fill_time_s       = 20.0
     pressure_bar      = 0.1
     pre_run_start_s   = 0.0
     post_run_finish_s = 0.0
@@ -46,9 +46,9 @@ wait_before_run_ms               = 0.0
 
     [devices.camera]
     led_brightness     = 1.0
-    camera_exposure_us = 4000
+    camera_exposure_us = 1000
     camera_gain_db     = 0.0
-    roi                = [0, 0, 0, 0]
+    roi                = [512, 0, 0, 0]
     flip               = "vertical"
     scale_mm_per_px    = 0.016089430575096462
     live_preview       = true
@@ -58,11 +58,29 @@ wait_before_run_ms               = 0.0
     append_file_path = ""
 
     [devices.ops]
-    enabled           = false
-    pre_run_s         = ""
-    post_run_s        = ""
-    alarm_threshold   = ""
-    bin_boundaries_um = ""
+    enabled = true
+    pre_run_s = 10
+    post_run_s = 20
+    alarm_threshold = 4000
+    bin_boundaries_um = [
+        0.300,
+        0.374,
+        0.465,
+        0.579,
+        0.721,
+        0.897,
+        1.117,
+        1.391,
+        1.732,
+        2.156,
+        2.685,
+        3.343,
+        4.162,
+        5.182,
+        6.451,
+        8.031,
+        10.000,
+    ]
 
 [geometry]
 
@@ -85,4 +103,4 @@ wait_before_run_ms               = 0.0
         stage_pos_y_mm       = ""
 
     [geometry.ops]
-    position_ops1 = ""
+    position_ops2 = "slightly behind spraytec"

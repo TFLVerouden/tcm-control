@@ -851,26 +851,30 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Start the run
                         tcm.start_run()
                         tcm.wait_for_run_finished()
+                        finished_time = time.monotonic()
+
+                        # Receive the run log first: the MCU sends it directly after the
+                        # run, and it would otherwise be read as the reply to the next command
+                        run_log_path = tcm.receive_run_log(
+                            output_dir=run_dir,
+                            run_nr_start=(run_idx + 1),
+                            save_logs=save_data,
+                        )
 
                         # Optional post-run seeding airflow tail time after actuation finishes
+                        # (counted from the end of the run, so receiving the log is included)
                         if nebuliser_inputs["post_run_finish_s"] > 0:
                             print(
                                 f"Waiting {nebuliser_inputs['post_run_finish_s']} s after run {run_idx + 1}/{cough_inputs['nr_runs']}"
                             )
-                            time.sleep(
-                                float(nebuliser_inputs["post_run_finish_s"]))
+                            time.sleep(max(0.0, float(nebuliser_inputs["post_run_finish_s"])
+                                           - (time.monotonic() - finished_time)))
 
                         # Turn off nebuliser
                         tcm.set_nebuliser(False)
                         print("Turning off nebuliser air flow")
                         tcm.set_nebuliser_pressure(0.0)
                         seeding_stopped = True
-
-                        run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
-                            run_nr_start=(run_idx + 1),
-                            save_logs=save_data,
-                        )
 
                         # Plot run log
                         if save_data and run_log_path is not None:
