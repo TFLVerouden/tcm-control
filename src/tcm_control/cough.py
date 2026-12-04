@@ -270,32 +270,24 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         vertical_stage = None
         spraytec = None
         spraytec_x_mm = spraytec_y_mm = spraytec_z_mm = None
-        stage_pos_z_mm = spraytec_laser_intensity = None
+        z_lift_mm = spraytec_laser_intensity = None
         if record_droplet_size_spraytec:
             spraytec_inputs = config["devices"]["spraytec"]
             spraytec_geometry = config["geometry"]["spraytec"]
             # Vertical stage is only needed when SprayTec measurements are enabled.
             vertical_stage = VerticalStage()
-            spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, stage_pos_x_mm, stage_pos_y_mm, spraytec_target_z_mm, stage_pos_z_mm = set_spraytec_pos(
+            spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, x_ruler_mm, y_ruler_mm, spraytec_target_z_mm, z_lift_mm = set_spraytec_pos(
                 vertical_stage,
-                spraytec_geometry["tcm_trachea_exit_to_ref_x_mm"],
-                spraytec_geometry["tcm_trachea_exit_to_ref_y_mm"],
-                spraytec_geometry["spraytec_to_ref_x_mm"],
-                spraytec_geometry["spraytec_to_ref_y_mm"],
-                spraytec_geometry["tcm_trachea_bottom_z_mm"],
-                spraytec_geometry["tcm_trachea_height_mm"],
-                spraytec_geometry["lift_zero_z_mm"],
-                spraytec_geometry["table_height_mm"],
-                spraytec_geometry["spraytec_to_lift_z_mm"],
-                spraytec_geometry["stage_pos_x_zero_mm"],
-                spraytec_geometry["stage_pos_y_zero_mm"],
+                spraytec_geometry["x_ruler_zero_mm"],
+                spraytec_geometry["y_ruler_zero_mm"],
+                spraytec_geometry["z_lift_zero_mm"],
+                x_ruler_mm=spraytec_geometry["position"]["x_ruler_mm"],
+                y_ruler_mm=spraytec_geometry["position"]["y_ruler_mm"],
                 spraytec_target_z_mm=spraytec_geometry["position"]["spraytec_target_z_mm"],
-                stage_pos_x_mm=spraytec_geometry["position"]["stage_pos_x_mm"],
-                stage_pos_y_mm=spraytec_geometry["position"]["stage_pos_y_mm"],
             )
             # Persist resolved/manual stage inputs for traceability in metadata.
-            spraytec_geometry["position"]["stage_pos_x_mm"] = stage_pos_x_mm
-            spraytec_geometry["position"]["stage_pos_y_mm"] = stage_pos_y_mm
+            spraytec_geometry["position"]["x_ruler_mm"] = x_ruler_mm
+            spraytec_geometry["position"]["y_ruler_mm"] = y_ruler_mm
             spraytec_geometry["position"]["spraytec_target_z_mm"] = spraytec_target_z_mm
 
             spraytec = SprayTec(
@@ -409,7 +401,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 vertical_stage=vertical_stage,
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
                 spraytec_z_mm=spraytec_z_mm, spraytec_laser_intensity=spraytec_laser_intensity,
-                stage_pos_z_mm=stage_pos_z_mm,
+                z_lift_mm=z_lift_mm,
             ))
 
         # Track run folders and cleaning settings shared by film and PIV modes
@@ -951,7 +943,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_z_mm=spraytec_z_mm,
                 spraytec_audit_path=spraytec_audit_path,
                 spraytec_laser_intensity=spraytec_laser_intensity,
-                stage_pos_z_mm=stage_pos_z_mm,
+                z_lift_mm=z_lift_mm,
                 vertical_stage=vertical_stage,
             )
             # Persist full run metadata snapshot.

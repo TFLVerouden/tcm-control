@@ -112,37 +112,20 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
 # Measurement geometry and positions.
 
     [geometry.spraytec]
-    # Trachea bottom height in mm.
-    tcm_trachea_bottom_z_mm = 326
-    # Trachea height in mm.
-    tcm_trachea_height_mm = 15.15   
-    # Lift zero height in mm.
-    lift_zero_z_mm = 172.7 #lift actually at 1.3mm, so 174-1.3 =172.7
-    # TODO: Move this 1.3 somewhere it can be stored!
-    # SprayTec-to-lift vertical offset in mm.
-    spraytec_to_lift_z_mm = 739  
-    # Table height in mm.
-    table_height_mm = 920
-    # Trachea-exit x offset from reference in mm.
-    tcm_trachea_exit_to_ref_x_mm = 44.5
-    # Trachea-exit y offset from reference in mm.
-    tcm_trachea_exit_to_ref_y_mm = 200
-    # SprayTec x offset from reference in mm.
-    spraytec_to_ref_x_mm = 44
-    # SprayTec y offset from reference in mm.
-    spraytec_to_ref_y_mm = 483
-    # Stage x zero ruler reading in mm.
-    stage_pos_x_zero_mm = 96
-    # Stage y zero ruler reading in mm.
-    stage_pos_y_zero_mm = 655
+    # Stage x (along-airflow) ruler zero reading in mm.
+    x_ruler_zero_mm = 1030.3
+    # Stage y (cross-airflow) ruler zero reading in mm.
+    y_ruler_zero_mm = 123.1
+    # Lift z (height) screen zero reading in mm.
+    z_lift_zero_mm = 339.7
 
         [geometry.spraytec.position]
-        # Target SprayTec height in mm; leave empty to prompt.
+        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
+        x_ruler_mm = "" # keep empty to prompt
+        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
+        y_ruler_mm = "" # keep empty to prompt
+        # Target SprayTec z (height) in mm; leave empty to prompt.
         spraytec_target_z_mm = -10 # keep empty to prompt, or set target SprayTec z height in mm
-        # Stage x ruler reading in mm; leave empty to prompt.
-        stage_pos_x_mm = 8.5 # keep empty to prompt 
-        # Stage y ruler reading in mm; leave empty to prompt.
-        stage_pos_y_mm = 79.6 # keep empty to prompt
 
     [geometry.ops]
     # Position description per OPS, one key per device (position_ops1, position_ops2, ...);

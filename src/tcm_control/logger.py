@@ -372,7 +372,7 @@ def build_run_metadata(
     spraytec: Any = None, vertical_stage: Any = None,
     spraytec_x_mm: float | None = None, spraytec_y_mm: float | None = None,
     spraytec_z_mm: float | None = None, spraytec_audit_path: Path | None = None,
-    spraytec_laser_intensity: float | None = None, stage_pos_z_mm: float | None = None,
+    spraytec_laser_intensity: float | None = None, z_lift_mm: float | None = None,
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
     # Device modules import logger, so defer this device-dependent module.
@@ -436,7 +436,7 @@ def build_run_metadata(
                     "measurement_position_mm": {
                         "x": spraytec_x_mm, "y": spraytec_y_mm, "z": spraytec_z_mm,
                     },
-                    "stage_pos_z_mm": stage_pos_z_mm,
+                    "z_lift_mm": z_lift_mm,
                     "audit_csv": spraytec_audit_path,
                     "laser_intensity": spraytec_laser_intensity,
                 },

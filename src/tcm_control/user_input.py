@@ -66,46 +66,42 @@ def ask_user_for_comments(output_dir: Path) -> str:
 
 def set_spraytec_pos(
     lift: "VerticalStage",
-    tcm_trachea_exit_to_ref_x_mm: float,
-    tcm_trachea_exit_to_ref_y_mm: float,
-    spraytec_to_ref_x_mm: float,
-    spraytec_to_ref_y_mm: float,
-    tcm_trachea_bottom_z_mm: float,
-    tcm_trachea_height_mm: float,
-    lift_zero_z_mm: float,
-    table_height_mm: float,
-    spraytec_to_lift_z_mm: float,
-    stage_pos_x_zero_mm: float,
-    stage_pos_y_zero_mm: float,
+    x_ruler_zero_mm: float,
+    y_ruler_zero_mm: float,
+    z_lift_zero_mm: float,
+    x_ruler_mm: Optional[float] = None,
+    y_ruler_mm: Optional[float] = None,
     spraytec_target_z_mm: Optional[float] = None,
-    stage_pos_x_mm: Optional[float] = None,
-    stage_pos_y_mm: Optional[float] = None,
     tolerance_mm: float = DEFAULT_TOLERANCE_MM,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
 ) -> tuple[float, float, float, float, float, float, float]:
-    """Return SprayTec x/y/z from known geometry and requested stage position.
+    """Return SprayTec x/y/z relative to the trachea exit.
 
-    If stage x/y positions are not provided, the user is asked to read them from
-    the cough machine stage scales. If SprayTec z is not provided, the user is
-    asked for the target height in mm and the lift is moved automatically.
+        x = x_ruler_zero - x_ruler   (the x ruler runs in the opposite direction)
+        y = y_ruler - y_ruler_zero
+        z = z_lift - z_lift_zero   (z_lift is the lift height)
+
+    If the x/y ruler readings are not provided, the user is asked to read them
+    off the cough machine stage rulers. If SprayTec z is not provided, the user
+    is asked for the target height in mm and the lift is moved automatically.
     """
-    if stage_pos_x_mm is None or stage_pos_y_mm is None:
+    if x_ruler_mm is None or y_ruler_mm is None:
         # Ask user to read only missing x/y values from the physical stages.
         print("Set the cough machine stage to the desired position and read off the x/y values")
-        if stage_pos_x_mm is None:
-            stage_pos_x_mm = prompt_input(
-                "  x: from cough machine stage ruler (cross-airflow) [mm]: ",
+        if x_ruler_mm is None:
+            x_ruler_mm = prompt_input(
+                "  x: from cough machine stage ruler (along-airflow) [mm]: ",
                 value_type="float",
-                min_value=2,
-                max_value=200,
+                min_value=0.0,
+                max_value=1000.0,
             )
-        if stage_pos_y_mm is None:
-            stage_pos_y_mm = prompt_input(
-                "  y: from cough machine stage ruler (along-airflow) [mm]: ",
+        if y_ruler_mm is None:
+            y_ruler_mm = prompt_input(
+                "  y: from cough machine stage ruler (cross-airflow) [mm]: ",
                 value_type="float",
-                min_value=0,
-                max_value=990,
+                min_value=2.0,
+                max_value=200.0,
             )
 
     if spraytec_target_z_mm is None:
@@ -115,38 +111,26 @@ def set_spraytec_pos(
             value_type="float",
         )
 
-    spraytec_z_mm, lift_pos_z_mm = lift.set_spraytec_height(
+    # Move the lift to z_lift = z + z_lift_zero and read back the reached height
+    spraytec_z_mm, z_lift_mm = lift.set_spraytec_height(
         spraytec_target_z_mm,
-        tcm_trachea_bottom_z_mm=tcm_trachea_bottom_z_mm,
-        tcm_trachea_height_mm=tcm_trachea_height_mm,
-        lift_zero_z_mm=lift_zero_z_mm,
-        table_height_mm=table_height_mm,
-        spraytec_to_lift_z_mm=spraytec_to_lift_z_mm,
+        z_lift_zero_mm=z_lift_zero_mm,
         tolerance_mm=tolerance_mm,
         timeout_s=timeout_s,
         poll_interval_s=poll_interval_s,
     )
-    if spraytec_z_mm is None or lift_pos_z_mm is None:
+    if spraytec_z_mm is None or z_lift_mm is None:
         raise RuntimeError("Failed to set SprayTec z position.")
 
-    spraytec_x_mm = (
-        stage_pos_x_zero_mm
-        - stage_pos_x_mm
-        - tcm_trachea_exit_to_ref_x_mm
-        + spraytec_to_ref_x_mm
-    )
-    spraytec_y_mm = (
-        stage_pos_y_zero_mm
-        - stage_pos_y_mm
-        - tcm_trachea_exit_to_ref_y_mm
-        + spraytec_to_ref_y_mm
-    )
+    # Convert the ruler readings to positions relative to the trachea exit
+    spraytec_x_mm = x_ruler_zero_mm - x_ruler_mm
+    spraytec_y_mm = y_ruler_mm - y_ruler_zero_mm
     return (
         spraytec_x_mm,
         spraytec_y_mm,
         spraytec_z_mm,
-        stage_pos_x_mm,
-        stage_pos_y_mm,
+        x_ruler_mm,
+        y_ruler_mm,
         spraytec_target_z_mm,
-        lift_pos_z_mm,
+        z_lift_mm,
     )

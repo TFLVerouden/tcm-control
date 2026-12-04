@@ -85,22 +85,14 @@ wait_before_run_ms               = 0.0
 [geometry]
 
     [geometry.spraytec]
-    tcm_trachea_bottom_z_mm      = ""
-    tcm_trachea_height_mm        = ""
-    lift_zero_z_mm               = ""
-    spraytec_to_lift_z_mm        = ""
-    tcm_trachea_exit_to_ref_x_mm = ""
-    tcm_trachea_exit_to_ref_y_mm = ""
-    spraytec_to_ref_x_mm         = ""
-    spraytec_to_ref_y_mm         = ""
-    stage_pos_x_zero_mm          = ""
-    stage_pos_y_zero_mm          = ""
-    table_height_mm              = ""
+    x_ruler_zero_mm = ""
+    y_ruler_zero_mm = ""
+    z_lift_zero_mm = ""
 
         [geometry.spraytec.position]
+        x_ruler_mm           = ""
+        y_ruler_mm           = ""
         spraytec_target_z_mm = ""
-        stage_pos_x_mm       = ""
-        stage_pos_y_mm       = ""
 
     [geometry.ops]
     position_ops2 = "slightly behind spraytec"
