@@ -104,6 +104,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     wetting_inputs = cleaning_inputs["wetting"]
     burst_inputs = cleaning_inputs["air_bursts"]
     drying_inputs = cleaning_inputs["drying"]
+    # Without confirmation, skip the cleaning check window too, so nothing pauses
+    confirm_clean = cleaning_inputs["confirm_clean"]
 
     # --------------------------------------------------------------------------
     # 2) Make connection to cough machine
@@ -678,7 +680,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -690,7 +692,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
-                        redo_on_request=True,
+                        redo_on_request=confirm_clean,
                     )
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
@@ -864,7 +866,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning_attempts = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -876,6 +878,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
+                        redo_on_request=confirm_clean,
                     )
 
                     # Image the channel after cleaning only if cycle count > 0
