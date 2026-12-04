@@ -316,6 +316,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
+            # The SOP measures its background at the start, so the windows must be clean
+            prompt_yes_no(
+                "Press ENTER to confirm that the SprayTec windows are clean...",
+                default=True)
+
             spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
 
@@ -906,11 +911,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
             time_finish = timestamp_str()
 
-            if record_droplet_size_spraytec:
-                assert spraytec is not None
-                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["smea_file_path"], file_type="smea")
-
             # Collect comments
             comments = ask_user_for_comments(output_dir=output_dir)
 
@@ -922,6 +922,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     "Press ENTER if the SprayTec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
+                # Copy the SMEA only now, so it contains the completed export
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
                 # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],
