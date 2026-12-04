@@ -312,7 +312,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
 
             print("SprayTec measurement volume position (x, y, z) in mm: ",
-                  spraytec_x_mm, spraytec_y_mm, spraytec_z_mm)
+                  round(spraytec_x_mm, 1), round(spraytec_y_mm, 1),
+                  round(spraytec_z_mm, 1))
             print(
                 f"SprayTec append file: {spraytec_inputs['append_file_path']}")
 

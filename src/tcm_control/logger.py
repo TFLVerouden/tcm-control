@@ -445,7 +445,9 @@ def build_run_metadata(
                 "spraytec": {
                     **(spraytec.metadata() if spraytec is not None else {}),
                     "measurement_position_mm": {
-                        "x": spraytec_x_mm, "y": spraytec_y_mm, "z": spraytec_z_mm,
+                        "x": round(spraytec_x_mm, 1) if spraytec_x_mm is not None else None,
+                        "y": round(spraytec_y_mm, 1) if spraytec_y_mm is not None else None,
+                        "z": round(spraytec_z_mm, 1) if spraytec_z_mm is not None else None,
                     },
                     "z_lift_mm": z_lift_mm,
                     "audit_csv": spraytec_audit_path,
