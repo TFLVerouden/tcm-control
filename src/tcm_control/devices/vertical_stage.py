@@ -8,6 +8,10 @@ DEFAULT_TOLERANCE_MM = 0.3
 DEFAULT_TIMEOUT_S = 30.0
 DEFAULT_POLL_INTERVAL_S = 0.2
 
+# Physical travel range of the lift (lift height readings) in mm
+LIFT_MIN_HEIGHT_MM = 0.0
+LIFT_MAX_HEIGHT_MM = 430.0
+
 
 class VerticalStage(PoFSerialDevice):
     def __init__(
@@ -69,8 +73,12 @@ class VerticalStage(PoFSerialDevice):
         Returns the final measured height when available. If ``wait_for_target`` is
         False, this performs a fire-and-forget command and returns ``None``.
         """
-        if height_mm < 0:
-            raise ValueError("height_mm must be >= 0")
+        # Refuse targets outside the lift's travel range
+        if not LIFT_MIN_HEIGHT_MM <= height_mm <= LIFT_MAX_HEIGHT_MM:
+            raise ValueError(
+                f"Lift target {height_mm:.3f} mm is outside the lift range "
+                f"{LIFT_MIN_HEIGHT_MM:.0f}–{LIFT_MAX_HEIGHT_MM:.0f} mm. "
+                "Choose a different SprayTec height (z), or check z_lift_zero_mm in the config.")
         if tolerance_mm < 0:
             raise ValueError("tolerance_mm must be >= 0")
         if timeout_s <= 0:
