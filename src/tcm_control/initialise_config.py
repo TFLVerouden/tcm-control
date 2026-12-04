@@ -403,24 +403,24 @@ class OPS(Settings):
     enabled: StrictBool = setting(
         "Enable OPS recording (any mode).", default=False)
     pre_run_s: NonNegative | None = setting(
-        "OPS data included before the cough trigger in each run's ops<N>.csv, in seconds.",
+        "Included OPS data before the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     post_run_s: NonNegative | None = setting(
-        "OPS data included after the cough trigger in each run's ops<N>.csv, in seconds.",
+        "Included OPS data after the cough trigger in each run's ops<N>.csv, in seconds.",
         required_for="ops")
     zero_duration_s: Positive = setting(
-        "OPS zero-measurement duration in seconds, recorded per OPS at the start of the experiment.",
+        "Zero-measurement duration for OPS in seconds, recorded per OPS at the start of the experiment.",
         default=30.0)
     zero_max_counts: NonNegative = setting(
-        "Warn if any OPS bin accumulates more counts than this during the zero measurement.",
+        "Number of counts to warn if any OPS bin accumulates more during the zero measurement.",
         default=20.0)
     max_recording_s: Annotated[int, Field(gt=0)] = setting(
         "Instrument logging duration in seconds; must cover the whole experiment.",
         default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] | None = setting(
-        "OPS concentration alarm threshold in particles/cm3.", required_for="ops")
+        "Concentration alarm threshold for OPS in particles/cm3.", required_for="ops")
     bin_boundaries_um: list[float] | None = setting(
-        "17 OPS bin boundaries in micrometres, from 0.3 to 10.", required_for="ops")
+        "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 
     @field_validator("bin_boundaries_um", mode="before")
     @classmethod
