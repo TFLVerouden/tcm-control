@@ -6,7 +6,7 @@ from typing import Optional
 
 from tcm_control.devices import CoughMachine, VerticalStage, SprayTec, Camera, SyringePump, OpticalParticleSizer
 from tcm_control.devices.ops import resolve_ip_address
-from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long
+from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long, log_laser_intensity
 from tcm_control import logger
 from tcm_control.initialise_config import load_experiment_config, ops_positions, resolve_tube_cleaning
 from tcm_control.interrupt_handling import (
@@ -317,6 +317,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
             spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
+            log_laser_intensity(time_start, spraytec_laser_intensity)
 
             prompt_yes_no(
                 "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",

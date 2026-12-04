@@ -44,6 +44,44 @@ SMEA_WARNING_SIZE_BYTES = 100_000_000
 # SprayTec software cannot handle experiment directory names longer than this.
 SPRAYTEC_MAX_DIR_NAME_LENGTH = 24
 
+# Warn when the laser intensity is more than this many percentage points below
+# any previously logged measurement.
+LASER_INTENSITY_DROP_THRESHOLD = 0.5
+LASER_INTENSITY_LOG = Path(__file__).resolve().parents[3] / \
+    ".config" / "spraytec_laser_intensity.txt"
+
+
+def log_laser_intensity(start_time: str, intensity: float,
+                        log_path: Path = LASER_INTENSITY_LOG) -> None:
+    """Append the intensity to the (untracked) log and warn on a drop.
+
+    Log lines are tab-separated: experiment start time, intensity (%).
+    """
+    previous: list[tuple[str, float]] = []
+    if log_path.exists():
+        for line in log_path.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) != 2:
+                continue
+            try:
+                previous.append((parts[0], float(parts[1])))
+            except ValueError:
+                continue
+
+    # Only the most recent measurement that is too far above this one
+    for prev_time, prev_value in reversed(previous):
+        if intensity < prev_value - LASER_INTENSITY_DROP_THRESHOLD:
+            print(
+                f"WARNING: SprayTec laser intensity {intensity}% is more than "
+                f"{LASER_INTENSITY_DROP_THRESHOLD}% below the {prev_value}% "
+                f"measured for experiment started at {prev_time}."
+            )
+            break
+
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as f:
+        f.write(f"{start_time}\t{intensity}\n")
+
 
 def warn_if_experiment_dir_name_too_long(
         start_time: str,
