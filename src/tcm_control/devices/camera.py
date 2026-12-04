@@ -112,7 +112,18 @@ class Camera:
     def open(self) -> None:
         if self._is_open:
             return
-        self._cam.open_device()
+        # Keep trying to open the camera until it is found; the user presses
+        # ENTER to retry or Ctrl+C to abort.
+        while True:
+            try:
+                self._cam.open_device()
+                break
+            except xiapi.Xi_error as exc:
+                input(
+                    f"Camera not found ({exc}). Check that it is plugged in, "
+                    "and that no other programme (e.g. XIMEA CamTool) is "
+                    "using it.\nPress ENTER to retry, or Ctrl+C to abort..."
+                )
         self._is_open = True
         name = self._cam.get_device_name().decode()
         serial = self._cam.get_device_sn().decode()
