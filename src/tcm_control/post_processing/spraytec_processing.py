@@ -1503,46 +1503,66 @@ def process_spraytec_experiment(
             "label": "Cv (ppm)", "color": CV_COLOR},
     }
 
-    # Ticks of each panel, matched between the obscuration and Cv axes: the upper
-    # panel from 0 to the highest peak, the lower one from 0 (or a negative value)
-    # to the highest median or scatter-averaged value
-    peak_ticks = _matched_ticks(
-        [(0, max(q["peaks"]), "bottom") for q in quantities.values()])
+    # Ticks of each panel. The lower panel runs from 0 (or a negative value) to the
+    # highest median or scatter-averaged value, with ticks matched between the
+    # obscuration and Cv axes. The upper panel continues from there up to the
+    # highest peak (so its lowest tick need not be at its bottom edge)
     zoom_ticks = _matched_ticks(
         [(min(0, np.nanmin(q["medians"] + q["scatter"])),
           np.nanmax(q["medians"] + q["scatter"]), "bottom")
          for q in quantities.values()])
+    peak_ticks = _matched_ticks(
+        [(0, max(q["peaks"]), "bottom") for q in quantities.values()])
 
-    fig, (ax_peak, ax_zoom) = plt.subplots(2, 1, figsize=(FIGURE_SIZE[0], 6),
-                                           sharex=True)
-    for ax_obs, panel_ticks in ((ax_peak, peak_ticks), (ax_zoom, zoom_ticks)):
-        ax_cv = ax_obs.twinx()
-        for ax, quantity, axis_ticks in zip((ax_obs, ax_cv), quantities.values(),
-                                            panel_ticks):
+    # The lower panel takes a third of the height
+    fig, (ax_peak, ax_zoom) = plt.subplots(
+        2, 1, figsize=(FIGURE_SIZE[0], 6), sharex=True,
+        gridspec_kw={"height_ratios": [2, 1]})
+    twins = {}
+    for ax_obs, panel in ((ax_peak, "peak"), (ax_zoom, "zoom")):
+        ax_cv = twins[panel] = ax_obs.twinx()
+        for ax, quantity, zoom, peak in zip((ax_obs, ax_cv), quantities.values(),
+                                            zoom_ticks, peak_ticks):
             color = quantity["color"]
-            ax.plot(quantity["peak_times"], quantity["peaks"], color=color, **RUN_STYLE)
-            ax.plot(middles, quantity["medians"], color=color, **median_style)
-            ax.plot(middles, quantity["scatter"], color=color, **scatter_average_style)
-            _apply_ticks(ax, axis_ticks)
+            if panel == "peak":
+                # Only the peaks, above the range of the lower panel
+                ax.plot(quantity["peak_times"], quantity["peaks"], color=color,
+                        **RUN_STYLE)
+                ax.set_ylim(zoom[-1], peak[-1])
+                ax.yaxis.set_major_locator(
+                    FixedLocator([tick for tick in peak if tick >= zoom[-1]]))
+            else:
+                ax.plot(middles, quantity["medians"], color=color, **median_style)
+                ax.plot(middles, quantity["scatter"], color=color,
+                        **scatter_average_style)
+                _apply_ticks(ax, zoom)
+            # Each panel gets the label (so the layout leaves room and both panels
+            # line up); only the upper one is shown, moved to the centre below
             ax.set_ylabel(quantity["label"], color=color)
+            ax.yaxis.label.set_visible(panel == "peak")
             ax.tick_params(axis="y", labelcolor=color)
         set_grid(ax_obs)
-        if ax_obs is ax_peak:
-            ax_cv.legend(handles=[
-                Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
-                Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
-                       **median_style),
-                Line2D([], [], color="#444444", label=scatter_label,
-                       **scatter_average_style),
-            ], loc="upper left")
+    twins["peak"].legend(handles=[
+        Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
+        Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
+               **median_style),
+        Line2D([], [], color="#444444", label=scatter_label, **scatter_average_style),
+    ], loc="upper left")
 
     # Only the lower panel has the time axis
     ax_peak.tick_params(axis="x", which="both", labelbottom=False)
     _style_clock_axis(ax_zoom, [run["start"] for run in runs])
     _set_title(ax_peak, "Spraytec obscuration and volume concentration in time")
-    fig.align_ylabels([ax_peak, ax_zoom])
     # Panels close together, but separate
     fig.tight_layout(h_pad=0.6)
+    # One label per side, at the height of the centre of both panels, and as far
+    # out as the widest tick labels of the two panels need
+    fig.align_ylabels([ax_peak, ax_zoom])
+    fig.align_ylabels([twins["peak"], twins["zoom"]])
+    top, bottom = ax_peak.get_position(), ax_zoom.get_position()
+    centre = ((bottom.y0 + top.y1) / 2 - top.y0) / top.height
+    for ax in (ax_peak, twins["peak"]):
+        ax.yaxis.label.set_y(centre)
     saved.append(
         _save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show, tight=False))
 
