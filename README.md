@@ -169,8 +169,15 @@ Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
 folder and a warning is printed. For saved Spraytec experiments, set
 `ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
-folder during setup; the SMEA is copied there after you confirm that the
-Spraytec has finished exporting. Before the SOP is started, you are asked to
+folder during setup. After you confirm that the Spraytec has finished exporting
+and the measurements are saved, you are asked to average the scattering of each run
+in the Spraytec software (Edit > Advanced Average: all records, average between
+trigger marks, average scatter data, concentration-weighted) and to export the
+averages as text into the `averages` folder beside the append file. The newest
+`.txt` file saved there after the experiment started is copied to
+`spraytec/<experiment>_averages.csv` (converted to UTF-8); if none is found you can
+look again or skip, but the Spraytec processing needs this file. Only then is the
+SMEA copied, so it contains the export and the averages. Before the SOP is started, you are asked to
 confirm that the Spraytec windows are clean or indicate that this has not been
 checked. Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
@@ -298,16 +305,31 @@ backgrounds and transmission are blue; the size distribution and Cv are red-brow
 the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
 the last tick.
 
+The scatter-data averages (`spraytec/<experiment>_averages.csv`, see above) are
+required: without them, processing stops with an error. To process an experiment
+without them in the experiment folder, the `__main__` block asks for the export (the
+original `.txt` also works), or pass `averages_path` to
+`process_spraytec_experiment`. The file has the same columns as the run exports,
+with one row per run. Each row is matched to the run whose first and last sample
+enclose its time stamp (it carries the time of the run's last sample); a run without
+exactly one average is an error. The settings in the averages are compared with those
+of the run export (allowing for rounding noise), and a warning is printed if they
+differ.
+
 ```text
 experiment_dir/
 |-- metadata.json                       (Spraytec settings added, see below)
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
 |-- spraytec_pre_cough_arrival.pdf
+|-- spraytec_scatter_averages_in_time.pdf
 |-- spraytec_average_distribution_all_runs_T_below_99.5.pdf
 |-- spraytec_average_distribution_all_runs_above_background.pdf
 |-- spraytec_average_distribution_all_runs_all_samples.pdf
+|-- spraytec_average_distribution_all_runs_scatter_averaged.pdf
+|-- spraytec_average_distribution_all_runs_comparison.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
+|   |-- <experiment>_averages.csv       (scatter-data averages of all runs)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
 |   |-- spraytec_background_light.pdf
 |   |-- spraytec_background_dark.pdf
@@ -319,6 +341,8 @@ experiment_dir/
     |-- spraytec_average_distribution_T_below_99.5.pdf
     |-- spraytec_average_distribution_above_background.pdf
     |-- spraytec_average_distribution_all_samples.pdf
+    |-- spraytec_average_distribution_scatter_averaged.pdf
+    |-- spraytec_average_distribution_comparison.pdf
     `-- spraytec/
         |-- spraytec_<timestamp>.csv    (the export itself)
         |-- spraytec_average_distribution_<selection>_log.pdf
@@ -326,8 +350,13 @@ experiment_dir/
         |-- spraytec_below_10um_span.pdf
         |-- spraytec_scattering_in_time.pdf
         |-- spraytec_summed_scattering.pdf
-        `-- spraytec_average_scattering_<selection>.pdf
+        |-- spraytec_average_scattering_<selection>.pdf
+        |-- spraytec_average_scattering_scatter_averaged.pdf
+        `-- spraytec_average_scattering_comparison.pdf
 ```
+
+In the file names, `<selection>` also stands for `scatter_averaged` (the Spraytec
+average) and `comparison`, which have `_log` versions too.
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:
@@ -339,6 +368,32 @@ in its own plot:
   the summed light background. This also catches thin spray that hardly lowers the
   transmission, mostly in the tail of the cough.
 - `all_samples`: all samples, without selection.
+
+**Scatter-averaged results.** The fourth way to average is that of the Spraytec
+software: it averages the scattering of the run and fits one size distribution to
+it. It leaves out samples without a concentration (Cv = 0, transmission at or above
+100 %), so not always all samples are used; the share used is printed in the plot
+subtitles. In the test data, the averaged scattering is within about 1 % of an
+unweighted mean of the samples used, so the "concentration-weighted" option seems
+to do little more than leave out these samples. Each run gets
+`spraytec_average_distribution_scatter_averaged.pdf` and
+`spraytec_average_scattering_scatter_averaged.pdf` (with the light background), and
+a comparison of the four ways: `spraytec_average_distribution_comparison.pdf` (the
+own averages with the summary weighting, see below) and
+`spraytec_average_scattering_comparison.pdf` (the own averages unweighted; the
+Spraytec average is dotted, as it lies close to the unweighted average of all
+samples). The comparison legends give the number of samples of each selection. For
+all runs together, `spraytec_average_distribution_all_runs_scatter_averaged.pdf`
+shows each run's scatter-averaged distribution as an area and their mean per bin as
+a black line, and `spraytec_average_distribution_all_runs_comparison.pdf` compares
+that mean with the pooled own averages of the three selections.
+`spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
+of the averaged scattering with the range of the samples as error bars (log axis),
+the Cv and fit residual with their standard deviation over the samples (clipped at
+zero), and the share of samples used. The value and (Average) columns of the export
+are those of the averaged scattering; (Std), (Min) and (Max) are over the samples
+used. The averaged transmission is that of the averaged detector-0 signal, not the
+mean transmission of the samples.
 
 **Pre-cough values and arrival time.** The samples in the first
 `PRE_COUGH_WINDOW_S` (80 ms) are taken before the cough reaches the measurement
@@ -376,7 +431,8 @@ The plots of all runs together are in the experiment folder.
 `spraytec_obscuration_cv_in_time.pdf` uses clock time, like the other experiment
 summary plots. For each run it shows the peak obscuration (100 % minus the
 transmission) and peak Cv at the time they occurred, connected between runs, and
-the median of the samples below the threshold as a horizontal dash.
+the median of the samples below the threshold as a horizontal dash, and the
+scatter-averaged value as an open circle.
 `spraytec_obscuration_all_runs.pdf` overlays the obscuration of all runs in time.
 Its inset zooms in on the passing spray: the time range holds the central
 `INSET_OBSCURATION_FRACTION` (98 %) of the obscuration above the threshold, summed
@@ -402,8 +458,14 @@ holds per run the export name, first/last sample time and number of samples,
 maximum Cv with their times, the number of samples below the transmission threshold
 and above the light background, the summed light background, `arrival_time_s`,
 `pre_cough` (means and standard deviations), and the median obscuration and Cv of
-the samples below the threshold. `runtime.devices.spraytec.processing` records the
-transmission threshold, the pre-cough window and `ARRIVAL_NR_STD`.
+the samples below the threshold. Its `scatter_average` holds the Spraytec average of
+the run: time stamp, `Lot`/`Event`, `trigger` and `duration_s` of the averaged
+interval, `nr_samples` used and `nr_samples_percent` (of the run's samples), and
+`derived_parameters` (transmission, percentiles, fraction below 10 µm, D[4,3],
+D[3,2], Cv, span and residual, each with `value`, `std`, `min` and `max`).
+`runtime.devices.spraytec.processing` records the transmission threshold, the
+pre-cough window, `ARRIVAL_NR_STD`, the name of the averages file
+(`scatter_averages_csv`) and how the averages were made (`scatter_averaging`).
 
 ## Config and metadata extension guide
 

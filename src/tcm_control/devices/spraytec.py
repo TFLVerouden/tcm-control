@@ -36,6 +36,7 @@ from tcm_control.logger import create_labeled_csv_filename
 AUDIT_FILENAME = "spraytec_parsing_audit.csv"
 REDUNDANCY_DIRNAME = "spraytec_individual_measurements"
 ARCHIVE_DIRNAME = "archive"
+AVERAGES_DIRNAME = "averages"   # where the Spraytec software exports scatter averages
 EXPERIMENT_SPRAYTEC_SUBDIR = "spraytec"
 SPRAYTEC_APPEND_FILE = "SPRAYTEC_APPEND_FILE.txt"
 DEFAULT_APPEND_MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
@@ -128,6 +129,8 @@ class Spraytec:
         self.last_listed_runs: list[dict[str, str]] = []
         self.ssop_copy_path: Path | None = None
         self.smea_copy_path: Path | None = None
+        self.averages_source_path: Path | None = None
+        self.averages_copy_path: Path | None = None
 
     def metadata(self) -> dict:
         """Return the append-file handling settings used by this helper."""
@@ -138,7 +141,88 @@ class Spraytec:
             },
             "ssop_copy_path": self.ssop_copy_path,
             "smea_copy_path": self.smea_copy_path,
+            "averages_source_path": self.averages_source_path,
+            "averages_copy_path": self.averages_copy_path,
         }
+
+    def save_averages(
+        self,
+        start_time: str,
+        append_file_path: str | Path | None = None,
+    ) -> Path | None:
+        """Let the user export the scatter-data averages, and copy them as CSV.
+
+        The Spraytec software averages the scattering of each run between its
+        trigger marks and fits a size distribution to it. The user exports these
+        averages as text into the ``averages`` folder beside the append file. The
+        newest .txt file saved there after the experiment started is copied to
+        ``<experiment>/spraytec/<experiment name>_averages.csv`` (as UTF-8). Returns
+        the copy, or None when the user skips this step.
+        """
+        if self.experiment_dir is None:
+            raise ValueError(
+                "An experiment directory is required to save the Spraytec averages.")
+
+        # ------------------------------------------------------------
+        # 1. Ask the user to average and export in the Spraytec software
+        # ------------------------------------------------------------
+        append_path = self.resolve_append_file_path(append_file_path)
+        averages_dir = append_path.parent / AVERAGES_DIRNAME
+        averages_dir.mkdir(parents=True, exist_ok=True)
+        print(
+            "\nAverage the scattering data in the Spraytec software:\n"
+            "- Open the most recent .psh in the current .smea file.\n"
+            "- Click \"Edit\" > \"Advanced Average...\", and in the dialogue box select "
+            "\"All\", \"Average between Marks or Timed Intervals\", \"Average scatter "
+            "data\" and tick \"Concentration-weighted average\".\n"
+            "- Then select \"Average between trigger marks\" and click \"Finish\".\n"
+            "- Export these averages using \"File\" > \"Export...\".\n"
+            "- In the dialogue, select \"Text\" and \"All\", and press \"OK\" (in the "
+            "\"Configure...\" dialogue, all parameters should already be added).\n"
+            f"- Save the data to {averages_dir}"
+        )
+
+        # ------------------------------------------------------------
+        # 2. Find the export: a .txt file saved after the experiment started
+        # ------------------------------------------------------------
+        start_dt = _parse_start_time(start_time)
+        while True:
+            prompt_yes_no("Press ENTER to confirm the averages are saved...",
+                          default=True)
+            new_files = sorted(
+                (path for path in averages_dir.glob("*.txt")
+                 if start_dt is None
+                 or datetime.fromtimestamp(path.stat().st_mtime) > start_dt),
+                key=lambda path: path.stat().st_mtime)
+            if new_files:
+                break
+            print(f"No .txt file was saved in {averages_dir} after the experiment "
+                  "started.")
+            if not prompt_yes_no(
+                    "Look again? (press ENTER for yes, or type 'n' to skip the "
+                    "averages; the Spraytec processing then fails)", default=True):
+                return None
+        source = new_files[-1]
+        if len(new_files) > 1:
+            print(f"WARNING: {len(new_files)} .txt files were saved in {averages_dir} "
+                  f"after the experiment started; using the newest, {source.name}.")
+
+        # ------------------------------------------------------------
+        # 3. Copy it as a UTF-8 CSV into the experiment's spraytec folder
+        # ------------------------------------------------------------
+        # The export is already comma-separated, but in the Windows encoding (the
+        # micro sign in '%N < 10µ' would otherwise be a broken character)
+        destination_dir = self.experiment_dir / EXPERIMENT_SPRAYTEC_SUBDIR
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / f"{self.experiment_dir.name}_averages.csv"
+        if destination.exists():
+            raise FileExistsError(
+                f"Spraytec averages file already exists: {destination}")
+        destination.write_text(source.read_text(encoding="cp1252"), encoding="utf-8")
+        self.averages_source_path = source
+        self.averages_copy_path = destination
+        print(f"Spraytec averages {source.name} copied to {destination}")
+        return destination
 
     def copy_reference_file(
         self, file_path: str | Path | None, *, file_type: Literal["ssop", "smea"]

@@ -963,7 +963,13 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     offer_archive_if_large=True,
                     run_dirs=run_dirs,
                 )
-                # Copy the SMEA only now, so it contains the completed export
+                # Let the user average the scattering of each run in the Spraytec
+                # software and export it; the export is copied into the experiment
+                spraytec.save_averages(
+                    start_time=time_start,
+                    append_file_path=config["devices"]["spraytec"]["append_file_path"],
+                )
+                # Copy the SMEA only now, so it contains the completed export and averages
                 spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["smea_file_path"], file_type="smea")
 
