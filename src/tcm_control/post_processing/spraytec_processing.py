@@ -500,9 +500,30 @@ def read_spraytec_run(csv_path: Path) -> dict:
         "scattering": np.column_stack(
             [numbers(f"Sc[{i}]") for i in range(1, NR_DETECTORS + 1)]),
         "bin_edges_um": bin_edges_um,
-        "distribution": np.column_stack(
-            [numbers(column) for column in bin_columns[1:]]),
+        "distribution": _exported_bins_to_distribution(
+            np.column_stack([numbers(column) for column in bin_columns[1:]]),
+            bin_edges_um, dist_letter),
     }
+
+
+def _exported_bins_to_distribution(volume_percent: np.ndarray,
+                                   bin_edges_um: np.ndarray,
+                                   dist_letter: str) -> np.ndarray:
+    """Return the distribution per bin (%) of the type the SOP reports.
+
+    The export always holds the volume per bin (%), also when the SOP reports
+    number-based percentiles (Dn): D[4,3] computed from the bins as volume
+    fractions equals the exported D[4,3]. For a number-based SOP, the bins are
+    converted to the number per bin, n_i ~ v_i / d_i^3 (d_i the geometric centre
+    of bin i), which reproduces the exported Dn(10), Dn(50) and Dn(90). Samples
+    without a distribution (all bins zero) become NaN.
+    """
+    if dist_letter == "v":
+        return volume_percent
+    centres_um = np.sqrt(bin_edges_um[:-1] * bin_edges_um[1:])
+    number = volume_percent / centres_um ** 3
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return 100 * number / number.sum(axis=-1, keepdims=True)
 
 
 def _same_settings(a, b) -> bool:
@@ -588,8 +609,9 @@ def read_spraytec_averages(csv_path: Path) -> list[dict]:
             "light_background": np.array([float(row[f"Bl[{i}]"])
                                           for i in range(1, NR_DETECTORS + 1)]),
             "bin_edges_um": bin_edges_um,
-            "distribution": np.array([float(row[column])
-                                      for column in bin_columns[1:]]),
+            "distribution": _exported_bins_to_distribution(
+                np.array([float(row[column]) for column in bin_columns[1:]]),
+                bin_edges_um, dist_letter),
         })
     return averages
 
@@ -902,6 +924,10 @@ def process_spraytec_experiment(
                         for tag, text in selection_texts.items()}
     distribution_selection_colors = dict(zip(selection_texts, DISTRIBUTION_COLORS))
     scattering_selection_colors = dict(zip(selection_texts, SCATTERING_COLORS))
+    # In the comparisons, the Spraytec average is a thick black dotted line on top,
+    # so it differs from the darkest selection colour by style, not only by colour
+    scatter_comparison_style = {"color": "#000000", "linewidth": 2.5,
+                                "linestyle": ":"}
 
     # --------------------------------------------------------------------------
     # 3. Ranges shared by all runs
@@ -1188,11 +1214,12 @@ def process_spraytec_experiment(
 
         # Comparison of the four ways to average: the scatter-averaged
         # distribution, and the own averages of the three selections (with the
-        # summary weighting)
+        # summary weighting). Named without a selection, so it is listed first.
+        # The Spraytec average is drawn last, on top, but listed first
         nr_selected = {tag: int(selected.sum())
                        for tag, selected in run["selections"].items()}
-        curves = [{"values": scatter_average["distribution"], "color": "#000000"}]
-        handles = [Line2D([], [], color="#000000", linewidth=2, label=scatter_label)]
+        curves = []
+        handles = [Line2D([], [], **scatter_comparison_style, label=scatter_label)]
         for tag, averages in run["averages"].items():
             if averages is None:
                 continue
@@ -1200,12 +1227,14 @@ def process_spraytec_experiment(
             curves.append({"values": averages[summary_weighting], "color": color})
             handles.append(Line2D([], [], color=color, linewidth=2,
                                   label=f"{selection_labels[tag]} ({nr_selected[tag]})"))
+        curves.append({"values": scatter_average["distribution"],
+                       **scatter_comparison_style})
         saved += _plot_average_distributions(
             curves, run["bin_edges_um"], f"{dist_name} per bin (%)",
             f"Average {dist_name.lower()} distributions compared ({run['label']})",
             f"Own averages {summary_weighting.lower()}, number of samples in brackets",
             limits["average_distribution_max"], handles,
-            out_dir / "spraytec_average_distribution_comparison.pdf", meta_dir, show)
+            out_dir / "spraytec_average_distribution.pdf", meta_dir, show)
 
         # ----- 5g. Average scattering, one plot per selection of samples ------
         detector_edges = np.arange(0.5, NR_DETECTORS + 1)
@@ -1242,11 +1271,12 @@ def process_spraytec_experiment(
             fig, meta_dir / "spraytec_average_scattering_scatter_averaged.pdf", show))
 
         # Comparison with the own unweighted averages of the three selections
-        # (the Spraytec average is close to an unweighted mean, so it is dotted
-        # and on top, to show where it overlaps)
+        # (the Spraytec average is close to an unweighted mean; dotted and on top,
+        # it stays visible where it overlaps). Named without a selection, so it
+        # is listed first
         fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-        ax.stairs(scatter_average["scattering"], detector_edges, color="#000000",
-                  linewidth=2.5, linestyle=":", label=scatter_label, zorder=5)
+        ax.stairs(scatter_average["scattering"], detector_edges,
+                  **scatter_comparison_style, label=scatter_label, zorder=5)
         for tag, averages in run["average_scattering"].items():
             if averages is None:
                 continue
@@ -1260,7 +1290,7 @@ def process_spraytec_experiment(
             ax, limits, f"Average scattering compared ({run['label']})",
             "Own averages unweighted, number of samples in brackets")
         saved.append(_save(
-            fig, meta_dir / "spraytec_average_scattering_comparison.pdf", show))
+            fig, meta_dir / "spraytec_average_scattering.pdf", show))
 
     # --------------------------------------------------------------------------
     # 6. Values per run
@@ -1467,9 +1497,11 @@ def process_spraytec_experiment(
         experiment_spraytec_dir, show)
 
     # Comparison of the four ways to average all runs: the mean of the
-    # scatter-averaged distributions, and the pooled own averages of each selection
-    curves = [{"values": scatter_average_mean, "color": "#000000"}]
-    handles = [Line2D([], [], color="#000000", linewidth=2,
+    # scatter-averaged distributions, and the pooled own averages of each
+    # selection. Named without a selection, so it is listed first. The Spraytec
+    # mean is drawn last, on top, but listed first
+    curves = []
+    handles = [Line2D([], [], **scatter_comparison_style,
                       label=f"{scatter_label}, mean of the runs")]
     for tag, experiment_average in experiment_averages.items():
         color = distribution_selection_colors[tag]
@@ -1477,12 +1509,13 @@ def process_spraytec_experiment(
         curves.append({"values": experiment_average, "color": color})
         handles.append(Line2D([], [], color=color, linewidth=2,
                               label=f"{selection_labels[tag]} ({nr_samples}), pooled"))
+    curves.append({"values": scatter_average_mean, **scatter_comparison_style})
     saved += _plot_average_distributions(
         curves, runs[0]["bin_edges_um"], f"{dist_name} per bin (%)",
         f"Average {dist_name.lower()} distributions compared, all runs",
         f"Own averages {summary_weighting.lower()}, number of samples in brackets",
         limits["all_runs_distribution_max"], handles,
-        output_dir / "spraytec_average_distribution_all_runs_comparison.pdf",
+        output_dir / "spraytec_average_distribution_all_runs.pdf",
         experiment_spraytec_dir, show)
 
     # ----- 7d. Pre-cough values and arrival time of all runs ----------------

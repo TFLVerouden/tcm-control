@@ -323,11 +323,11 @@ experiment_dir/
 |-- spraytec_obscuration_all_runs.pdf
 |-- spraytec_pre_cough_arrival.pdf
 |-- spraytec_scatter_averages_in_time.pdf
+|-- spraytec_average_distribution_all_runs.pdf          (comparison of the four averages)
 |-- spraytec_average_distribution_all_runs_T_below_99.5.pdf
 |-- spraytec_average_distribution_all_runs_above_background.pdf
 |-- spraytec_average_distribution_all_runs_all_samples.pdf
 |-- spraytec_average_distribution_all_runs_scatter_averaged.pdf
-|-- spraytec_average_distribution_all_runs_comparison.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
 |   |-- <experiment>_averages.csv       (scatter-data averages of all runs)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
@@ -338,11 +338,11 @@ experiment_dir/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
     |-- spraytec_distribution_in_time.pdf
+    |-- spraytec_average_distribution.pdf       (comparison of the four averages)
     |-- spraytec_average_distribution_T_below_99.5.pdf
     |-- spraytec_average_distribution_above_background.pdf
     |-- spraytec_average_distribution_all_samples.pdf
     |-- spraytec_average_distribution_scatter_averaged.pdf
-    |-- spraytec_average_distribution_comparison.pdf
     `-- spraytec/
         |-- spraytec_<timestamp>.csv    (the export itself)
         |-- spraytec_average_distribution_<selection>_log.pdf
@@ -350,13 +350,14 @@ experiment_dir/
         |-- spraytec_below_10um_span.pdf
         |-- spraytec_scattering_in_time.pdf
         |-- spraytec_summed_scattering.pdf
+        |-- spraytec_average_scattering.pdf     (comparison of the four averages)
         |-- spraytec_average_scattering_<selection>.pdf
-        |-- spraytec_average_scattering_scatter_averaged.pdf
-        `-- spraytec_average_scattering_comparison.pdf
+        `-- spraytec_average_scattering_scatter_averaged.pdf
 ```
 
 In the file names, `<selection>` also stands for `scatter_averaged` (the Spraytec
-average) and `comparison`, which have `_log` versions too.
+average), which has `_log` versions too, as do the comparisons (named without a
+selection, so they are listed first).
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:
@@ -378,14 +379,15 @@ unweighted mean of the samples used, so the "concentration-weighted" option seem
 to do little more than leave out these samples. Each run gets
 `spraytec_average_distribution_scatter_averaged.pdf` and
 `spraytec_average_scattering_scatter_averaged.pdf` (with the light background), and
-a comparison of the four ways: `spraytec_average_distribution_comparison.pdf` (the
-own averages with the summary weighting, see below) and
-`spraytec_average_scattering_comparison.pdf` (the own averages unweighted; the
-Spraytec average is dotted, as it lies close to the unweighted average of all
-samples). The comparison legends give the number of samples of each selection. For
+a comparison of the four ways: `spraytec_average_distribution.pdf` (the own
+averages with the summary weighting, see below) and `spraytec_average_scattering.pdf`
+(the own averages unweighted). In the comparisons, the Spraytec average is a thick
+black dotted line on top of the others, so it stands out by line style and stays
+visible where it overlaps (the scattering lies close to the unweighted average of
+all samples). The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_average_distribution_all_runs_scatter_averaged.pdf`
 shows each run's scatter-averaged distribution as an area and their mean per bin as
-a black line, and `spraytec_average_distribution_all_runs_comparison.pdf` compares
+a black line, and `spraytec_average_distribution_all_runs.pdf` compares
 that mean with the pooled own averages of the three selections.
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering with the range of the samples as error bars (log axis),
@@ -418,6 +420,15 @@ monitor are printed in the background plot titles.
 
 In the residual plot, the detector axis runs exactly from 0 to 36. The residual axis
 gets the same number of intervals (4 or 6), so the gridlines match.
+
+**Volume and number distributions.** The size bins of the export (run exports and
+averages alike) always hold the volume per bin (%), also when the SOP reports
+number-based percentiles (Dn): D[4,3] computed from the bins as volume fractions
+equals the exported D[4,3]. For a number-based SOP (Dn percentiles), the bins are
+converted to the number per bin when they are read, n_i ~ v_i / d_i^3 with d_i the
+geometric bin centre; this reproduces the exported Dn(10), Dn(50) and Dn(90). For a
+volume-based SOP (Dv), the bins are used as they are. Samples without a distribution
+(all bins zero) are left out of the averages.
 
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
