@@ -1474,56 +1474,77 @@ def process_spraytec_experiment(
     # 7. Plots of all runs together, in the experiment folder
     # --------------------------------------------------------------------------
     # ----- 7a. Obscuration and Cv of each run, in experiment time ------------
-    # Peaks (connected), medians and scatter-averaged values per run. Obscuration
-    # is 100% minus the transmission
+    # Peaks (connected), medians and scatter-averaged values per run, in two
+    # panels: the upper one covers the peaks, the lower one zooms in on the medians
+    # and scatter-averaged values. Obscuration is 100% minus the transmission
     def clock(run: dict, time_s) -> np.ndarray:
         return np.datetime64(run["start"]) + np.round(
             np.asarray(time_s) * 1e6).astype("timedelta64[us]")
 
-    obscuration_ticks, cv_ticks = _matched_ticks(
-        [(0, max(100 - run["info"]["min_transmission_percent"] for run in runs), "bottom"),
-         (0, max(run["info"]["max_cv_ppm"] for run in runs), "bottom")])
     median_style = {"linestyle": "none", "marker": "_", "markersize": 18,
                     "markeredgewidth": 3}
     scatter_average_style = {"linestyle": "none", "marker": "o", "markersize": 8,
                              "markerfacecolor": "white", "markeredgewidth": 2}
-    scatter_obscuration = [100 - run["scatter_average"]["transmission"]["value"]
-                           for run in runs]
-    scatter_cv = [run["scatter_average"]["cv_ppm"]["value"] for run in runs]
-    fig, ax_obs = plt.subplots(figsize=FIGURE_SIZE)
-    ax_cv = ax_obs.twinx()
-    for ax, peak_key, peak_time_key, median_key, scatter_values, label, color, \
-            axis_ticks in (
-            (ax_obs, "min_transmission_percent",
-             "time_of_min_transmission_s", "median_obscuration_percent",
-             scatter_obscuration, "Obscuration (%)", TRANSMISSION_COLOR,
-             obscuration_ticks),
-            (ax_cv, "max_cv_ppm", "time_of_max_cv_s",
-             "median_cv_ppm", scatter_cv, "Cv (ppm)", CV_COLOR, cv_ticks)):
-        peaks = [100 - run["info"][peak_key] if ax is ax_obs else run["info"][peak_key]
-                 for run in runs]
-        ax.plot([clock(run, run["info"][peak_time_key]) for run in runs], peaks,
-                color=color, **RUN_STYLE)
-        middles = [clock(run, run["time_s"][-1] / 2) for run in runs]
-        ax.plot(middles, [run["info"][median_key] for run in runs], color=color,
-                **median_style)
-        ax.plot(middles, scatter_values, color=color, **scatter_average_style)
-        _apply_ticks(ax, axis_ticks)
-        ax.set_ylabel(label, color=color)
-        ax.tick_params(axis="y", labelcolor=color)
+    middles = [clock(run, run["time_s"][-1] / 2) for run in runs]
+    quantities = {
+        "obscuration": {
+            "peak_times": [clock(run, run["info"]["time_of_min_transmission_s"])
+                           for run in runs],
+            "peaks": [100 - run["info"]["min_transmission_percent"] for run in runs],
+            "medians": [run["info"]["median_obscuration_percent"] for run in runs],
+            "scatter": [100 - run["scatter_average"]["transmission"]["value"]
+                        for run in runs],
+            "label": "Obscuration (%)", "color": TRANSMISSION_COLOR},
+        "cv": {
+            "peak_times": [clock(run, run["info"]["time_of_max_cv_s"]) for run in runs],
+            "peaks": [run["info"]["max_cv_ppm"] for run in runs],
+            "medians": [run["info"]["median_cv_ppm"] for run in runs],
+            "scatter": [run["scatter_average"]["cv_ppm"]["value"] for run in runs],
+            "label": "Cv (ppm)", "color": CV_COLOR},
+    }
 
-    _style_clock_axis(ax_obs, [run["start"] for run in runs])
-    _set_title(ax_obs, "Spraytec obscuration and volume concentration in time")
-    set_grid(ax_obs)
-    ax_cv.legend(handles=[
-        Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
-        Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
-               **median_style),
-        Line2D([], [], color="#444444", label=scatter_label,
-               **scatter_average_style),
-    ], loc="upper left")
+    # Ticks of each panel, matched between the obscuration and Cv axes: the upper
+    # panel from 0 to the highest peak, the lower one from 0 (or a negative value)
+    # to the highest median or scatter-averaged value
+    peak_ticks = _matched_ticks(
+        [(0, max(q["peaks"]), "bottom") for q in quantities.values()])
+    zoom_ticks = _matched_ticks(
+        [(min(0, np.nanmin(q["medians"] + q["scatter"])),
+          np.nanmax(q["medians"] + q["scatter"]), "bottom")
+         for q in quantities.values()])
+
+    fig, (ax_peak, ax_zoom) = plt.subplots(2, 1, figsize=(FIGURE_SIZE[0], 6),
+                                           sharex=True)
+    for ax_obs, panel_ticks in ((ax_peak, peak_ticks), (ax_zoom, zoom_ticks)):
+        ax_cv = ax_obs.twinx()
+        for ax, quantity, axis_ticks in zip((ax_obs, ax_cv), quantities.values(),
+                                            panel_ticks):
+            color = quantity["color"]
+            ax.plot(quantity["peak_times"], quantity["peaks"], color=color, **RUN_STYLE)
+            ax.plot(middles, quantity["medians"], color=color, **median_style)
+            ax.plot(middles, quantity["scatter"], color=color, **scatter_average_style)
+            _apply_ticks(ax, axis_ticks)
+            ax.set_ylabel(quantity["label"], color=color)
+            ax.tick_params(axis="y", labelcolor=color)
+        set_grid(ax_obs)
+        if ax_obs is ax_peak:
+            ax_cv.legend(handles=[
+                Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
+                Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
+                       **median_style),
+                Line2D([], [], color="#444444", label=scatter_label,
+                       **scatter_average_style),
+            ], loc="upper left")
+
+    # Only the lower panel has the time axis
+    ax_peak.tick_params(axis="x", which="both", labelbottom=False)
+    _style_clock_axis(ax_zoom, [run["start"] for run in runs])
+    _set_title(ax_peak, "Spraytec obscuration and volume concentration in time")
+    fig.align_ylabels([ax_peak, ax_zoom])
+    # Panels close together, but separate
+    fig.tight_layout(h_pad=0.6)
     saved.append(
-        _save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show))
+        _save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show, tight=False))
 
     # ----- 7b. Obscuration in time of all runs ------------------------------
     threshold_obscuration = 100 - TRANSMISSION_THRESHOLD_PERCENT

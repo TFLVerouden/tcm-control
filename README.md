@@ -477,7 +477,9 @@ The plots of all runs together are in the experiment folder.
 summary plots. For each run it shows the peak obscuration (100% minus the
 transmission) and peak Cv at the time they occurred, connected between runs, and
 the median of the samples below the threshold as a horizontal dash, and the
-scatter-averaged value as an open circle.
+scatter-averaged value as an open circle. It has two panels with the same content:
+the upper one covers the peaks, the lower one zooms in on the medians and
+scatter-averaged values; only the lower one has the time axis.
 `spraytec_obscuration_all_runs.pdf` overlays the obscuration of all runs in time,
 with the legend in one row at the top centre. Its y-axis runs to the first round tick
 above the highest peak (not matched to the Cv, as in the plot above). Its inset zooms
