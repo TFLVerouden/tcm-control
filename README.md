@@ -387,7 +387,10 @@ run as a transparent area and, as a black line, the average of all selected samp
 of the experiment pooled together (not the mean of the run averages). Both are
 number-weighted for a number distribution and Cv-weighted for a volume distribution.
 The three all-runs plots share one y-range, and the per-run average plots share
-another.
+another. With more than `MAX_RUNS_IN_COLOUR` (5) runs, the runs in the all-runs
+plots are no longer told apart: they are overlaid in one colour with some
+transparency, and share one legend entry. Titles of plots of a selection of samples
+state that selection on a smaller, italic second line.
 
 In `metadata.json`, `runtime.devices.spraytec.software_settings` holds the SprayTec
 settings in groups (`user_defined`, `experiment_settings`, `scattering_model`,

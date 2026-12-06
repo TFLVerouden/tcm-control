@@ -44,6 +44,7 @@ from tcm_utils.plot_style import (
     plot_binned_area,
     raise_axis_frame,
     set_grid,
+    set_title_with_subtitle,
     use_tcm_poster_style,
 )
 
@@ -94,8 +95,13 @@ CV_COLOR = DISTRIBUTION_COLORS[1]
 PRE_COUGH_COLOR = "#e8e8e8"
 ARRIVAL_STYLE = {"color": "#444444", "linestyle": ":", "linewidth": 2}
 
-# Plots of all runs together: one shade per run, darker for later runs
+# Plots of all runs together: one shade per run, darker for later runs. With more
+# runs than MAX_RUNS_IN_COLOUR, all runs get the darkest shade and are overlaid with
+# the given transparency (lines, filled areas), without a legend entry per run
 RUN_SHADES = (0.35, 1.0)
+MAX_RUNS_IN_COLOUR = 5
+OVERLAY_LINE_ALPHA = 0.3
+OVERLAY_AREA_ALPHA = 0.1
 
 # Inset of the obscuration of all runs: the time range holds this fraction of the
 # obscuration above the threshold (summed over all runs), and the y-range is set
@@ -311,16 +317,12 @@ def _round_out_to_ticks(ax, low: float, high: float, max_intervals: int = 4) -> 
 
 
 def _set_title(ax, title: str, subtitle: str | None = None) -> None:
-    """Set the title, with an optional second line in a smaller font (for example
-    the selection of samples)."""
+    """Set the title, with an optional second line in a smaller, italic font (for
+    example the selection of samples)."""
     if subtitle is None:
         ax.set_title(title)
-        return
-    # The empty second line of the title makes room for the subtitle
-    ax.set_title(f"{title}\n")
-    ax.annotate(subtitle, xy=(0.5, 1), xycoords="axes fraction",
-                xytext=(0, plt.rcParams["axes.titlepad"]), textcoords="offset points",
-                ha="center", va="bottom", fontsize="small")
+    else:
+        set_title_with_subtitle(ax, title, subtitle)
 
 
 def _style_clock_axis(ax, times: list[datetime]) -> None:
@@ -502,7 +504,10 @@ def number_concentration_per_cm3(run: dict) -> np.ndarray:
 
 
 def _run_shades(cmap, nr_runs: int) -> list[str]:
-    """Return one shade of ``cmap`` per run, darker for later runs."""
+    """Return one shade of ``cmap`` per run, darker for later runs. With more than
+    MAX_RUNS_IN_COLOUR runs, all runs get the darkest shade."""
+    if nr_runs > MAX_RUNS_IN_COLOUR:
+        return [to_hex(cmap(RUN_SHADES[1]))] * nr_runs
     return [to_hex(cmap(f)) for f in np.linspace(*RUN_SHADES, nr_runs)]
 
 
@@ -521,8 +526,8 @@ def _plot_average_distributions(
     """Plot averaged distributions on a linear and on a logarithmic y-axis.
 
     Each curve is a dict with "values" (per bin), "color", and optionally
-    "linewidth", "linestyle" and "filled" (a transparent area without outline, as
-    ``plot_binned_area`` draws it). The log version is saved in ``log_dir``, with
+    "linewidth", "linestyle", "filled" (a transparent area without outline, as
+    ``plot_binned_area`` draws it) and "alpha" (of a filled area). The log version is saved in ``log_dir``, with
     "_log" added to the name.
     """
     saved = []
@@ -545,7 +550,8 @@ def _plot_average_distributions(
         for curve in curves:
             if curve.get("filled"):
                 plot_binned_area(ax, bin_edges_um, curve["values"], color=curve["color"],
-                                 white_underlay=False, outline=False)
+                                 alpha=curve.get("alpha", 0.25), white_underlay=False,
+                                 outline=False)
             else:
                 ax.stairs(curve["values"], bin_edges_um, color=curve["color"],
                           linewidth=curve.get("linewidth", 2),
@@ -1056,12 +1062,18 @@ def process_spraytec_experiment(
     # ----- 7b. Obscuration in time of all runs ------------------------------
     threshold_obscuration = 100 - TRANSMISSION_THRESHOLD_PERCENT
     run_colors = _run_shades(SCATTERING_CMAP, len(runs))
+    # With many runs, they are overlaid in one colour and share one legend entry
+    overlay = len(runs) > MAX_RUNS_IN_COLOUR
+    line_alpha = OVERLAY_LINE_ALPHA if overlay else 1
     fig, ax = plt.subplots(figsize=(FIGURE_SIZE[0], FIGURE_SIZE[1] + 0.5))
     ax.axhline(threshold_obscuration, color="#444444", linestyle="--", linewidth=1.5,
                label=threshold_text)
-    for run, color in zip(runs, run_colors):
+    for i, (run, color) in enumerate(zip(runs, run_colors)):
+        label = run["label"].capitalize()
+        if overlay:
+            label = f"Individual runs ({len(runs)})" if i == 0 else "_nolegend_"
         ax.plot(run["time_s"], 100 - run["transmission"], color=color, linewidth=1.5,
-                label=run["label"].capitalize())
+                alpha=line_alpha, label=label)
     _apply_ticks(ax, obscuration_ticks)
     ax.set_ylabel("Obscuration (%)")
     _style_time_axis(ax, limits["t_max_s"])
@@ -1070,6 +1082,9 @@ def process_spraytec_experiment(
     # Horizontal legend centred below the axes
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=len(runs) + 1,
               frameon=False)
+    if overlay:
+        for line in ax.get_legend().get_lines():
+            line.set_alpha(1)
 
     # Inset on the part where the spray passes. Time range: the central
     # INSET_OBSCURATION_FRACTION of the obscuration above the threshold, summed
@@ -1092,7 +1107,7 @@ def process_spraytec_experiment(
                       linewidth=1)
         for run, color in zip(runs, run_colors):
             inset.plot(run["time_s"], 100 - run["transmission"], color=color,
-                       linewidth=1.2)
+                       linewidth=1.2, alpha=line_alpha)
         inset.set_ylim(0, inset_top * 1.05)
         inset.tick_params(labelsize="small")
         _style_time_axis(inset, t_end + margin, t_start - margin, nbins=4)
@@ -1109,19 +1124,26 @@ def process_spraytec_experiment(
         samples_text = (f"All {nr_samples} samples" if tag == "all_samples"
                         else f"{nr_samples} samples, {selection_texts[tag]}")
         colors = _run_shades(DISTRIBUTION_CMAP, len(tag_runs))
+        # With many runs, they are overlaid in one colour and share one legend entry
+        overlay = len(tag_runs) > MAX_RUNS_IN_COLOUR
+        area_alpha = OVERLAY_AREA_ALPHA if overlay else 0.25
         curves = [{"values": run["averages"][tag][summary_weighting],
-                   "color": color, "filled": True}
+                   "color": color, "filled": True, "alpha": area_alpha}
                   for run, color in zip(tag_runs, colors)]
         curves.append({"values": experiment_average, "color": "#000000"})
+        run_handles = [Patch(facecolor=to_rgba(color, 0.25), edgecolor="none",
+                             label=run["label"].capitalize())
+                       for run, color in zip(tag_runs, colors)]
+        if overlay:
+            run_handles = [Patch(facecolor=to_rgba(colors[0], 0.25), edgecolor="none",
+                                 label=f"Individual runs ({len(tag_runs)})")]
         saved += _plot_average_distributions(
             curves, tag_runs[0]["bin_edges_um"],
             f"{dist_name} per bin (%)",
             f"{summary_weighting} average {dist_name.lower()} distribution, all runs",
             samples_text,
             limits["all_runs_distribution_max"],
-            [Patch(facecolor=to_rgba(color, 0.25), edgecolor="none",
-                   label=run["label"].capitalize())
-             for run, color in zip(tag_runs, colors)]
+            run_handles
             + [Line2D([], [], color="#000000", linewidth=2,
                       label="All (pooled)")],
             output_dir / f"spraytec_average_distribution_all_runs_{tag}.pdf",
