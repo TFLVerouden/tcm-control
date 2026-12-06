@@ -260,7 +260,7 @@ In PIV mode, the pre-run window is completed before the seeding air is turned on
 and the post-run window before the nebuliser chamber is flushed and the channel is
 cleaned. Any seeding within these windows is counted too, as it is by the SprayTec.
 The shared steps around a cough are in `ops_recording.py`.
-Plotting code lives in `post_processing/size_distribution_plots.py`, which can
+Plotting code lives in `post_processing/ops_processing.py`, which can
 also be run directly to view an existing ops file. Its
 `plot_ops_counts_in_time()` plots the total count over all bins in time for one
 or multiple `ops<N>.csv` files; after each run, all OPS units are plotted together

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from tcm_control.devices import OpticalParticleSizer
-from tcm_control.post_processing.size_distribution_plots import (
+from tcm_control.post_processing.ops_processing import (
     plot_accumulated_ops_size_distribution,
     plot_ops_counts_in_time,
 )
