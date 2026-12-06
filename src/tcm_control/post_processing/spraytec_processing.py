@@ -477,14 +477,15 @@ def _plot_average_distributions(
     y_max: float,
     legend_handles: list,
     path: Path,
+    log_dir: Path,
     show: bool,
 ) -> list[Path]:
     """Plot averaged distributions on a linear and on a logarithmic y-axis.
 
     Each curve is a dict with "values" (per bin), "color", and optionally
     "linewidth", "linestyle" and "filled" (a transparent area without outline, as
-    ``plot_binned_area`` draws it). The log version is saved next to the linear one
-    with "_log" added to the name.
+    ``plot_binned_area`` draws it). The log version is saved in ``log_dir``, with
+    "_log" added to the name.
     """
     saved = []
     for log in (False, True):
@@ -518,8 +519,8 @@ def _plot_average_distributions(
         ax.set_title(title, fontsize="medium")
         set_grid(ax)
         ax.legend(handles=legend_handles)
-        name = path.name if not log else f"{path.stem}_log{path.suffix}"
-        saved.append(_save(fig, path.with_name(name), show))
+        log_path = log_dir / f"{path.stem}_log{path.suffix}"
+        saved.append(_save(fig, log_path if log else path, show))
     return saved
 
 
@@ -592,7 +593,7 @@ def process_spraytec_experiment(
     threshold_text = f"T < {TRANSMISSION_THRESHOLD_PERCENT:g} %"
     threshold_tag = f"T_below_{TRANSMISSION_THRESHOLD_PERCENT:g}"
     selection_texts = {threshold_tag: threshold_text,
-                       "above_background": "scattering above light background",
+                       "above_background": "scattering > light background",
                        "all_samples": "all samples"}
     for run in runs:
         run["number_cm3"] = number_concentration_per_cm3(run)
@@ -604,6 +605,7 @@ def process_spraytec_experiment(
             "above_background": run["summed_scattering"] > run["summed_light_background"],
             "all_samples": np.ones(len(run["time_s"]), dtype=bool),
         }
+        run["obscuration"] = 100 - run["transmission"]
         spray = run["selections"][threshold_tag]
         if not spray.any():
             print(f"WARNING: No samples in {run['name']} with a transmission below "
@@ -637,7 +639,7 @@ def process_spraytec_experiment(
                   "PRE_COUGH_WINDOW_S if the cough arrives earlier.")
         run["pre_cough"] = {
             f"{key}_{stat}": func(run[key][pre_cough])
-            for key in ("transmission", "summed_scattering", "cv_ppm")
+            for key in ("obscuration", "summed_scattering", "cv_ppm")
             for stat, func in (("mean", np.nanmean), ("std", np.nanstd))}
 
         # Arrival of the cough: the first sample after the pre-cough window whose
@@ -649,17 +651,20 @@ def process_spraytec_experiment(
         run["arrival_s"] = (float(run["time_s"][np.argmax(arrived)])
                             if spray.any() and arrived.any() else np.nan)
 
-    # All samples of the experiment that see the spray, pooled and averaged together
-    # (so not the mean of the run averages)
+    # Average of all runs together, for each selection: all selected samples of all
+    # runs pooled (so not the mean of the run averages). A number distribution is
+    # weighted by number, a volume distribution by Cv
+    weight_key = "number_cm3" if dist_letter == "n" else "cv_ppm"
+    experiment_averages = {}
+    for tag in selection_texts:
+        tag_runs = [run for run in runs if run["averages"][tag] is not None]
+        if tag_runs:
+            experiment_averages[tag] = _weighted_average(
+                np.concatenate([run["distribution"][run["selections"][tag]]
+                                for run in tag_runs]),
+                np.concatenate([run[weight_key][run["selections"][tag]]
+                                for run in tag_runs]))
     averaged_runs = [run for run in runs if run["averages"][threshold_tag] is not None]
-    experiment_average = None
-    if averaged_runs:
-        weight_key = "number_cm3" if dist_letter == "n" else "cv_ppm"
-        experiment_average = _weighted_average(
-            np.concatenate([run["distribution"][run["selections"][threshold_tag]]
-                            for run in averaged_runs]),
-            np.concatenate([run[weight_key][run["selections"][threshold_tag]]
-                            for run in averaged_runs]))
 
     # --------------------------------------------------------------------------
     # 3. Ranges shared by all runs
@@ -678,8 +683,11 @@ def process_spraytec_experiment(
     average_distributions = [a for run in runs for averages in run["averages"].values()
                              if averages is not None for a in averages.values()]
     summed_scattering = np.concatenate([run["summed_scattering"] for run in runs])
-    if experiment_average is not None:
-        average_distributions.append(experiment_average)
+    # The all-runs plots show each run's average (with the summary weighting) and the
+    # pooled average of each selection
+    all_runs_distributions = list(experiment_averages.values()) + [
+        run["averages"][tag][summary_weighting]
+        for run in runs for tag in experiment_averages if run["averages"][tag] is not None]
     limits = {
         "t_max_s": span("time_s")[1],
         "transmission": (min(span("transmission")[0], TRANSMISSION_THRESHOLD_PERCENT), 100),
@@ -699,6 +707,8 @@ def process_spraytec_experiment(
                                np.nanmax(average_scattering) if averaged_runs else 10),
         "average_distribution_max": max((np.nanmax(a) for a in average_distributions),
                                         default=1),
+        "all_runs_distribution_max": max((np.nanmax(a) for a in all_runs_distributions),
+                                         default=1),
         "light_background": (np.nanmin(light_backgrounds[light_backgrounds > 0]),
                              np.nanmax(light_backgrounds)),
         "dark_background_max": max(
@@ -905,7 +915,7 @@ def process_spraytec_experiment(
                 limits["average_distribution_max"],
                 [Line2D([], [], color=color, linewidth=2, label=label)
                  for label, color in weight_colors.items()],
-                out_dir / f"spraytec_average_distribution_{tag}.pdf", show)
+                out_dir / f"spraytec_average_distribution_{tag}.pdf", meta_dir, show)
 
         # ----- 5g. Average scattering of the samples below the threshold -------
         if run["average_scattering"] is None:
@@ -1053,29 +1063,31 @@ def process_spraytec_experiment(
         ax.indicate_inset_zoom(inset, edgecolor="#444444")
     saved.append(_save(fig, output_dir / "spraytec_obscuration_all_runs.pdf", show))
 
-    # ----- 7c. Average distribution of all runs -------------------------------
-    if experiment_average is not None:
-        nr_samples = sum(int(run["selections"][threshold_tag].sum())
-                         for run in averaged_runs)
-        # Each run as a transparent area; the pooled average of all samples of all
-        # runs (not the mean of the run averages) as a black line
-        colors = _run_shades(DISTRIBUTION_CMAP, len(averaged_runs))
-        curves = [{"values": run["averages"][threshold_tag][summary_weighting],
+    # ----- 7c. Average distribution of all runs, per selection --------------
+    # Each run as a transparent area; the pooled average of all selected samples of
+    # all runs (not the mean of the run averages) as a black line
+    for tag, experiment_average in experiment_averages.items():
+        tag_runs = [run for run in runs if run["averages"][tag] is not None]
+        nr_samples = sum(int(run["selections"][tag].sum()) for run in tag_runs)
+        samples_text = (f"all {nr_samples} samples" if tag == "all_samples"
+                        else f"{nr_samples} samples, {selection_texts[tag]}")
+        colors = _run_shades(DISTRIBUTION_CMAP, len(tag_runs))
+        curves = [{"values": run["averages"][tag][summary_weighting],
                    "color": color, "filled": True}
-                  for run, color in zip(averaged_runs, colors)]
+                  for run, color in zip(tag_runs, colors)]
         curves.append({"values": experiment_average, "color": "#000000"})
         saved += _plot_average_distributions(
-            curves, averaged_runs[0]["bin_edges_um"],
+            curves, tag_runs[0]["bin_edges_um"],
             f"{dist_name} per bin (%)",
-            f"{summary_weighting} average {dist_name.lower()} distribution "
-            f"({nr_samples} samples with {threshold_text})",
-            limits["average_distribution_max"],
+            f"{summary_weighting} average, all runs "
+            f"({samples_text})",
+            limits["all_runs_distribution_max"],
             [Patch(facecolor=to_rgba(color, 0.25), edgecolor="none", label=run["name"])
-             for run, color in zip(averaged_runs, colors)]
+             for run, color in zip(tag_runs, colors)]
             + [Line2D([], [], color="#000000", linewidth=2,
                       label="All runs (pooled samples)")],
-            output_dir / f"spraytec_average_distribution_all_runs_{threshold_tag}.pdf",
-            show)
+            output_dir / f"spraytec_average_distribution_all_runs_{tag}.pdf",
+            experiment_spraytec_dir, show)
 
     # ----- 7d. Pre-cough values and arrival time of all runs ----------------
     # Mean and standard deviation (error bars) of the pre-cough samples of each
@@ -1083,14 +1095,14 @@ def process_spraytec_experiment(
     fig, axes = plt.subplots(4, 1, figsize=(10, 10), sharex=True)
     starts = [run["start"] for run in runs]
     for ax, key, label, color in (
-            (axes[0], "transmission", "Transmission (%)", TRANSMISSION_COLOR),
+            (axes[0], "obscuration", "Obscuration (%)", TRANSMISSION_COLOR),
             (axes[1], "summed_scattering", "Summed scattering", SCATTERING_COLORS[2]),
             (axes[2], "cv_ppm", "Cv (ppm)", CV_COLOR)):
         ax.errorbar(starts, [run["pre_cough"][f"{key}_mean"] for run in runs],
                     yerr=[run["pre_cough"][f"{key}_std"] for run in runs],
                     color=color, capsize=4, **RUN_STYLE)
         ax.set_ylabel(label, color=color)
-        # Plain tick labels (e.g. 100.05 instead of 0.05 + 1e2)
+        # Plain tick labels (e.g. 0.05 instead of 5 x 1e-2)
         ax.ticklabel_format(axis="y", useOffset=False)
         set_grid(ax)
     axes[3].plot(starts, [run["arrival_s"] * 1000 for run in runs], color="#444444",
@@ -1104,8 +1116,7 @@ def process_spraytec_experiment(
     _style_clock_axis(axes[3], starts)
     axes[0].set_title(f"SprayTec before the cough (first {PRE_COUGH_WINDOW_S * 1000:g} ms; "
                       "mean and std) and arrival time of the cough", fontsize="medium")
-    saved.append(_save(fig, experiment_spraytec_dir / "spraytec_pre_cough_arrival.pdf",
-                       show))
+    saved.append(_save(fig, output_dir / "spraytec_pre_cough_arrival.pdf", show))
 
     # --------------------------------------------------------------------------
     # 8. Settings and run information in metadata.json

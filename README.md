@@ -303,21 +303,25 @@ experiment_dir/
 |-- metadata.json                       (SprayTec settings added, see below)
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
-|-- spraytec_average_distribution_all_runs_T_below_99.5.pdf  (and _log.pdf)
+|-- spraytec_pre_cough_arrival.pdf
+|-- spraytec_average_distribution_all_runs_T_below_99.5.pdf
+|-- spraytec_average_distribution_all_runs_above_background.pdf
+|-- spraytec_average_distribution_all_runs_all_samples.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
 |   |-- spraytec_background_light.pdf
 |   |-- spraytec_background_dark.pdf
-|   `-- spraytec_pre_cough_arrival.pdf
+|   `-- spraytec_average_distribution_all_runs_<selection>_log.pdf
 `-- run1/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
     |-- spraytec_distribution_in_time.pdf
-    |-- spraytec_average_distribution_T_below_99.5.pdf      (and _log.pdf)
-    |-- spraytec_average_distribution_above_background.pdf  (and _log.pdf)
-    |-- spraytec_average_distribution_all_samples.pdf       (and _log.pdf)
+    |-- spraytec_average_distribution_T_below_99.5.pdf
+    |-- spraytec_average_distribution_above_background.pdf
+    |-- spraytec_average_distribution_all_samples.pdf
     `-- spraytec/
         |-- spraytec_<timestamp>.csv    (the export itself)
+        |-- spraytec_average_distribution_<selection>_log.pdf
         |-- spraytec_percentiles_moments.pdf
         |-- spraytec_below_10um_span.pdf
         |-- spraytec_scattering_in_time.pdf
@@ -330,7 +334,7 @@ in its own plot:
 
 - `T_below_99.5`: samples with a transmission below `TRANSMISSION_THRESHOLD_PERCENT`
   (99.5 %). This is the main selection: the averaged scattering, the medians and
-  the plots of all runs use it. The threshold is part of the file names and titles.
+  the obscuration plots use it. The threshold is part of the file names and titles.
 - `above_background`: samples whose scattering, summed over detectors 1-36, is above
   the summed light background. This also catches thin spray that hardly lowers the
   transmission, mostly in the tail of the cough.
@@ -338,7 +342,7 @@ in its own plot:
 
 **Pre-cough values and arrival time.** The samples in the first
 `PRE_COUGH_WINDOW_S` (80 ms) are taken before the cough reaches the measurement
-volume. Their mean and standard deviation of the transmission, summed scattering
+volume. Their mean and standard deviation of the obscuration, summed scattering
 and Cv are stored per run. The cough arrives at the first later sample whose summed
 scattering is more than `ARRIVAL_NR_STD` (5) standard deviations above the pre-cough
 mean. The arrival time is only reported for runs with samples below the transmission
@@ -346,7 +350,7 @@ threshold, otherwise a noise peak would be reported. A warning is printed if sam
 below the threshold fall inside the pre-cough window. `spraytec_transmission_cv.pdf`
 shades the pre-cough window and marks the arrival. `spraytec_summed_scattering.pdf`
 shows the summed scattering with the light-background and arrival levels.
-`spraytec_pre_cough_arrival.pdf` shows the pre-cough values (with the standard
+`spraytec_pre_cough_arrival.pdf` (experiment folder) shows the pre-cough values (with the standard
 deviation as error bars) and the arrival time of all runs in clock time, to show
 drift of the laser, background or windows during the experiment.
 
@@ -361,7 +365,8 @@ gets the same number of intervals (4 or 6), so the gridlines match.
 
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
-(the log axis spans `LOG_DISTRIBUTION_DECADES` decades). The number concentration is
+(the log axis spans `LOG_DISTRIBUTION_DECADES` decades; the log versions are in the
+`spraytec` subfolder). The number concentration is
 Cv divided by the mean droplet volume, both from the binned distribution (bin
 centres are the geometric mean of the edges). The averaged scattering is shown
 unweighted and Cv-weighted, with the light background.
@@ -375,11 +380,13 @@ the median of the samples below the threshold as a horizontal dash.
 Its inset zooms in on the passing spray: the time range holds the central
 `INSET_OBSCURATION_FRACTION` (98 %) of the obscuration above the threshold, summed
 over all runs, plus a 10 % margin. The height is set by the second-highest peak, so
-one outlier run is cut off. `spraytec_average_distribution_all_runs_...` shows the
-average distribution of each run as a transparent area. It also shows, as a black
-line, the average of all samples below the threshold of the experiment pooled
-together (not the mean of the run averages). Both are number-weighted for a number
-distribution and Cv-weighted for a volume distribution.
+one outlier run is cut off. `spraytec_average_distribution_all_runs_<selection>.pdf`
+exists for each of the three selections. It shows the average distribution of each
+run as a transparent area and, as a black line, the average of all selected samples
+of the experiment pooled together (not the mean of the run averages). Both are
+number-weighted for a number distribution and Cv-weighted for a volume distribution.
+The three all-runs plots share one y-range, and the per-run average plots share
+another.
 
 In `metadata.json`, `runtime.devices.spraytec.software_settings` holds the SprayTec
 settings in groups (`user_defined`, `experiment_settings`, `scattering_model`,
