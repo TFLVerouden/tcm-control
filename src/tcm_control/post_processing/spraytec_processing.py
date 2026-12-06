@@ -37,11 +37,8 @@ import numpy as np
 import pandas as pd
 from matplotlib.colors import LogNorm, Normalize, to_hex, to_rgba
 from matplotlib.dates import AutoDateLocator, DateFormatter
-from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-from matplotlib.textpath import TextPath
-from matplotlib.transforms import Bbox
 from matplotlib.ticker import FixedLocator, MaxNLocator, MultipleLocator
 from natsort import natsorted
 
@@ -49,7 +46,9 @@ from tcm_control.logger import write_run_metadata
 from tcm_control.post_processing.metadata_summary_plots import RUN_STYLE
 from tcm_utils.file_dialogs import pick_file, pick_folder
 from tcm_utils.plot_style import (
+    annotate_cut_off_bins,
     append_unit_to_last_ticklabel,
+    max_without_peaks,
     plot_binned_area,
     raise_axis_frame,
     set_grid,
@@ -691,165 +690,6 @@ def _run_shades(cmap, nr_runs: int) -> list[str]:
     return [to_hex(cmap(f)) for f in np.linspace(*RUN_SHADES, nr_runs)]
 
 
-def _max_without_peaks(distributions: list[np.ndarray]) -> float:
-    """Return the largest bin value of the distributions, leaving out the peaks
-    that are cut off: bins above PEAK_CUTOFF_PERCENT, and single-bin peaks (bins more
-    than SINGLE_BIN_PEAK_FACTOR times as high as both neighbours).
-    """
-    highest = 0.0
-    for values in distributions:
-        values = np.nan_to_num(values)
-        neighbours = np.maximum(np.r_[0, values[:-1]], np.r_[values[1:], 0])
-        regular = values[(values <= SINGLE_BIN_PEAK_FACTOR * neighbours)
-                         & (values <= PEAK_CUTOFF_PERCENT)]
-        if regular.size:
-            highest = max(highest, float(regular.max()))
-    return highest if highest > 0 else 1.0
-
-
-def _label_cut_off_peaks(ax, values: np.ndarray, bin_edges_um: np.ndarray, color: str,
-                         obstacles: list, linewidth: float = 0.0, horizontal: bool = False,
-                         inside_color=None) -> None:
-    """Mark each bin that sticks out of the axes with an arrow in the bin, pointing
-    to the edge of the frame, and print its value.
-
-    The value goes beside the peak, against the edge of the frame, in the font size
-    of the subtitles and in ``color``: a single peak gets it on its low side (left,
-    or below with ``horizontal``), the two bins of a double peak each on their outer
-    side. That needs room: no curve of ``obstacles`` (values per bin) and no legend
-    under the text. Without room, the value goes in the bin under the arrow, in bold,
-    as large as fits between the outlines (``linewidth`` in points), in
-    ``inside_color`` (one colour, or one per bin; default ``color``).
-
-    With ``horizontal``, the bins run along the y-axis and the values along the
-    x-axis (as in the side panel of the distribution in time). Call this once the
-    axes have their final size, limits and legend.
-    """
-    # ------------------------------------------------------------------
-    # Positions in display units (pixels), and what is in the way
-    # ------------------------------------------------------------------
-    top = ax.get_xlim()[1] if horizontal else ax.get_ylim()[1]
-    points_per_pixel = 72 / ax.figure.dpi
-    pad_points = 3
-    pad = pad_points / points_per_pixel
-    renderer = ax.figure.canvas.get_renderer()
-    frame = ax.get_window_extent(renderer)
-    legend = ax.get_legend()
-    legend_box = legend.get_window_extent(renderer) if legend is not None else None
-    bin_axis, value_axis = (1, 0) if horizontal else (0, 1)
-
-    def to_display(positions, axis):
-        """Display coordinate (along ``axis``) of data positions along that axis."""
-        points = np.zeros((len(positions), 2))
-        points[:, axis] = positions
-        points[:, 1 - axis] = 1  # any valid value on the other axis
-        return ax.transData.transform(points)[:, axis]
-
-    edges_px = to_display(bin_edges_um, bin_axis)
-    obstacles_px = [to_display(np.nan_to_num(np.asarray(o, float)), value_axis)
-                    for o in obstacles]
-    side_font = FontProperties(size="small")
-
-    cut = set(np.flatnonzero(np.nan_to_num(values) > top).tolist())
-    for i in sorted(cut):
-        label = f"{values[i]:.0f}"
-        centre = np.sqrt(bin_edges_um[i] * bin_edges_um[i + 1])
-        in_bin_color = inside_color if inside_color is not None else color
-        in_bin_color = in_bin_color if isinstance(in_bin_color, str) else in_bin_color[i]
-
-        # Font size of a label in the bin: as large as fits between the outlines
-        bin_size = abs(edges_px[i + 1] - edges_px[i]) * points_per_pixel
-        extents = TextPath((0, 0), label, size=1,
-                           prop=FontProperties(weight="bold")).get_extents()
-        label_size = extents.height if horizontal else extents.width
-        fontsize = min(0.85 * (bin_size - linewidth) / label_size,
-                       FontProperties(size="x-small").get_size())
-        arrow_length = 1.6 * fontsize
-        arrow = {"arrowstyle": "-|>", "color": in_bin_color, "linewidth": 0.6,
-                 "mutation_scale": fontsize, "shrinkA": 1, "shrinkB": 0}
-
-        # ------------------------------------------------------------------
-        # Beside the peak: on the low side of a single peak or of the low bin of
-        # a pair, on the high side of the high bin of a pair
-        # ------------------------------------------------------------------
-        side = None
-        if i + 1 not in cut:
-            side = "high" if i - 1 in cut else "low"
-        elif i - 1 not in cut:
-            side = "low"
-        room = False
-        if side is not None:
-            # The text box in display units: along the bin axis next to the bin,
-            # along the value axis against the edge of the frame
-            text_extents = TextPath((0, 0), label, prop=side_font).get_extents()
-            along_bins = (text_extents.height if horizontal else text_extents.width + 1)
-            along_values = (text_extents.width + 1 if horizontal
-                            else side_font.get_size_in_points())
-            along_bins, along_values = along_bins / points_per_pixel, along_values / points_per_pixel
-            if side == "low":
-                bins_span = (min(edges_px[i], edges_px[i + 1]) - pad - along_bins,
-                             min(edges_px[i], edges_px[i + 1]) - pad)
-            else:
-                bins_span = (max(edges_px[i], edges_px[i + 1]) + pad,
-                             max(edges_px[i], edges_px[i + 1]) + pad + along_bins)
-            frame_end = frame.x1 if horizontal else frame.y1
-            values_span = (frame_end - pad - along_values, frame_end - pad)
-            box = (Bbox.from_extents(values_span[0], bins_span[0], values_span[1], bins_span[1])
-                   if horizontal else
-                   Bbox.from_extents(bins_span[0], values_span[0], bins_span[1], values_span[1]))
-
-            # Room: inside the frame, clear of the legend, and every curve in the
-            # bins under the text stays below it (with a margin for the line width)
-            frame_start = frame.y0 if horizontal else frame.x0
-            frame_stop = frame.y1 if horizontal else frame.x1
-            room = frame_start <= bins_span[0] and bins_span[1] <= frame_stop
-            if room and legend_box is not None:
-                room = not box.overlaps(legend_box)
-            if room:
-                low_px, high_px = np.minimum(edges_px[:-1], edges_px[1:]), \
-                    np.maximum(edges_px[:-1], edges_px[1:])
-                under = (low_px < bins_span[1]) & (high_px > bins_span[0])
-                margin = 2 / points_per_pixel
-                room = all(np.all(o[under] < values_span[0] - margin) for o in obstacles_px)
-
-        # ------------------------------------------------------------------
-        # Draw: the arrow in the bin, and the value beside it or in the bin
-        # ------------------------------------------------------------------
-        if horizontal:
-            bin_xy, bin_coords, arrow_offset = (1, centre), ax.get_yaxis_transform(), \
-                (-arrow_length, 0)
-        else:
-            bin_xy, bin_coords, arrow_offset = (centre, 1), ax.get_xaxis_transform(), \
-                (0, -arrow_length)
-        if room:
-            ax.annotate("", xy=bin_xy, xycoords=bin_coords, xytext=arrow_offset,
-                        textcoords="offset points", arrowprops=arrow, zorder=6,
-                        annotation_clip=False)
-            edge = bin_edges_um[i] if side == "low" else bin_edges_um[i + 1]
-            if horizontal:
-                ax.annotate(label, xy=(1, edge), xycoords=ax.get_yaxis_transform(),
-                            xytext=(-pad_points, -pad_points if side == "low" else pad_points),
-                            textcoords="offset points", ha="right",
-                            va="top" if side == "low" else "bottom", fontsize="small",
-                            color=color, zorder=6, annotation_clip=False)
-            else:
-                ax.annotate(label, xy=(edge, 1), xycoords=ax.get_xaxis_transform(),
-                            xytext=(-pad_points if side == "low" else pad_points, -pad_points),
-                            textcoords="offset points",
-                            ha="right" if side == "low" else "left", va="top",
-                            fontsize="small", color=color, zorder=6, annotation_clip=False)
-        elif horizontal:
-            ax.annotate(label, xy=bin_xy, xycoords=bin_coords, xytext=arrow_offset,
-                        textcoords="offset points", ha="right", va="center_baseline",
-                        fontsize=fontsize, fontweight="bold", color=in_bin_color,
-                        arrowprops=arrow, zorder=6, annotation_clip=False)
-        else:
-            ax.annotate(label, xy=bin_xy, xycoords=bin_coords, xytext=arrow_offset,
-                        textcoords="offset points", ha="center", va="top",
-                        fontsize=fontsize, fontweight="bold", color=in_bin_color,
-                        arrowprops=arrow, zorder=6, annotation_clip=False)
-
-
 def _plot_average_distributions(
     curves: list[dict],
     bin_edges_um: np.ndarray,
@@ -870,8 +710,8 @@ def _plot_average_distributions(
     ``plot_binned_area`` draws it) and "alpha" (of a filled area). The log version
     is saved in ``log_dir``, with "_log" added to the name; with ``log_only``, only
     the log version is made. ``y_max`` should leave out the peaks that are cut off
-    (see ``_max_without_peaks``): bins above the top of the axis are cut off, with
-    their value printed (see ``_label_cut_off_peaks``). The plot area is at
+    (see ``max_without_peaks``): bins above the top of the axis are cut off, with
+    their value printed (see ``annotate_cut_off_bins``). The plot area is at
     AVERAGE_AXES_RECT in every figure.
     """
     saved = []
@@ -912,9 +752,9 @@ def _plot_average_distributions(
 
         # Bins that are cut off at the top: their value in the colour of the curve
         for curve in curves:
-            _label_cut_off_peaks(ax, curve["values"], bin_edges_um, curve["color"],
-                                 [other["values"] for other in curves],
-                                 linewidth=curve.get("linewidth", 2))
+            annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
+                                  obstacles=[other["values"] for other in curves],
+                                  linewidth=curve.get("linewidth", 2))
         log_path = log_dir / f"{path.stem}_log{path.suffix}"
         saved.append(_save(fig, log_path if log else path, show, tight=False))
     return saved
@@ -1219,10 +1059,14 @@ def process_spraytec_experiment(
         "average_scattering": (np.nanmin(average_scattering[average_scattering > 0]),
                                np.nanmax(average_scattering)),
         # Peaks are cut off instead of setting the y-range
-        "average_distribution_max": {kind: _max_without_peaks(average_distributions[kind])
-                                     for kind in DISTRIBUTION_KINDS},
-        "all_runs_distribution_max": {kind: _max_without_peaks(all_runs_distributions[kind])
-                                      for kind in DISTRIBUTION_KINDS},
+        "average_distribution_max": {
+            kind: max_without_peaks(average_distributions[kind], cutoff=PEAK_CUTOFF_PERCENT,
+                                    single_bin_factor=SINGLE_BIN_PEAK_FACTOR)
+            for kind in DISTRIBUTION_KINDS},
+        "all_runs_distribution_max": {
+            kind: max_without_peaks(all_runs_distributions[kind], cutoff=PEAK_CUTOFF_PERCENT,
+                                    single_bin_factor=SINGLE_BIN_PEAK_FACTOR)
+            for kind in DISTRIBUTION_KINDS},
         "light_background": (np.nanmin(light_backgrounds[light_backgrounds > 0]),
                              np.nanmax(light_backgrounds)),
         "dark_background_max": max(
@@ -1274,7 +1118,7 @@ def process_spraytec_experiment(
             else:
                 ax.set_ylim(0, limits["dark_background_max"] * 1.05)
             plot_binned_area(ax, detector_edges, row.iloc[1:-1].to_numpy(float),
-                             color=color)
+                             color=color, outline_linewidth=2.0)
             ax.set_xlim(0.5, NR_DETECTORS + 0.5)
             ax.xaxis.set_major_locator(MultipleLocator(5))
             ax.set_xlabel("Detector")
@@ -1481,9 +1325,9 @@ def process_spraytec_experiment(
             # the bar in white on the dark bars and dark on the light ones
             label_colors = ["#ffffff" if distribution_norm(value) > 0.5
                             else DISTRIBUTION_COLORS[-1] for value in scatter_distribution]
-            _label_cut_off_peaks(ax_side, scatter_distribution, run["bin_edges_um"],
-                                 DISTRIBUTION_COLORS[-1], [scatter_distribution],
-                                 linewidth=1.5, horizontal=True, inside_color=label_colors)
+            annotate_cut_off_bins(ax_side, scatter_distribution, run["bin_edges_um"],
+                                  DISTRIBUTION_COLORS[-1], linewidth=1.5, horizontal=True,
+                                  inside_color=label_colors)
             saved.append(_save(fig, out_dir / f"spraytec_distr_{kind}_in_time.pdf", show,
                                tight=False))
 
@@ -1832,7 +1676,7 @@ def process_spraytec_experiment(
     # windows during the experiment, and what the cough leaves behind
     starts = [run["start"] for run in runs]
     post_style = {**RUN_STYLE, "marker": "s", "linestyle": "--"}
-    fig, axes = plt.subplots(3, 1, figsize=(FIGURE_SIZE[0], FIGURE_SIZE[0] * 3 / 4),
+    fig, axes = plt.subplots(3, 1, figsize=(FIGURE_SIZE[0], FIGURE_SIZE[0]),
                              sharex=True)
     for ax, key, label, color in (
             (axes[0], "obscuration", "Obscuration (%)", TRANSMISSION_COLOR),
@@ -1878,7 +1722,7 @@ def process_spraytec_experiment(
     _set_title(ax, "Arrival time of the cough",
                f"First sample after {PRE_COUGH_WINDOW_S * 1000:g} ms with summed "
                f"scattering > pre-cough mean + {ARRIVAL_NR_STD:g} std")
-    saved.append(_save(fig, output_dir / "spraytec_arrival_time.pdf", show))
+    saved.append(_save(fig, output_dir / "spraytec_cough_arrival_time.pdf", show))
 
     # ----- 7e. Scatter-averaged values of all runs ---------------------------
     # The value of the averaged scattering with the range (min to max) of the

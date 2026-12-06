@@ -336,7 +336,7 @@ experiment_dir/
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
 |-- spraytec_pre_post_cough.pdf
-|-- spraytec_arrival_time.pdf
+|-- spraytec_cough_arrival_time.pdf
 |-- spraytec_scatter_averages_in_time.pdf
 |-- spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
@@ -434,7 +434,7 @@ shows the summed scattering with the light-background and arrival levels.
 circles) and post-cough values (dashed line, squares) of all runs in clock time, with
 the standard deviation as error bars, to show drift of the laser, background or
 windows during the experiment. Its y-axes run from a round tick below the data to
-one above it. `spraytec_arrival_time.pdf` shows the arrival time of all runs.
+one above it. `spraytec_cough_arrival_time.pdf` shows the arrival time of all runs.
 
 The Spraytec measures the background once when the SOP starts, so all runs usually
 share it and it is plotted once, per detector as a filled area. If runs differ, each run gets its own background
@@ -461,12 +461,13 @@ weighted by the number concentration of each sample, on a linear and a log y-axi
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
 do not set the y-range: they are cut off at the frame, with an arrow in the bin
-pointing out of the frame. Their value is printed beside the peak, against the frame,
-in the colour of the curve and the font size of the subtitles: on the left of a
+pointing out of the frame. Their value is printed in bold beside the peak, against
+the frame, in the colour of the curve and the font size of the subtitles: on the left of a
 single peak, and on the outer sides of a double peak. Where there is no room (a curve
 or the legend in the way), it goes inside the bin under the arrow, in bold, as large
 as fits. The same goes for the side panel of the distribution in time, with below
-and above instead of left and right. The number concentration is
+and above instead of left and right. Both steps come from `tcm_utils.plot_style`
+(`max_without_peaks` for the y-range, `annotate_cut_off_bins` for the labels). The number concentration is
 Cv times the sum of each bin's volume fraction divided by its droplet volume, from
 the binned volume distribution (bin centres are the geometric mean of the edges). The averaged scattering is shown
 unweighted and Cv-weighted, with the light background, also for each selection.
