@@ -303,7 +303,12 @@ the low-precision duplicates, and the Rosin-Rammler parameters are not used. All
 y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
 backgrounds and transmission are blue; the size distribution and Cv are red-brown;
 the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
-the last tick.
+the last tick. The plots in time of a run (`spraytec_transmission_cv.pdf`,
+`spraytec_distribution_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) have their
+plot area at the same place in the page (`TIME_AXES_RECT`), with or without a colour
+bar or second y-axis, so you can flip between them. Colour bars end at a round value:
+the distribution in time at a round tick (100 % if the data come close), the
+scattering at a power of ten.
 
 The scatter-data averages (`spraytec/<experiment>_averages.csv`, see above) are
 required: without them, processing stops with an error. To process an experiment
@@ -323,41 +328,48 @@ experiment_dir/
 |-- spraytec_obscuration_all_runs.pdf
 |-- spraytec_pre_cough_arrival.pdf
 |-- spraytec_scatter_averages_in_time.pdf
-|-- spraytec_average_distribution_all_runs.pdf          (comparison of the four averages)
-|-- spraytec_average_distribution_all_runs_T_below_99.5.pdf
-|-- spraytec_average_distribution_all_runs_above_background.pdf
-|-- spraytec_average_distribution_all_runs_all_samples.pdf
 |-- spraytec_average_distribution_all_runs_scatter_averaged.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
 |   |-- <experiment>_averages.csv       (scatter-data averages of all runs)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
 |   |-- spraytec_background_light.pdf
 |   |-- spraytec_background_dark.pdf
-|   `-- spraytec_average_distribution_all_runs_<selection>_log.pdf
+|   |-- log/
+|   |   `-- spraytec_average_distribution_all_runs_scatter_averaged_log.pdf
+|   `-- averaged_distributions/         (own averages and comparisons)
+|       |-- spraytec_average_distribution_all_runs.pdf  (comparison of the four averages)
+|       |-- spraytec_average_distribution_all_runs_<selection>.pdf
+|       `-- log/
+|           |-- spraytec_average_distribution_all_runs_log.pdf
+|           `-- spraytec_average_distribution_all_runs_<selection>_log.pdf
 `-- run1/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
     |-- spraytec_distribution_in_time.pdf
-    |-- spraytec_average_distribution.pdf       (comparison of the four averages)
-    |-- spraytec_average_distribution_T_below_99.5.pdf
-    |-- spraytec_average_distribution_above_background.pdf
-    |-- spraytec_average_distribution_all_samples.pdf
     |-- spraytec_average_distribution_scatter_averaged.pdf
     `-- spraytec/
         |-- spraytec_<timestamp>.csv    (the export itself)
-        |-- spraytec_average_distribution_<selection>_log.pdf
         |-- spraytec_percentiles_moments.pdf
         |-- spraytec_below_10um_span.pdf
         |-- spraytec_scattering_in_time.pdf
         |-- spraytec_summed_scattering.pdf
-        |-- spraytec_average_scattering.pdf     (comparison of the four averages)
-        |-- spraytec_average_scattering_<selection>.pdf
-        `-- spraytec_average_scattering_scatter_averaged.pdf
+        |-- spraytec_average_scattering_scatter_averaged.pdf
+        |-- log/
+        |   `-- spraytec_average_distribution_scatter_averaged_log.pdf
+        `-- averaged_distributions/     (own averages and comparisons)
+            |-- spraytec_average_distribution.pdf       (comparison of the four averages)
+            |-- spraytec_average_distribution_<selection>.pdf
+            |-- spraytec_average_scattering.pdf         (comparison of the four averages)
+            |-- spraytec_average_scattering_<selection>.pdf
+            `-- log/
+                |-- spraytec_average_distribution_log.pdf
+                `-- spraytec_average_distribution_<selection>_log.pdf
 ```
 
-In the file names, `<selection>` also stands for `scatter_averaged` (the Spraytec
-average), which has `_log` versions too, as do the comparisons (named without a
-selection, so they are listed first).
+Here `<selection>` is one of the three own sample selections below. Only the
+Spraytec's own scatter-averaged results are outside `averaged_distributions`; the
+comparisons are named without a selection, so they are listed first. The `_log`
+versions are in a `log` subfolder next to their linear versions.
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:
@@ -379,20 +391,20 @@ unweighted mean of the samples used, so the "concentration-weighted" option seem
 to do little more than leave out these samples. Each run gets
 `spraytec_average_distribution_scatter_averaged.pdf` and
 `spraytec_average_scattering_scatter_averaged.pdf` (with the light background), and
-a comparison of the four ways: `spraytec_average_distribution.pdf` (the own
-averages with the summary weighting, see below) and `spraytec_average_scattering.pdf`
-(the own averages unweighted). In the comparisons, the Spraytec average is a thick
-black dotted line on top of the others, so it stands out by line style and stays
-visible where it overlaps (the scattering lies close to the unweighted average of
-all samples). The comparison legends give the number of samples of each selection. For
+a comparison of the four ways in `averaged_distributions`:
+`spraytec_average_distribution.pdf` (the own averages with the summary weighting, see
+below) and `spraytec_average_scattering.pdf` (the own averages unweighted). In the
+comparisons, the Spraytec average is a thick black line drawn on top; the own
+averages go from dark (`T_below_99.5`) to light (`all_samples`), so the unweighted
+average of all samples, which lies close to the Spraytec scattering, is the lightest.
+The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_average_distribution_all_runs_scatter_averaged.pdf`
 shows each run's scatter-averaged distribution as an area and their mean per bin as
-a black line, and `spraytec_average_distribution_all_runs.pdf` compares
-that mean with the pooled own averages of the three selections.
+a black line, and `averaged_distributions/spraytec_average_distribution_all_runs.pdf`
+compares that mean with the pooled own averages of the three selections.
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
-of the averaged scattering with the range of the samples as error bars (log axis),
-the Cv and fit residual with their standard deviation over the samples (clipped at
-zero), and the share of samples used. The value and (Average) columns of the export
+of the averaged scattering, the share of samples used, the Cv and the fit residual,
+with the range (min to max) of the samples used as error bars. The value and (Average) columns of the export
 are those of the averaged scattering; (Std), (Min) and (Max) are over the samples
 used. The averaged transmission is that of the averaged detector-0 signal, not the
 mean transmission of the samples.
@@ -432,8 +444,11 @@ volume-based SOP (Dv), the bins are used as they are. Samples without a distribu
 
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
-(the log axis spans `LOG_DISTRIBUTION_DECADES` decades; the log versions are in the
-`spraytec` subfolder). The number concentration is
+(the log axis spans `LOG_DISTRIBUTION_DECADES` decades; the log versions are in a
+`log` subfolder). On the linear axis, a peak in a single bin (more than
+`SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours) does not set the y-range: it is
+cut off at the top of the frame, with its value printed in small type inside the
+bin. The number concentration is
 Cv divided by the mean droplet volume, both from the binned distribution (bin
 centres are the geometric mean of the edges). The averaged scattering is shown
 unweighted and Cv-weighted, with the light background, also for each selection.
@@ -448,7 +463,7 @@ scatter-averaged value as an open circle.
 Its inset zooms in on the passing spray: the time range holds the central
 `INSET_OBSCURATION_FRACTION` (98 %) of the obscuration above the threshold, summed
 over all runs, plus a 10 % margin. The height is set by the second-highest peak, so
-one outlier run is cut off. `spraytec_average_distribution_all_runs_<selection>.pdf`
+one outlier run is cut off. `averaged_distributions/spraytec_average_distribution_all_runs_<selection>.pdf`
 exists for each of the three selections. It shows the average distribution of each
 run as a transparent area and, as a black line, the average of all selected samples
 of the experiment pooled together (not the mean of the run averages). Both are
