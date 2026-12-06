@@ -305,13 +305,16 @@ backgrounds and transmission are blue; the size distribution and Cv are red-brow
 the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
 the last tick. The plots in time of a run (`spraytec_transmission_cv.pdf`,
 `spraytec_distr_nr_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) are a bit
-wider (`TIME_FIGURE_SIZE`, 9 x 5 inch) and have their plot area at the same place in
+wider (`TIME_FIGURE_SIZE`, 9.45 x 5 inch) and have their plot area at the same place in
 the page (`TIME_AXES_RECT`), with or without a colour bar, second y-axis or side
 panel, so you can flip between them. `spraytec_distr_nr_in_time.pdf` and
 `spraytec_distr_vol_in_time.pdf` have the run's scatter-averaged distribution as a
 side panel between the plot and the colour bar, turned a quarter (diameter up, share
-per bin to the right, on the shared range of the average distributions); each bar is
-filled with its colour on the colour bar. Colour bars end at a round value: the
+per bin to the right, up to the round tick above the shared range of the average
+distributions, with vertical gridlines); each bar is filled with its colour on the
+colour bar. The average distributions have their plot area at one place too
+(`AVERAGE_AXES_RECT`), so the number and volume versions line up. The background
+plots are smaller (`BACKGROUND_FIGURE_SIZE`, 8 x 3.5 inch). Colour bars end at a round value: the
 distribution in time at a round tick (100% if the data come close), the scattering
 at a power of ten. Percentages are written with the % sign against the number
 (0.5%), unlike other units.
@@ -332,7 +335,8 @@ experiment_dir/
 |-- metadata.json                       (Spraytec settings added, see below)
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
-|-- spraytec_pre_cough_arrival.pdf
+|-- spraytec_pre_post_cough.pdf
+|-- spraytec_arrival_time.pdf
 |-- spraytec_scatter_averages_in_time.pdf
 |-- spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
@@ -413,23 +417,27 @@ are those of the averaged scattering; (Std), (Min) and (Max) are over the sample
 used. The averaged transmission is that of the averaged detector-0 signal, not the
 mean transmission of the samples.
 
-**Pre-cough values and arrival time.** The samples in the first
+**Pre- and post-cough values and arrival time.** The samples in the first
 `PRE_COUGH_WINDOW_S` (80 ms) are taken before the cough reaches the measurement
-volume. Their mean and standard deviation of the obscuration, summed scattering
-and Cv are stored per run. The cough arrives at the first later sample whose summed
+volume, those in the last `POST_COUGH_WINDOW_S` (80 ms) after it has passed (a
+warning is printed if any of these is above the obscuration threshold). Their mean
+and standard deviation of the obscuration, summed scattering and Cv are stored per
+run; the post-cough values show what the cough leaves behind (droplets still in the
+beam, or on the windows). The cough arrives at the first later sample whose summed
 scattering is more than `ARRIVAL_NR_STD` (5) standard deviations above the pre-cough
 mean. The arrival time is only reported for runs with samples below the transmission
 threshold, otherwise a noise peak would be reported. A warning is printed if samples
 below the threshold fall inside the pre-cough window. `spraytec_transmission_cv.pdf`
 shades the pre-cough window and marks the arrival. `spraytec_summed_scattering_in_time.pdf`
 shows the summed scattering with the light-background and arrival levels.
-`spraytec_pre_cough_arrival.pdf` (experiment folder) shows the pre-cough values (with the standard
-deviation as error bars) and the arrival time of all runs in clock time, to show
-drift of the laser, background or windows during the experiment. Its y-axes run
-from a round tick below the data to one above it.
+`spraytec_pre_post_cough.pdf` (experiment folder) shows the pre-cough (solid line,
+circles) and post-cough values (dashed line, squares) of all runs in clock time, with
+the standard deviation as error bars, to show drift of the laser, background or
+windows during the experiment. Its y-axes run from a round tick below the data to
+one above it. `spraytec_arrival_time.pdf` shows the arrival time of all runs.
 
 The Spraytec measures the background once when the SOP starts, so all runs usually
-share it and it is plotted once. If runs differ, each run gets its own background
+share it and it is plotted once, per detector as a filled area. If runs differ, each run gets its own background
 plots (`spraytec_background_light_run1.pdf`, ...). The light background is already
 corrected for the dark background (manual p. 2-6). Detector 0 (laser power) and the
 monitor are printed in the background plot titles.
@@ -452,9 +460,13 @@ weighted by the number concentration of each sample, on a linear and a log y-axi
 (the log axis spans `LOG_DISTRIBUTION_DECADES` decades). On the linear axis, bins
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
-do not set the y-range: they are cut off at the frame, with their value printed
-inside the bin (in bold, as large as fits) under an arrow pointing out of the frame. The same
-goes for the side panel of the distribution in time. The number concentration is
+do not set the y-range: they are cut off at the frame, with an arrow in the bin
+pointing out of the frame. Their value is printed beside the peak, against the frame,
+in the colour of the curve and the font size of the subtitles: on the left of a
+single peak, and on the outer sides of a double peak. Where there is no room (a curve
+or the legend in the way), it goes inside the bin under the arrow, in bold, as large
+as fits. The same goes for the side panel of the distribution in time, with below
+and above instead of left and right. The number concentration is
 Cv times the sum of each bin's volume fraction divided by its droplet volume, from
 the binned volume distribution (bin centres are the geometric mean of the edges). The averaged scattering is shown
 unweighted and Cv-weighted, with the light background, also for each selection.
@@ -492,14 +504,14 @@ holds per run the export name, first/last sample time and number of samples,
 `Lot`/`Event`, the background and detector ranges, the minimum transmission and
 maximum Cv with their times, the number of samples below the transmission threshold
 and above the light background, the summed light background, `arrival_time_s`,
-`pre_cough` (means and standard deviations), and the median obscuration and Cv of
+`pre_cough` and `post_cough` (means and standard deviations), and the median obscuration and Cv of
 the samples below the threshold. Its `scatter_average` holds the Spraytec average of
 the run: time stamp, `Lot`/`Event`, `trigger` and `duration_s` of the averaged
 interval, `nr_samples` used and `nr_samples_percent` (of the run's samples), and
 `derived_parameters` (transmission, percentiles, fraction below 10 µm, D[4,3],
 D[3,2], Cv, span and residual, each with `value`, `std`, `min` and `max`).
 `runtime.devices.spraytec.processing` records the transmission threshold, the
-pre-cough window, `ARRIVAL_NR_STD`, the name of the averages file
+pre- and post-cough windows, `ARRIVAL_NR_STD`, the name of the averages file
 (`scatter_averages_csv`) and how the averages were made (`scatter_averaging`).
 
 ## Config and metadata extension guide
