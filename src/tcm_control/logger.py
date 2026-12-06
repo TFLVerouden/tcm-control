@@ -377,6 +377,7 @@ def build_run_metadata(
     ops_zero_measurement_this_round: Mapping[str, bool] | None = None,
     film_tubes_cleaned: bool | None = None,
     piv_nebuliser_flushed: bool | None = None,
+    channel_cleaning: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
     # Device modules import logger, so defer this device-dependent module.
@@ -399,6 +400,8 @@ def build_run_metadata(
                 "film_tubes_cleaned": film_tubes_cleaned,
                 "piv_nebuliser_flushed": piv_nebuliser_flushed,
             },
+            # One entry per channel cleaning in film and PIV runs
+            "channel_cleaning": list(channel_cleaning),
             "processing": {
                 "film_height": {
                     "image_crop_left": liquid_film.IMAGE_CROP_LEFT,

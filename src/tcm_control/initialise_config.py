@@ -153,6 +153,16 @@ class CleanChannel(Settings):
     confirm_clean: StrictBool = setting(
         "After each cleaning in film and PIV runs, show the channel and wait for confirmation "
         "that it is clean; false continues directly.", default=True)
+    auto_approve: StrictBool = setting(
+        "With confirm_clean, compare the channel after cleaning with the previous run's "
+        "cleaned_channel image and continue without asking when they match; otherwise "
+        "ask with a double beep.", default=True)
+    auto_approve_pixel_threshold: NonNegative = setting(
+        "Grey-level difference (0-255 for 8-bit images) above which a pixel counts as "
+        "changed in the automatic cleaning check.", default=20.0)
+    auto_approve_max_changed_fraction: Annotated[float, Field(ge=0, le=1)] = setting(
+        "Largest fraction of changed pixels (0-1) for which the channel is approved "
+        "automatically.", default=0.001)
     wetting: Wetting = Field(default_factory=Wetting)
     air_bursts: AirBursts = Field(default_factory=AirBursts)
     drying: Drying = Field(default_factory=Drying)

@@ -211,9 +211,27 @@ cleaning are skipped.In film mode, Set `[run.clean_channel].confirm_clean = fals
 to continue directly after each cleaning, without the snapshot window or the
 question; the `cleaned_channel_after_1_attempt` image is still saved.
 
+With `confirm_clean = true`, the channel is first checked automatically
+(`[run.clean_channel].auto_approve`, default `true`). The new check frame is
+compared with the `cleaned_channel_after_N_attempt(s)` image of the previous
+run (the film test run after tube cleaning counts as a previous run). Both images
+are blurred slightly against camera noise, and a pixel counts as changed when its
+grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
+0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
+pixels changed (default 0.001, so 0.1 %), the channel is approved without the
+window or the question. Otherwise, and in the first run, which has no reference
+yet, a double beep sounds and you are asked as before. The changed fraction is
+printed each time, so you can tune both thresholds. Each cleaning is recorded in
+`metadata.json` under `runtime.channel_cleaning`, with the `run` (`"test"` for
+the film test run), the number of `attempts`, whether it was `auto_approved`,
+and the last `changed_pixel_fraction` (`null` when no comparison was made).
+
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
-confirmation; close the snapshot window manually in that case. With both the
+confirmation; close the snapshot window manually in that case. Pass
+`reference_image_path` (with `pixel_threshold` and `max_changed_fraction`) to
+enable the automatic check. The function returns a dict with `attempts`,
+`auto_approved` and `changed_pixel_fraction`. With both the
 cycle count and drying duration set to zero, cleaning and inspection are
 skipped. The standalone `scripts/clean_channel.py` uses the camera by default;
 set `USE_CAMERA = False` to disable snapshots.
