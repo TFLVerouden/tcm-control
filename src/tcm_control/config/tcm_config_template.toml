@@ -48,7 +48,7 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     # Grey-level difference (0-255 for 8-bit images) above which a pixel counts as changed in the automatic cleaning check.
     auto_approve_pixel_threshold = 20.0  # optional; default: 20.0
     # Largest fraction of changed pixels (0-1) for which the channel is approved automatically.
-    auto_approve_max_changed_fraction = 0.001  # optional; default: 0.001
+    auto_approve_max_changed_fraction = 0.0001  # optional; default: 0.0001
 
         [run.clean_channel.wetting]
         # Wetting duration in seconds.

@@ -218,7 +218,7 @@ run (the film test run after tube cleaning counts as a previous run). Both image
 are blurred slightly against camera noise, and a pixel counts as changed when its
 grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
 0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
-pixels changed (default 0.001, so 0.1 %), the channel is approved without the
+pixels changed (default 0.0001, so 0.01 %), the channel is approved without the
 window or the question. Otherwise, and in the first run, which has no reference
 yet, a double beep sounds and you are asked as before. The changed fraction is
 printed each time, so you can tune both thresholds. Each cleaning is recorded in

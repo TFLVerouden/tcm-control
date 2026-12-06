@@ -162,7 +162,7 @@ class CleanChannel(Settings):
         "changed in the automatic cleaning check.", default=20.0)
     auto_approve_max_changed_fraction: Annotated[float, Field(ge=0, le=1)] = setting(
         "Largest fraction of changed pixels (0-1) for which the channel is approved "
-        "automatically.", default=0.001)
+        "automatically.", default=0.0001)
     wetting: Wetting = Field(default_factory=Wetting)
     air_bursts: AirBursts = Field(default_factory=AirBursts)
     drying: Drying = Field(default_factory=Drying)

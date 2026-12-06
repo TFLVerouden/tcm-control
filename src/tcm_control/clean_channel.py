@@ -52,7 +52,7 @@ def clean_channel(
     redo_on_request: bool = True,
     reference_image_path: Optional[Path] = None,
     pixel_threshold: float = 20.0,
-    max_changed_fraction: float = 0.001,
+    max_changed_fraction: float = 0.0001,
 ) -> dict:
     """Clean and dry the channel, optionally showing images and repeating.
 
