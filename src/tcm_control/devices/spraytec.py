@@ -314,7 +314,11 @@ class Spraytec:
                     and append_file_size_bytes > self.max_append_file_size_bytes
                 )
 
+                # Reading a large append file takes a while, before any progress shows
+                print(f"Spraytec: reading the append file "
+                      f"({append_file_size_bytes / 1_000_000:.1f} MB)...")
                 header_row, blocks = _build_blocks(append_path)
+                print(f"Spraytec: found {len(blocks)} measurement(s) in the append file.")
                 blocks = _apply_min_rows_filter(
                     blocks=blocks,
                     min_rows_per_block=max(1, int(min_rows_per_block)),
@@ -364,6 +368,10 @@ class Spraytec:
                             ) / EXPERIMENT_SPRAYTEC_SUBDIR
                             for block, run_dir in zip(ordered, run_dirs)
                         }
+                        # Show which measurement goes to which run
+                        for block, run_dir in zip(ordered, run_dirs):
+                            print(f"Spraytec: measurement of {block.timestamp_raw} "
+                                  f"({len(block.rows)} samples) -> {Path(run_dir).name}")
                     else:
                         print(
                             f"WARNING: Cannot match {len(eligible)} Spraytec measurement(s) "
@@ -394,7 +402,7 @@ class Spraytec:
                 # 2d) Process all blocks and persist/copy only new measurements.
                 with make_minimal_progress_bar(
                     total=len(blocks),
-                    label="Spraytec",
+                    label="Spraytec: saving new measurements",
                     unit_label="blocks",
                 ) as pbar:
                     for block in blocks:

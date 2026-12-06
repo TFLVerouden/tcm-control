@@ -956,7 +956,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     "Press ENTER if the Spraytec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
-                # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],
                     start_time=time_start,
