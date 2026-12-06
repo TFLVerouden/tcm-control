@@ -280,6 +280,120 @@ are retained with user calibration disabled; the manual documents 0.1-3.0
 for shape correction, so verify that the instrument accepts this setting.
 See the [OPS manual](https://kenelec.com.au/wp-content/uploads/2016/06/TSI_3330_Opticle_Particle_Sizer_Manual.pdf).
 
+### SprayTec processing
+
+After the SprayTec exports are saved in the run folders, `cough.py` runs
+`post_processing/spraytec_processing.py` on the whole experiment. Run that file
+directly to select an experiment folder and process it again; while it is being
+developed, its `__main__` block writes into `test_output/<experiment>` (git-ignored)
+instead of the experiment folder. If processing fails at the end of an experiment, a
+warning is printed and the experiment still finishes.
+
+Each run export (`run<N>/spraytec/spraytec_<timestamp>.csv`) has one row per sample
+(1 ms). A warning is printed if a file holds more than one `Lot Value` or `Event`,
+that is, more than one measurement. Columns with (Average), (Std), (Min) or (Max),
+the low-precision duplicates, and the Rosin-Rammler parameters are not used. All
+y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
+backgrounds and transmission are blue; the size distribution and Cv are red-brown;
+the fit is grey. Time axes show the time since the SprayTec trigger, with the unit on
+the last tick.
+
+```text
+experiment_dir/
+|-- metadata.json                       (SprayTec settings added, see below)
+|-- spraytec_obscuration_cv_in_time.pdf
+|-- spraytec_obscuration_all_runs.pdf
+|-- spraytec_average_distribution_all_runs_T_below_99.5.pdf  (and _log.pdf)
+|-- spraytec/                           (also holds the SSOP and SMEA copies)
+|   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
+|   |-- spraytec_background_light.pdf
+|   |-- spraytec_background_dark.pdf
+|   `-- spraytec_pre_cough_arrival.pdf
+`-- run1/
+    |-- spraytec_transmission_cv.pdf
+    |-- spraytec_residual_detectors.pdf
+    |-- spraytec_distribution_in_time.pdf
+    |-- spraytec_average_distribution_T_below_99.5.pdf      (and _log.pdf)
+    |-- spraytec_average_distribution_above_background.pdf  (and _log.pdf)
+    |-- spraytec_average_distribution_all_samples.pdf       (and _log.pdf)
+    `-- spraytec/
+        |-- spraytec_<timestamp>.csv    (the export itself)
+        |-- spraytec_percentiles_moments.pdf
+        |-- spraytec_below_10um_span.pdf
+        |-- spraytec_scattering_in_time.pdf
+        |-- spraytec_summed_scattering.pdf
+        `-- spraytec_average_scattering_T_below_99.5.pdf
+```
+
+**Sample selections.** Each run is averaged over three selections of samples, each
+in its own plot:
+
+- `T_below_99.5`: samples with a transmission below `TRANSMISSION_THRESHOLD_PERCENT`
+  (99.5 %). This is the main selection: the averaged scattering, the medians and
+  the plots of all runs use it. The threshold is part of the file names and titles.
+- `above_background`: samples whose scattering, summed over detectors 1-36, is above
+  the summed light background. This also catches thin spray that hardly lowers the
+  transmission, mostly in the tail of the cough.
+- `all_samples`: all samples, without selection.
+
+**Pre-cough values and arrival time.** The samples in the first
+`PRE_COUGH_WINDOW_S` (80 ms) are taken before the cough reaches the measurement
+volume. Their mean and standard deviation of the transmission, summed scattering
+and Cv are stored per run. The cough arrives at the first later sample whose summed
+scattering is more than `ARRIVAL_NR_STD` (5) standard deviations above the pre-cough
+mean. The arrival time is only reported for runs with samples below the transmission
+threshold, otherwise a noise peak would be reported. A warning is printed if samples
+below the threshold fall inside the pre-cough window. `spraytec_transmission_cv.pdf`
+shades the pre-cough window and marks the arrival. `spraytec_summed_scattering.pdf`
+shows the summed scattering with the light-background and arrival levels.
+`spraytec_pre_cough_arrival.pdf` shows the pre-cough values (with the standard
+deviation as error bars) and the arrival time of all runs in clock time, to show
+drift of the laser, background or windows during the experiment.
+
+The SprayTec measures the background once when the SOP starts, so all runs usually
+share it and it is plotted once. If runs differ, each run gets its own background
+plots (`spraytec_background_light_run1.pdf`, ...). The light background is already
+corrected for the dark background (manual p. 2-6). Detector 0 (laser power) and the
+monitor are printed in the background plot titles.
+
+In the residual plot, the detector axis runs exactly from 0 to 36. The residual axis
+gets the same number of intervals (4 or 6), so the gridlines match.
+
+The averaged size distribution of each run is shown unweighted, weighted by Cv, and
+weighted by the number concentration of each sample, on a linear and a log y-axis
+(the log axis spans `LOG_DISTRIBUTION_DECADES` decades). The number concentration is
+Cv divided by the mean droplet volume, both from the binned distribution (bin
+centres are the geometric mean of the edges). The averaged scattering is shown
+unweighted and Cv-weighted, with the light background.
+
+The plots of all runs together are in the experiment folder.
+`spraytec_obscuration_cv_in_time.pdf` uses clock time, like the other experiment
+summary plots. For each run it shows the peak obscuration (100 % minus the
+transmission) and peak Cv at the time they occurred, connected between runs, and
+the median of the samples below the threshold as a horizontal dash.
+`spraytec_obscuration_all_runs.pdf` overlays the obscuration of all runs in time.
+Its inset zooms in on the passing spray: the time range holds the central
+`INSET_OBSCURATION_FRACTION` (98 %) of the obscuration above the threshold, summed
+over all runs, plus a 10 % margin. The height is set by the second-highest peak, so
+one outlier run is cut off. `spraytec_average_distribution_all_runs_...` shows the
+average distribution of each run as a transparent area. It also shows, as a black
+line, the average of all samples below the threshold of the experiment pooled
+together (not the mean of the run averages). Both are number-weighted for a number
+distribution and Cv-weighted for a volume distribution.
+
+In `metadata.json`, `runtime.devices.spraytec.software_settings` holds the SprayTec
+settings in groups (`user_defined`, `experiment_settings`, `scattering_model`,
+`hardware`, `distribution_fitting`, `spray_profile` (not used), `alarms`,
+`user_notes`), plus `distribution_type` (number or volume, from Dn/Dv). A warning is
+printed if runs differ; the first run is stored. `runtime.devices.spraytec.runs`
+holds per run the export name, first/last sample time and number of samples,
+`Lot`/`Event`, the background and detector ranges, the minimum transmission and
+maximum Cv with their times, the number of samples below the transmission threshold
+and above the light background, the summed light background, `arrival_time_s`,
+`pre_cough` (means and standard deviations), and the median obscuration and Cv of
+the samples below the threshold. `runtime.devices.spraytec.processing` records the
+transmission threshold, the pre-cough window and `ARRIVAL_NR_STD`.
+
 ## Config and metadata extension guide
 
 Define each setting in its Pydantic model in

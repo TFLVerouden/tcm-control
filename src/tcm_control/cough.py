@@ -22,6 +22,7 @@ from tcm_control.post_processing.metadata_summary_plots import (
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
 from tcm_control.post_processing.ops_processing import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
@@ -1002,6 +1003,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             plot_temperature_humidity(output_dir)
             if experiment_mode == "film":
                 plot_film_height_contact_angle(output_dir)
+
+            # Process the SprayTec exports of all runs (adds the SprayTec settings to
+            # metadata.json). A failure must not stop the fan reset below, and can be
+            # redone by running post_processing/spraytec_processing.py
+            if record_droplet_size_spraytec:
+                try:
+                    process_spraytec_experiment(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: SprayTec processing failed: {exc}. Run "
+                          "post_processing/spraytec_processing.py on this "
+                          "experiment folder to try again.")
 
             # Export all pdfs as pngs for convenience
             export_all_pdfs_to_pngs_in_directory(output_dir)

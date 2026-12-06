@@ -1,0 +1,1155 @@
+"""Process the time-resolved SprayTec measurements of a complete experiment.
+
+After an experiment, each run folder contains one SprayTec export in
+``run<N>/spraytec/spraytec_<timestamp>.csv``: one row per measurement sample (1 ms)
+with the settings, backgrounds, scattering data and size distribution. This module
+
+1. adds the SprayTec settings to the experiment's ``metadata.json``,
+2. saves the backgrounds per detector of each run to a CSV file,
+3. finds the pre-cough values and the arrival time of the cough in each run,
+4. plots each run in time and averaged over the samples that see the spray, and
+5. plots the most important values of all runs together.
+
+Size-distribution plots go directly in the run folder; plots about the measurement
+itself (backgrounds, scattering, fit) go in the run's ``spraytec`` subfolder. All
+y-ranges and colour ranges are shared between the runs of one experiment, so that
+the plots of different runs can be compared directly.
+
+Run this file directly to select an experiment folder and process it.
+"""
+
+import json
+import math
+import re
+import shutil
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import cmcrameri.cm as cmc
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.colors import LogNorm, Normalize, to_hex, to_rgba
+from matplotlib.dates import AutoDateLocator, DateFormatter
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import FixedLocator, MaxNLocator, MultipleLocator
+from natsort import natsorted
+
+from tcm_control.logger import write_run_metadata
+from tcm_control.post_processing.metadata_summary_plots import RUN_STYLE
+from tcm_utils.file_dialogs import pick_folder
+from tcm_utils.plot_style import (
+    append_unit_to_last_ticklabel,
+    plot_binned_area,
+    raise_axis_frame,
+    set_grid,
+    use_tcm_poster_style,
+)
+
+# ------------------------------------------------------------------------------
+# Settings
+# ------------------------------------------------------------------------------
+
+# Samples with a transmission below this value see the spray. The averages are made
+# over these samples, over the samples whose summed scattering is above the summed
+# light background, and over all samples. The value is reported in the file names
+# and plot titles
+TRANSMISSION_THRESHOLD_PERCENT = 99.5
+
+# The samples up to this time are taken before the cough reaches the measurement
+# volume. They give the pre-cough values and the noise of the summed scattering
+PRE_COUGH_WINDOW_S = 0.08
+
+# The cough arrives at the first sample after the pre-cough window whose summed
+# scattering is more than this many standard deviations above the pre-cough mean
+ARRIVAL_NR_STD = 5
+
+# The log-scale average distributions show this many decades below their maximum
+LOG_DISTRIBUTION_DECADES = 4
+
+# Scattering below this value (in scattering units) is shown as white in the
+# scattering-in-time plot; the SprayTec's default scattering threshold is 1
+SCATTERING_COLOR_MIN = 1.0
+
+# Ticks of the two-axis plots: steps of 1, 2, 2.5 or 5 times a power of ten, and a
+# number of intervals that is equal on both axes, so that the gridlines match
+NICE_STEP_MANTISSAS = (1, 2, 2.5, 5)
+MIN_TICK_INTERVALS, MAX_TICK_INTERVALS = 4, 8
+
+# Colours: everything about scattering (and backgrounds and transmission, which is
+# detector 0) in blue, everything about the size distribution (including Cv) in
+# red-brown, and everything about the fit in grey. The colour maps start at white,
+# like the background of the plot area
+SCATTERING_CMAP = cmc.devon_r
+DISTRIBUTION_CMAP = cmc.bilbao_r
+FIT_CMAP = cmc.grayC_r
+SCATTERING_COLORS = [to_hex(SCATTERING_CMAP(f)) for f in (0.45, 0.7, 0.95)]
+DISTRIBUTION_COLORS = [to_hex(DISTRIBUTION_CMAP(f)) for f in (0.4, 0.65, 0.9)]
+FIT_COLORS = [to_hex(FIT_CMAP(f)) for f in (0.35, 0.75)]
+TRANSMISSION_COLOR = SCATTERING_COLORS[1]
+CV_COLOR = DISTRIBUTION_COLORS[1]
+
+# Pre-cough window (shaded) and arrival of the cough (vertical line) in time plots
+PRE_COUGH_COLOR = "#e8e8e8"
+ARRIVAL_STYLE = {"color": "#444444", "linestyle": ":", "linewidth": 2}
+
+# Plots of all runs together: one shade per run, darker for later runs
+RUN_SHADES = (0.35, 1.0)
+
+# Inset of the obscuration of all runs: the time range holds this fraction of the
+# obscuration above the threshold (summed over all runs), and the y-range is set
+# by the second-highest peak, so one outlier run does not flatten the others
+INSET_OBSCURATION_FRACTION = 0.98
+
+# Number of detectors (detector 0 measures the transmitted laser power)
+NR_DETECTORS = 36
+
+# Format of the Date-Time column, e.g. "4 Dec 2026 09:43:52.7114"
+SPRAYTEC_TIME_FORMAT = "%d %b %Y %H:%M:%S.%f"
+
+# ------------------------------------------------------------------------------
+# Experiment settings in the export, grouped as they are stored in metadata.json.
+# Each entry is (CSV column, metadata key, conversion)
+# ------------------------------------------------------------------------------
+
+
+def _text(value: str) -> str | None:
+    """Keep text, but store empty fields and SprayTec's '???' as null."""
+    return None if value.strip() in ("", "???", "---") else value.strip()
+
+
+def _number(value: str) -> float | int | None:
+    """Convert a number, keeping whole numbers as integers."""
+    if _text(value) is None:
+        return None
+    number = float(value)
+    return int(number) if number.is_integer() and "." not in value else number
+
+
+def _bool(value: str) -> bool:
+    return bool(int(value))
+
+
+def _number_in_text(value: str) -> float | None:
+    """Take the last number from text such as 'w0 = 10.00 (mm)' or '300mm'."""
+    numbers = re.findall(r"[-+]?\d+(?:\.\d+)?", value)
+    return float(numbers[-1]) if numbers else None
+
+
+SETTINGS_COLUMNS = {
+    "user_defined": [
+        ("Material", "material", _text),
+        ("Operator", "operator", _text),
+    ],
+    "experiment_settings": [
+        ("Experiment delay", "experiment_delay", _number),
+    ],
+    "scattering_model": [
+        ("Multiple Scattering", "multiple_scattering", _bool),
+        ("Scattering threshold", "scattering_threshold", _number),
+        ("Minimum size", "minimum_size_um", _number),
+        ("Maximum size", "maximum_size_um", _number),
+        ("Particle RI (real)", "particle_ri_real", _number),
+        ("Particle RI (absorption)", "particle_ri_absorption", _number),
+        ("Dispersant RI", "dispersant_ri", _number),
+        ("Density", "density_kg_per_l", _number),
+        ("Analysis version", "analysis_version", _number),
+    ],
+    "hardware": [
+        ("Laser Wavelength", "laser_wavelength_nm", _number_in_text),
+        ("Lens", "lens_mm", _number_in_text),
+        ("Instrument", "instrument", _text),
+        ("Path Length", "path_length_mm", _number),
+        ("Gain", "gain", _text),
+        ("Laser beam", "laser_beam_waist_mm", _number_in_text),
+        ("System serial number", "system_serial_number", _text),
+        ("Detector serial number", "detector_serial_number", _text),
+    ],
+    "distribution_fitting": [
+        ("Curve fit", "curve_fit", _text),
+        ("Mesh Factor", "mesh_factor", _number),
+        ("Correlation shift", "correlation_shift", _number),
+    ],
+    # Not used: the spray profile (manual p. 10-16). The relative concentration
+    # per relative radius (%Cv(R=...)) is added to this group separately
+    "spray_profile": [
+        ("Z", "z", _number),
+        ("RZ (mm):", "rz_mm", _number),
+        ("RY (mm):", "ry_mm", _number),
+        ("Y", "y", _number),
+    ],
+    "alarms": [
+        (column, column.lower().replace(".", "").replace(" ", "_"), _number)
+        for column in (
+            "Min. scatter warn", "Min. scatter error",
+            "Min. transmission warn", "Min. transmission error",
+            "Average background warn", "Average background error",
+            "Peak background warn", "Peak background error",
+            "Background transmission warn", "Background transmission error",
+            "Average dark background warn", "Average dark background error",
+            "Peak dark background warn", "Peak dark background error",
+        )
+    ],
+    "user_notes": [
+        ("Source Type", "source_type", _text),
+        ("Source Name", "source_name", _text),
+        ("Notes", "notes", _text),
+        ("Company", "company", _text),
+        ("Sequence", "sequence", _text),
+    ],
+}
+
+# Background tables per detector (0-36 and the monitor), saved per run
+BACKGROUND_PREFIXES = {
+    "light_background": "Bl",   # optical background, dark background subtracted
+    "dark_background": "Bd",    # electronic background (laser off)
+    "detector_dc": "Dc",        # unknown; listed as "detector" by the software
+}
+
+
+# ------------------------------------------------------------------------------
+# Small helpers, used by many plots
+# ------------------------------------------------------------------------------
+
+
+def _nice_steps():
+    """Yield tick steps 0.001, 0.002, 0.0025, 0.005, 0.01, ... up to 10^6."""
+    for exponent in range(-3, 7):
+        for mantissa in NICE_STEP_MANTISSAS:
+            yield mantissa * 10.0 ** exponent
+
+
+def _matched_ticks(
+    ranges: list[tuple[float, float, str]],
+    intervals=range(MIN_TICK_INTERVALS, MAX_TICK_INTERVALS + 1),
+) -> list[list[float]]:
+    """Return ticks for several y-axes, with equally many intervals on each.
+
+    Each range is (low, high, anchor). With anchor "bottom" the axis starts at the
+    first tick at or below ``low``; with "top" it ends at the first tick at or above
+    ``high`` (e.g. 100 % transmission). Of the allowed numbers of ``intervals``,
+    the one that wastes the least space over all axes is used.
+    """
+    best = None
+    for nr_intervals in intervals:
+        all_ticks, waste = [], 0.0
+        for low, high, anchor in ranges:
+            # Smallest nice step for which the anchored axis covers the range
+            for step in _nice_steps():
+                if anchor == "bottom":
+                    first = math.floor(low / step + 1e-9) * step
+                    if first + nr_intervals * step >= high - 1e-9:
+                        break
+                else:
+                    last = math.ceil(high / step - 1e-9) * step
+                    first = last - nr_intervals * step
+                    if first <= low + 1e-9:
+                        break
+            all_ticks.append([round(first + i * step, 10)
+                             for i in range(nr_intervals + 1)])
+            waste += 1 - (high - low) / (nr_intervals * step)
+        if best is None or waste < best[0] - 1e-9:
+            best = (waste, all_ticks)
+    return best[1]
+
+
+def _apply_ticks(ax, ticks: list[float]) -> None:
+    ax.set_ylim(ticks[0], ticks[-1])
+    ax.yaxis.set_major_locator(FixedLocator(ticks))
+
+
+def _style_time_axis(ax, t_max_s: float, t_min_s: float = 0) -> None:
+    """Time since the SprayTec trigger on the x-axis, with the unit on the last tick.
+
+    There is no axis label: the "s" on the last tick is enough.
+    """
+    ax.set_xlim(t_min_s, t_max_s)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+    append_unit_to_last_ticklabel(ax, axis="x", unit="s")
+
+
+def _two_axis_time_figure(run: dict, limits: dict, left: tuple, right: tuple, title: str):
+    """Make a figure with time on the x-axis and a left and right y-axis.
+
+    ``left`` and ``right`` are (label, colour, ticks). Returns (fig, ax_left, ax_right).
+    """
+    fig, ax_left = plt.subplots(figsize=(10, 6))
+    ax_right = ax_left.twinx()
+    for ax, (label, color, ticks) in ((ax_left, left), (ax_right, right)):
+        _apply_ticks(ax, ticks)
+        ax.set_ylabel(label, color=color)
+        ax.tick_params(axis="y", labelcolor=color)
+    _style_time_axis(ax_left, limits["t_max_s"])
+    ax_left.set_title(f"{title} ({run['name']})")
+    set_grid(ax_left)
+    return fig, ax_left, ax_right
+
+
+def _style_clock_axis(ax, times: list[datetime]) -> None:
+    """Clock time on the x-axis, with the date in the label, as in the other
+    experiment summary plots. At least six minutes are shown."""
+    duration = max(times) - min(times)
+    margin = max(0.05 * duration, (timedelta(minutes=6) - duration) / 2)
+    ax.set_xlim(min(times) - margin, max(times) + margin)
+    ax.xaxis.set_major_locator(AutoDateLocator(maxticks=7))
+    ax.xaxis.set_major_formatter(DateFormatter("%H:%M"))
+    ax.set_xlabel(f"Time on {min(times):%Y-%m-%d}")
+
+
+def _save(fig, path: Path, show: bool) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Draw the axes and ticks over bars and lines that touch them
+    for ax in fig.axes:
+        raise_axis_frame(ax)
+    fig.tight_layout()
+    fig.savefig(path)
+    print(f"Plot saved to {path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return path
+
+
+def _weighted_average(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Average the rows of ``values``, skipping rows with a missing value or weight."""
+    if weights is None:
+        weights = np.ones(len(values))
+    valid = np.isfinite(weights) & np.all(np.isfinite(values), axis=1)
+    return (weights[valid, None] * values[valid]).sum(axis=0) / weights[valid].sum()
+
+
+def _jsonable(value):
+    """Convert NumPy numbers and NaN to plain JSON values."""
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, (np.floating, float)):
+        return None if math.isnan(value) else float(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    return value
+
+
+# ------------------------------------------------------------------------------
+# Reading one SprayTec export
+# ------------------------------------------------------------------------------
+
+
+def read_spraytec_run(csv_path: Path) -> dict:
+    """Read one per-run SprayTec export into a dictionary of settings and arrays."""
+    # Read everything as text first: the export mixes text, numbers and '---'
+    # (no value). The micro sign in '%N < 10µ' is stored as a broken character
+    table = pd.read_csv(csv_path, dtype=str, keep_default_na=False,
+                        encoding="utf-8", encoding_errors="replace")
+    if table.empty:
+        raise ValueError(f"No measurement samples in SprayTec export {csv_path}")
+
+    def numbers(column: str) -> np.ndarray:
+        return pd.to_numeric(table[column], errors="coerce").to_numpy(float)
+
+    # Each file should hold one measurement; the files are split per run when they
+    # are saved (devices/spraytec.py), so more than one value means a problem there
+    for column in ("Lot Value", "Event"):
+        values = table[column].unique()
+        if len(values) > 1:
+            print(f"WARNING: {csv_path.name} contains {len(values)} values of "
+                  f"'{column}' ({', '.join(values)}), so it holds more than one "
+                  "measurement. Check how the SprayTec export was split.")
+
+    # Number- or volume-based distribution: the percentiles are Dn(..) or Dv(..)
+    percentile_columns = [column for column in table.columns
+                          if re.fullmatch(r"D[nv]\(\d+\)\(Value\)", column)]
+    dist_letter = percentile_columns[0][1]
+    below_10_column = next(column for column in table.columns
+                           if column.startswith("%") and "< 10" in column
+                           and column.endswith("(Value)"))
+
+    # --------------------------------------------------------------------------
+    # Settings (constant within a file, so read from the first sample)
+    # --------------------------------------------------------------------------
+    first = table.iloc[0]
+    settings = {"distribution_type": "number" if dist_letter == "n" else "volume"}
+    for group, columns in SETTINGS_COLUMNS.items():
+        settings[group] = {key: convert(first[column])
+                           for column, key, convert in columns}
+    settings["spray_profile"]["relative_concentration_percent"] = {
+        column[4:-1]: _number(first[column])
+        for column in table.columns if column.startswith("%Cv(R=")}
+
+    # --------------------------------------------------------------------------
+    # Backgrounds per detector, and run information
+    # --------------------------------------------------------------------------
+    detector_names = [str(i) for i in range(NR_DETECTORS + 1)] + ["M"]
+    background = pd.DataFrame(
+        [[_number(first[f"{prefix}[{name}]"]) for name in detector_names]
+         for prefix in BACKGROUND_PREFIXES.values()],
+        index=list(BACKGROUND_PREFIXES),
+        columns=[f"detector_{i}" for i in range(NR_DETECTORS + 1)] + ["monitor"])
+    background.index.name = "quantity"
+
+    times = [datetime.strptime(value, SPRAYTEC_TIME_FORMAT)
+             for value in table["Date-Time"].iloc[[0, -1]]]
+    info = {
+        "spraytec_csv": csv_path.name,
+        "first_sample": times[0].isoformat(),
+        "last_sample": times[1].isoformat(),
+        "nr_samples": len(table),
+        "lot": _text(first["Lot"]),
+        "lot_value": _number(first["Lot Value"]),
+        "event": _number(first["Event"]),
+        "background_detectors": [_number(first["Background start"]),
+                                 _number(first["Background end"])],
+        "detector_range": [_number(first["Detector start"]),
+                           _number(first["Detector end"])],
+    }
+
+    # --------------------------------------------------------------------------
+    # Time-dependent values
+    # --------------------------------------------------------------------------
+    # The size bins are the last columns; their headers are the bin edges, and each
+    # value is the fraction between that edge and the previous one (the first is '-')
+    bin_columns = [column for column in table.columns
+                   if re.fullmatch(r"\d+\.\d+", column)]
+    bin_edges_um = np.array([float(column) for column in bin_columns])
+
+    return {
+        "csv_path": csv_path,
+        "settings": settings,
+        "background": background,
+        "info": info,
+        "dist_letter": dist_letter,
+        "below_10_label": below_10_column.split("(")[0].replace("�", "µm"),
+        "time_s": numbers("Time (relative)"),
+        "duration_s": numbers("Duration"),
+        "trigger": numbers("Trigger"),
+        "transmission": numbers("Trans(Value)"),
+        "cv_ppm": numbers("Cv(Value)"),
+        "residual": numbers("R(Value)"),
+        "scatter_start": numbers("Scatter start"),
+        "scatter_end": numbers("Scatter end"),
+        "percentiles": {f"D{dist_letter}({p})": numbers(f"D{dist_letter}({p})(Value)")
+                        for p in (10, 50, 90)},
+        "moments": {"D[4,3]": numbers("D[4][3](Value)"),
+                    "D[3,2]": numbers("D[3][2](Value)")},
+        "below_10um": numbers(below_10_column),
+        "span": numbers("Span(Value)"),
+        "scattering": np.column_stack(
+            [numbers(f"Sc[{i}]") for i in range(1, NR_DETECTORS + 1)]),
+        "bin_edges_um": bin_edges_um,
+        "distribution": np.column_stack(
+            [numbers(column) for column in bin_columns[1:]]),
+    }
+
+
+def number_concentration_per_cm3(run: dict) -> np.ndarray:
+    """Return the number concentration of every sample, from Cv and the distribution.
+
+    For a number distribution n_i (%), the mean droplet volume is
+    pi/6 * sum(n_i/100 * d_i^3), and the number concentration is Cv divided by it.
+    For a volume distribution v_i (%), the number concentration is
+    Cv * sum(v_i/100 / (pi/6 d_i^3)). d_i is the geometric centre of bin i.
+    """
+    edges_cm = run["bin_edges_um"] * 1e-4
+    droplet_volume_cm3 = np.pi / 6 * (edges_cm[:-1] * edges_cm[1:]) ** 1.5
+    fractions = run["distribution"] / 100
+    volume_fraction = run["cv_ppm"] * 1e-6
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if run["dist_letter"] == "n":
+            return volume_fraction / (fractions @ droplet_volume_cm3)
+        return volume_fraction * (fractions @ (1 / droplet_volume_cm3))
+
+
+
+
+def _run_shades(cmap, nr_runs: int) -> list[str]:
+    """Return one shade of ``cmap`` per run, darker for later runs."""
+    return [to_hex(cmap(f)) for f in np.linspace(*RUN_SHADES, nr_runs)]
+
+
+def _plot_average_distributions(
+    curves: list[dict],
+    bin_edges_um: np.ndarray,
+    ylabel: str,
+    title: str,
+    y_max: float,
+    legend_handles: list,
+    path: Path,
+    show: bool,
+) -> list[Path]:
+    """Plot averaged distributions on a linear and on a logarithmic y-axis.
+
+    Each curve is a dict with "values" (per bin), "color", and optionally
+    "linewidth", "linestyle" and "filled" (a transparent area without outline, as
+    ``plot_binned_area`` draws it). The log version is saved next to the linear one
+    with "_log" added to the name.
+    """
+    saved = []
+    for log in (False, True):
+        fig, ax = plt.subplots(figsize=(10, 6))
+        if log:
+            # Set the log scale first, so filled areas reach down to the axis
+            ax.set_yscale("log")
+            ax.set_ylim(y_max * 10.0 ** -LOG_DISTRIBUTION_DECADES, y_max * 1.5)
+        else:
+            ax.set_ylim(0, y_max * 1.05)
+
+        # Hide the grid behind all filled areas at once (one white area under
+        # all of them), so the transparent areas still show through each other
+        filled = [curve["values"] for curve in curves if curve.get("filled")]
+        if filled:
+            ax.stairs(np.nanmax(filled, axis=0), bin_edges_um, fill=True,
+                      facecolor=ax.get_facecolor(), edgecolor="none", zorder=2.9)
+
+        for curve in curves:
+            if curve.get("filled"):
+                plot_binned_area(ax, bin_edges_um, curve["values"], color=curve["color"],
+                                 white_underlay=False, outline=False)
+            else:
+                ax.stairs(curve["values"], bin_edges_um, color=curve["color"],
+                          linewidth=curve.get("linewidth", 2),
+                          linestyle=curve.get("linestyle", "-"), zorder=5)
+        ax.set_xscale("log")
+        ax.set_xlim(bin_edges_um[0], bin_edges_um[-1])
+        ax.set_xlabel("Droplet diameter (µm)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title, fontsize="medium")
+        set_grid(ax)
+        ax.legend(handles=legend_handles)
+        name = path.name if not log else f"{path.stem}_log{path.suffix}"
+        saved.append(_save(fig, path.with_name(name), show))
+    return saved
+
+
+# ------------------------------------------------------------------------------
+# The complete experiment
+# ------------------------------------------------------------------------------
+
+
+def process_spraytec_experiment(
+    experiment_dir: Path,
+    *,
+    output_dir: Path | None = None,
+    show: bool = False,
+) -> list[Path]:
+    """Process all SprayTec exports of an experiment and return the saved plots.
+
+    Results are written into ``experiment_dir``, or, when ``output_dir`` is given,
+    into the same folder structure in ``output_dir`` (metadata.json is then copied
+    there first and only the copy is updated).
+    """
+    experiment_dir = Path(experiment_dir).resolve()
+    output_dir = experiment_dir if output_dir is None else Path(output_dir).resolve()
+    experiment_spraytec_dir = output_dir / "spraytec"
+    experiment_spraytec_dir.mkdir(parents=True, exist_ok=True)
+    saved: list[Path] = []
+
+    # --------------------------------------------------------------------------
+    # 1. Find and read the SprayTec export of each run
+    # --------------------------------------------------------------------------
+    csv_paths = natsorted(experiment_dir.glob("*/spraytec/*.csv"),
+                          key=lambda path: str(path))
+    if (experiment_dir / "spraytec_unmatched").exists():
+        print("WARNING: This experiment has SprayTec measurements in "
+              "'spraytec_unmatched' that were not matched to runs. Move each one "
+              "to its run's spraytec folder to include it.")
+    if not csv_paths:
+        print(f"No SprayTec exports found in the run folders of {experiment_dir}.")
+        return saved
+
+    runs = []
+    for csv_path in csv_paths:
+        run_dir = csv_path.parent.parent
+        if any(other["dir"] == run_dir for other in runs):
+            raise ValueError(
+                f"More than one SprayTec CSV in {csv_path.parent}. Keep one export "
+                "per run folder and move the others out.")
+        run = read_spraytec_run(csv_path)
+        run["dir"] = run_dir
+        run["name"] = run_dir.name
+        run["out_dir"] = output_dir / run_dir.relative_to(experiment_dir)
+        run["start"] = datetime.fromisoformat(run["info"]["first_sample"])
+        runs.append(run)
+    print(f"Processing SprayTec exports of {len(runs)} run(s) in {experiment_dir}")
+
+    # The distribution type decides which weighting is shown for all runs together:
+    # a number distribution is averaged by number, a volume distribution by volume
+    dist_letter = runs[0]["dist_letter"]
+    dist_name = "Number" if dist_letter == "n" else "Volume"
+    summary_weighting = "Number-weighted" if dist_letter == "n" else "Cv-weighted"
+
+    # --------------------------------------------------------------------------
+    # 2. Sample selections, averages, pre-cough values and arrival time
+    # --------------------------------------------------------------------------
+    # Three selections of samples are averaged, each into its own plot:
+    # - the samples with a transmission below the threshold (the default, used for
+    #   the plots of all runs together),
+    # - the samples whose scattering, summed over detectors 1-36, is above the summed
+    #   light background (also catches thin spray that hardly lowers the transmission),
+    # - all samples, without any selection
+    threshold_text = f"T < {TRANSMISSION_THRESHOLD_PERCENT:g} %"
+    threshold_tag = f"T_below_{TRANSMISSION_THRESHOLD_PERCENT:g}"
+    selection_texts = {threshold_tag: threshold_text,
+                       "above_background": "scattering above light background",
+                       "all_samples": "all samples"}
+    for run in runs:
+        run["number_cm3"] = number_concentration_per_cm3(run)
+        run["summed_scattering"] = np.nansum(run["scattering"], axis=1)
+        run["summed_light_background"] = float(
+            run["background"].loc["light_background"].iloc[1:-1].astype(float).sum())
+        run["selections"] = {
+            threshold_tag: run["transmission"] < TRANSMISSION_THRESHOLD_PERCENT,
+            "above_background": run["summed_scattering"] > run["summed_light_background"],
+            "all_samples": np.ones(len(run["time_s"]), dtype=bool),
+        }
+        spray = run["selections"][threshold_tag]
+        if not spray.any():
+            print(f"WARNING: No samples in {run['name']} with a transmission below "
+                  f"{TRANSMISSION_THRESHOLD_PERCENT} %, so only the other selections "
+                  "are averaged and no arrival time is found.")
+
+        # Average distribution of each selection, with three weightings (None for
+        # a selection without samples)
+        weights = {"Unweighted": None, "Cv-weighted": run["cv_ppm"],
+                   "Number-weighted": run["number_cm3"]}
+        run["averages"] = {
+            tag: {label: _weighted_average(run["distribution"][selected],
+                                           None if w is None else w[selected])
+                  for label, w in weights.items()} if selected.any() else None
+            for tag, selected in run["selections"].items()}
+        # Average scattering, only of the samples below the transmission threshold
+        run["average_scattering"] = None
+        if spray.any():
+            run["average_scattering"] = {
+                label: _weighted_average(run["scattering"][spray],
+                                         None if weights[label] is None
+                                         else weights[label][spray])
+                for label in ("Unweighted", "Cv-weighted")}
+
+        # Pre-cough values: mean and standard deviation of the samples before the
+        # cough reaches the measurement volume
+        pre_cough = run["time_s"] <= PRE_COUGH_WINDOW_S
+        if spray[pre_cough].any():
+            print(f"WARNING: {run['name']} has samples with {threshold_text} within "
+                  f"the pre-cough window (first {PRE_COUGH_WINDOW_S:g} s). Lower "
+                  "PRE_COUGH_WINDOW_S if the cough arrives earlier.")
+        run["pre_cough"] = {
+            f"{key}_{stat}": func(run[key][pre_cough])
+            for key in ("transmission", "summed_scattering", "cv_ppm")
+            for stat, func in (("mean", np.nanmean), ("std", np.nanstd))}
+
+        # Arrival of the cough: the first sample after the pre-cough window whose
+        # summed scattering rises far above the pre-cough noise. Only for runs where
+        # the spray is seen, otherwise a noise peak would be reported
+        run["arrival_level"] = (run["pre_cough"]["summed_scattering_mean"]
+                                + ARRIVAL_NR_STD * run["pre_cough"]["summed_scattering_std"])
+        arrived = (run["summed_scattering"] > run["arrival_level"]) & ~pre_cough
+        run["arrival_s"] = (float(run["time_s"][np.argmax(arrived)])
+                            if spray.any() and arrived.any() else np.nan)
+
+    # All samples of the experiment that see the spray, pooled and averaged together
+    # (so not the mean of the run averages)
+    averaged_runs = [run for run in runs if run["averages"][threshold_tag] is not None]
+    experiment_average = None
+    if averaged_runs:
+        weight_key = "number_cm3" if dist_letter == "n" else "cv_ppm"
+        experiment_average = _weighted_average(
+            np.concatenate([run["distribution"][run["selections"][threshold_tag]]
+                            for run in averaged_runs]),
+            np.concatenate([run[weight_key][run["selections"][threshold_tag]]
+                            for run in averaged_runs]))
+
+    # --------------------------------------------------------------------------
+    # 3. Ranges shared by all runs
+    # --------------------------------------------------------------------------
+    def span(key: str) -> tuple[float, float]:
+        return (float(min(np.nanmin(run[key]) for run in runs)),
+                float(max(np.nanmax(run[key]) for run in runs)))
+
+    percentile_values = [values for run in runs
+                         for values in (*run["percentiles"].values(),
+                                        *run["moments"].values())]
+    average_scattering = np.array([a for run in averaged_runs
+                                   for a in run["average_scattering"].values()])
+    light_backgrounds = np.array(
+        [run["background"].loc["light_background"].iloc[1:-1] for run in runs], float)
+    average_distributions = [a for run in runs for averages in run["averages"].values()
+                             if averages is not None for a in averages.values()]
+    summed_scattering = np.concatenate([run["summed_scattering"] for run in runs])
+    if experiment_average is not None:
+        average_distributions.append(experiment_average)
+    limits = {
+        "t_max_s": span("time_s")[1],
+        "transmission": (min(span("transmission")[0], TRANSMISSION_THRESHOLD_PERCENT), 100),
+        "cv_ppm": (0, span("cv_ppm")[1]),
+        "residual": (0, span("residual")[1]),
+        "below_10um": (span("below_10um")[0], 100),
+        "span": (0, span("span")[1]),
+        "diameter_um": (np.nanmin([np.nanmin(v) for v in percentile_values]),
+                        np.nanmax([np.nanmax(v) for v in percentile_values])),
+        "scattering_max": span("scattering")[1],
+        "summed_scattering": (np.nanmin(summed_scattering[summed_scattering > 0]),
+                              max(np.nanmax(summed_scattering),
+                                  max(run["summed_light_background"] for run in runs))),
+        "distribution_max": span("distribution")[1],
+        "average_scattering": (np.nanmin(average_scattering[average_scattering > 0])
+                               if averaged_runs else 1,
+                               np.nanmax(average_scattering) if averaged_runs else 10),
+        "average_distribution_max": max((np.nanmax(a) for a in average_distributions),
+                                        default=1),
+        "light_background": (np.nanmin(light_backgrounds[light_backgrounds > 0]),
+                             np.nanmax(light_backgrounds)),
+        "dark_background_max": max(
+            run["background"].loc["dark_background"].iloc[1:-1].max() for run in runs),
+    }
+    ticks = {}
+    ticks["transmission"], ticks["cv_ppm"] = _matched_ticks(
+        [(*limits["transmission"], "top"), (*limits["cv_ppm"], "bottom")])
+    ticks["below_10um"], ticks["span"] = _matched_ticks(
+        [(*limits["below_10um"], "top"), (*limits["span"], "bottom")])
+    # The detector axis runs exactly from 0 to 36, so only numbers of intervals
+    # that divide 36 into whole detectors are allowed; the residual follows
+    ticks["residual"] = _matched_ticks([(*limits["residual"], "bottom")],
+                                       intervals=(4, 6))[0]
+    nr_intervals = len(ticks["residual"]) - 1
+    ticks["detectors"] = [NR_DETECTORS * i // nr_intervals
+                          for i in range(nr_intervals + 1)]
+
+    use_tcm_poster_style()
+
+    # --------------------------------------------------------------------------
+    # 4. Backgrounds, in the experiment's spraytec folder
+    # --------------------------------------------------------------------------
+    # One table with the backgrounds of all runs
+    background_table = pd.concat([run["background"] for run in runs],
+                                 keys=[run["name"] for run in runs], names=["run"])
+    background_path = experiment_spraytec_dir / "spraytec_background.csv"
+    background_table.to_csv(background_path)
+    print(f"Backgrounds saved to {background_path}")
+
+    # The SprayTec measures the background once at the start of the SOP, so all
+    # runs usually share it: then plot it once, otherwise once per run
+    same_background = all(run["background"].equals(runs[0]["background"])
+                          for run in runs)
+    background_runs = [runs[0]] if same_background else runs
+    detectors = np.arange(1, NR_DETECTORS + 1)
+    for run in background_runs:
+        runs_text = "all runs" if same_background else run["name"]
+        for kind, color, log in (("light", SCATTERING_COLORS[0], True),
+                                 ("dark", SCATTERING_COLORS[2], False)):
+            row = run["background"].loc[f"{kind}_background"]
+            fig, ax = plt.subplots(figsize=(10, 6))
+            ax.bar(detectors, row.iloc[1:-1].to_numpy(float), width=0.8, color=color,
+                   zorder=3)
+            ax.set_xlim(0.3, NR_DETECTORS + 0.7)
+            ax.xaxis.set_major_locator(MultipleLocator(5))
+            if log:
+                ax.set_yscale("log")
+                low, high = limits["light_background"]
+                ax.set_ylim(low / 1.5, high * 1.5)
+            else:
+                ax.set_ylim(0, limits["dark_background_max"] * 1.05)
+            ax.set_xlabel("Detector")
+            ax.set_ylabel(f"{kind.capitalize()} background (scattering units)")
+            ax.set_title(f"{kind.capitalize()} background ({runs_text}); "
+                         f"detector 0: {row['detector_0']:g}, monitor: {row['monitor']:g}",
+                         fontsize="medium")
+            set_grid(ax)
+            suffix = "" if same_background else f"_{run['name']}"
+            saved.append(_save(
+                fig, experiment_spraytec_dir / f"spraytec_background_{kind}{suffix}.pdf",
+                show))
+
+    # --------------------------------------------------------------------------
+    # 5. Plots per run
+    # --------------------------------------------------------------------------
+    for run in runs:
+        out_dir = run["out_dir"]
+        meta_dir = out_dir / "spraytec"
+        meta_dir.mkdir(parents=True, exist_ok=True)
+        time_s = run["time_s"]
+        # Each sample covers the duration before its time stamp
+        time_edges = np.concatenate([[time_s[0] - run["duration_s"][0]], time_s])
+
+        # ----- 5a. Transmission and Cv (run folder) ---------------------------
+        fig, ax_t, ax_cv = _two_axis_time_figure(
+            run, limits,
+            ("Transmission (%)", TRANSMISSION_COLOR, ticks["transmission"]),
+            ("Cv (ppm)", CV_COLOR, ticks["cv_ppm"]),
+            "Transmission and volume concentration")
+        ax_t.axhline(TRANSMISSION_THRESHOLD_PERCENT, color=TRANSMISSION_COLOR,
+                     linestyle="--", linewidth=1.5)
+        ax_t.plot(time_s, run["transmission"], color=TRANSMISSION_COLOR, linewidth=1.5)
+        ax_cv.plot(time_s, run["cv_ppm"], color=CV_COLOR, linewidth=1.5)
+        # Pre-cough window and arrival of the cough
+        ax_t.axvspan(0, PRE_COUGH_WINDOW_S, color=PRE_COUGH_COLOR, linewidth=0, zorder=0)
+        legend_handles = [Patch(color=PRE_COUGH_COLOR, label="Pre-cough window")]
+        if not np.isnan(run["arrival_s"]):
+            ax_t.axvline(run["arrival_s"], **ARRIVAL_STYLE)
+            legend_handles.append(Line2D([], [], **ARRIVAL_STYLE,
+                                         label=f"Arrival ({run['arrival_s'] * 1000:.0f} ms)"))
+        ax_cv.legend(handles=legend_handles, loc="center right")
+        saved.append(_save(fig, out_dir / "spraytec_transmission_cv.pdf", show))
+
+        # ----- 5b. Residual and detector range --------------------------------
+        fig, ax_r, ax_d = _two_axis_time_figure(
+            run, limits,
+            ("Residual (%)", FIT_COLORS[1], ticks["residual"]),
+            ("Detectors used", FIT_COLORS[0], ticks["detectors"]),
+            "Fit residual and detector range")
+        ax_d.fill_between(time_s, run["scatter_start"], run["scatter_end"],
+                          step="pre", color=FIT_COLORS[0], alpha=0.5, linewidth=0)
+        ax_r.plot(time_s, run["residual"], color=FIT_COLORS[1], linewidth=1.5)
+        # Draw the residual line over the detector band of the right axes
+        ax_r.set_zorder(ax_d.get_zorder() + 1)
+        ax_r.patch.set_visible(False)
+        saved.append(_save(fig, out_dir / "spraytec_residual_detectors.pdf", show))
+
+        # ----- 5c. Percentiles and moments ------------------------------------
+        fig, ax = plt.subplots(figsize=(10, 6))
+        for (label, values), color in zip(run["percentiles"].items(),
+                                          DISTRIBUTION_COLORS):
+            ax.plot(time_s, values, color=color, linewidth=1.5, label=label)
+        for (label, values), color in zip(run["moments"].items(),
+                                          (DISTRIBUTION_COLORS[0], DISTRIBUTION_COLORS[2])):
+            ax.plot(time_s, values, color=color, linewidth=1.5, linestyle=":",
+                    label=label)
+        ax.set_yscale("log")
+        ax.set_ylim(limits["diameter_um"][0] / 1.2, limits["diameter_um"][1] * 1.2)
+        ax.set_ylabel("Droplet diameter (µm)")
+        _style_time_axis(ax, limits["t_max_s"])
+        ax.set_title(f"{dist_name}-based percentiles and moments ({run['name']})")
+        set_grid(ax)
+        ax.legend(ncol=2)
+        saved.append(_save(fig, meta_dir / "spraytec_percentiles_moments.pdf", show))
+
+        # ----- 5d. Fraction below 10 µm and span ------------------------------
+        fig, ax_b, ax_s = _two_axis_time_figure(
+            run, limits,
+            (f"{run['below_10_label']} (%)", DISTRIBUTION_COLORS[0], ticks["below_10um"]),
+            ("Span", DISTRIBUTION_COLORS[2], ticks["span"]),
+            "Small droplets and distribution width")
+        ax_b.plot(time_s, run["below_10um"], color=DISTRIBUTION_COLORS[0], linewidth=1.5)
+        ax_s.plot(time_s, run["span"], color=DISTRIBUTION_COLORS[2], linewidth=1.5)
+        saved.append(_save(fig, meta_dir / "spraytec_below_10um_span.pdf", show))
+
+        # ----- 5e. Scattering and size distribution in time -------------------
+        # One column per sample; detectors or size bins upwards
+        fig, ax = plt.subplots(figsize=(10, 6))
+        mesh = ax.pcolormesh(
+            time_edges, np.arange(0.5, NR_DETECTORS + 1), run["scattering"].T,
+            cmap=SCATTERING_CMAP.with_extremes(under="white", bad="white"),
+            norm=LogNorm(SCATTERING_COLOR_MIN, limits["scattering_max"]),
+            rasterized=True)
+        fig.colorbar(mesh, ax=ax, label="Corrected scattering", extend="min")
+        ax.set_ylabel("Detector")
+        ax.yaxis.set_major_locator(MultipleLocator(5))
+        _style_time_axis(ax, limits["t_max_s"])
+        ax.set_title(f"Scattering in time ({run['name']})")
+        saved.append(_save(fig, meta_dir / "spraytec_scattering_in_time.pdf", show))
+
+        # Scattering summed over all detectors, with the levels used to find the
+        # arrival of the cough and to select the samples above the light background
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.axvspan(0, PRE_COUGH_WINDOW_S, color=PRE_COUGH_COLOR, linewidth=0, zorder=0,
+                   label="Pre-cough window")
+        ax.plot(time_s, run["summed_scattering"], color=SCATTERING_COLORS[2],
+                linewidth=1.5, label="Summed scattering")
+        ax.axhline(run["summed_light_background"], color=SCATTERING_COLORS[0],
+                   linestyle="--", linewidth=1.5, label="Summed light background")
+        ax.axhline(run["arrival_level"], color="#444444", linestyle="-.", linewidth=1.5,
+                   label=f"Pre-cough mean + {ARRIVAL_NR_STD:g} std")
+        if not np.isnan(run["arrival_s"]):
+            ax.axvline(run["arrival_s"], **ARRIVAL_STYLE,
+                       label=f"Arrival ({run['arrival_s'] * 1000:.0f} ms)")
+        ax.set_yscale("log")
+        low, high = limits["summed_scattering"]
+        ax.set_ylim(low / 1.5, high * 1.5)
+        ax.set_ylabel("Summed corrected scattering")
+        _style_time_axis(ax, limits["t_max_s"])
+        nr_above = int(run["selections"]["above_background"].sum())
+        ax.set_title(f"Summed scattering ({run['name']}, {nr_above} samples above "
+                     "the light background)", fontsize="medium")
+        set_grid(ax)
+        ax.legend(loc="upper right")
+        saved.append(_save(fig, meta_dir / "spraytec_summed_scattering.pdf", show))
+
+        fig, ax = plt.subplots(figsize=(10, 6))
+        mesh = ax.pcolormesh(
+            time_edges, run["bin_edges_um"], run["distribution"].T,
+            cmap=DISTRIBUTION_CMAP.with_extremes(bad="white"),
+            norm=Normalize(0, limits["distribution_max"]), rasterized=True)
+        fig.colorbar(mesh, ax=ax, label=f"{dist_name} per bin (%)")
+        ax.set_yscale("log")
+        ax.set_ylabel("Droplet diameter (µm)")
+        _style_time_axis(ax, limits["t_max_s"])
+        ax.set_title(f"{dist_name} distribution in time ({run['name']})")
+        saved.append(_save(fig, out_dir / "spraytec_distribution_in_time.pdf", show))
+
+        # ----- 5f. Average distributions, one plot per selection of samples ----
+        weight_colors = dict(zip(("Unweighted", "Cv-weighted", "Number-weighted"),
+                                 DISTRIBUTION_COLORS))
+        for tag, averages in run["averages"].items():
+            if averages is None:
+                continue
+            nr_samples = int(run["selections"][tag].sum())
+            samples_text = (f"all {nr_samples} samples" if tag == "all_samples"
+                            else f"{nr_samples} samples, {selection_texts[tag]}")
+            saved += _plot_average_distributions(
+                [{"values": average, "color": weight_colors[label]}
+                 for label, average in averages.items()],
+                run["bin_edges_um"], f"{dist_name} per bin (%)",
+                f"Average {dist_name.lower()} distribution ({run['name']}, {samples_text})",
+                limits["average_distribution_max"],
+                [Line2D([], [], color=color, linewidth=2, label=label)
+                 for label, color in weight_colors.items()],
+                out_dir / f"spraytec_average_distribution_{tag}.pdf", show)
+
+        # ----- 5g. Average scattering of the samples below the threshold -------
+        if run["average_scattering"] is None:
+            continue
+        samples_text = (f"{int(run['selections'][threshold_tag].sum())} samples with "
+                        f"{threshold_text}")
+
+        fig, ax = plt.subplots(figsize=(10, 6))
+        for (label, average), color in zip(run["average_scattering"].items(),
+                                           SCATTERING_COLORS[1:]):
+            ax.stairs(average, np.arange(0.5, NR_DETECTORS + 1), color=color,
+                      linewidth=2, label=label, zorder=4)
+        ax.stairs(light_backgrounds[runs.index(run)], np.arange(0.5, NR_DETECTORS + 1),
+                  color=SCATTERING_COLORS[0], linewidth=1.5, linestyle="--",
+                  label="Light background", zorder=3)
+        ax.set_yscale("log")
+        low, high = limits["average_scattering"]
+        ax.set_ylim(min(low, limits["light_background"][0]) / 1.5,
+                    max(high, limits["light_background"][1]) * 1.5)
+        ax.set_xlim(0.5, NR_DETECTORS + 0.5)
+        ax.xaxis.set_major_locator(MultipleLocator(5))
+        ax.set_xlabel("Detector")
+        ax.set_ylabel("Corrected scattering")
+        ax.set_title(f"Average scattering ({run['name']}, {samples_text})",
+                     fontsize="medium")
+        set_grid(ax)
+        ax.legend()
+        saved.append(_save(
+            fig, meta_dir / f"spraytec_average_scattering_{threshold_tag}.pdf", show))
+
+    # --------------------------------------------------------------------------
+    # 6. Values per run
+    # --------------------------------------------------------------------------
+    for run in runs:
+        i_min_t = int(np.nanargmin(run["transmission"]))
+        i_max_cv = int(np.nanargmax(run["cv_ppm"]))
+        selected = run["selections"][threshold_tag]
+        run["info"].update({
+            "min_transmission_percent": run["transmission"][i_min_t],
+            "time_of_min_transmission_s": run["time_s"][i_min_t],
+            "max_cv_ppm": run["cv_ppm"][i_max_cv],
+            "time_of_max_cv_s": run["time_s"][i_max_cv],
+            "nr_samples_below_transmission_threshold": int(selected.sum()),
+            "nr_samples_above_light_background":
+                int(run["selections"]["above_background"].sum()),
+            "summed_light_background": run["summed_light_background"],
+            # Arrival of the cough (NaN when the spray is not seen) and the values
+            # before it
+            "arrival_time_s": run["arrival_s"],
+            "pre_cough": run["pre_cough"],
+            # Medians of the samples that see the spray (NaN without such samples)
+            "median_obscuration_percent":
+                np.median(100 - run["transmission"][selected]) if selected.any() else np.nan,
+            "median_cv_ppm":
+                np.median(run["cv_ppm"][selected]) if selected.any() else np.nan,
+        })
+
+    # --------------------------------------------------------------------------
+    # 7. Plots of all runs together, in the experiment folder
+    # --------------------------------------------------------------------------
+    # ----- 7a. Obscuration and Cv of each run, in experiment time ------------
+    # Peaks (connected) and medians per run. Obscuration is 100 % minus the
+    # transmission
+    def clock(run: dict, time_s) -> np.ndarray:
+        return np.datetime64(run["start"]) + np.round(
+            np.asarray(time_s) * 1e6).astype("timedelta64[us]")
+
+    obscuration_ticks, cv_ticks = _matched_ticks(
+        [(0, max(100 - run["info"]["min_transmission_percent"] for run in runs), "bottom"),
+         (0, max(run["info"]["max_cv_ppm"] for run in runs), "bottom")])
+    median_style = {"linestyle": "none", "marker": "_", "markersize": 18,
+                    "markeredgewidth": 3}
+    fig, ax_obs = plt.subplots(figsize=(10, 6))
+    ax_cv = ax_obs.twinx()
+    for ax, peak_key, peak_time_key, median_key, label, color, axis_ticks in (
+            (ax_obs, "min_transmission_percent",
+             "time_of_min_transmission_s", "median_obscuration_percent",
+             "Obscuration (%)", TRANSMISSION_COLOR, obscuration_ticks),
+            (ax_cv, "max_cv_ppm", "time_of_max_cv_s",
+             "median_cv_ppm", "Cv (ppm)", CV_COLOR, cv_ticks)):
+        peaks = [100 - run["info"][peak_key] if ax is ax_obs else run["info"][peak_key]
+                 for run in runs]
+        ax.plot([clock(run, run["info"][peak_time_key]) for run in runs], peaks,
+                color=color, **RUN_STYLE)
+        ax.plot([clock(run, run["time_s"][-1] / 2) for run in runs],
+                [run["info"][median_key] for run in runs], color=color, **median_style)
+        _apply_ticks(ax, axis_ticks)
+        ax.set_ylabel(label, color=color)
+        ax.tick_params(axis="y", labelcolor=color)
+
+    _style_clock_axis(ax_obs, [run["start"] for run in runs])
+    ax_obs.set_title("SprayTec obscuration and volume concentration in time")
+    set_grid(ax_obs)
+    ax_cv.legend(handles=[
+        Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
+        Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
+               **median_style),
+    ], loc="upper left")
+    saved.append(_save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show))
+
+    # ----- 7b. Obscuration in time of all runs ------------------------------
+    threshold_obscuration = 100 - TRANSMISSION_THRESHOLD_PERCENT
+    run_colors = _run_shades(SCATTERING_CMAP, len(runs))
+    fig, ax = plt.subplots(figsize=(10, 7))
+    ax.axhline(threshold_obscuration, color="#444444", linestyle="--", linewidth=1.5,
+               label=threshold_text)
+    for run, color in zip(runs, run_colors):
+        ax.plot(run["time_s"], 100 - run["transmission"], color=color, linewidth=1.5,
+                label=run["name"])
+    _apply_ticks(ax, obscuration_ticks)
+    ax.set_ylabel("Obscuration (%)")
+    _style_time_axis(ax, limits["t_max_s"])
+    ax.set_title("Obscuration of all runs")
+    set_grid(ax)
+    # Horizontal legend centred below the axes
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=len(runs) + 1,
+              frameon=False)
+
+    # Inset on the part where the spray passes. Time range: the central
+    # INSET_OBSCURATION_FRACTION of the obscuration above the threshold, summed
+    # over all runs. Height: the second-highest peak, so one outlier is cut off
+    above = np.concatenate([np.clip(100 - run["transmission"] - threshold_obscuration,
+                                    0, None) for run in runs])
+    above = np.nan_to_num(above)
+    if above.sum() > 0:
+        all_times = np.concatenate([run["time_s"] for run in runs])
+        order = np.argsort(all_times)
+        cumulative = np.cumsum(above[order]) / above.sum()
+        tail = (1 - INSET_OBSCURATION_FRACTION) / 2
+        t_start = all_times[order][np.searchsorted(cumulative, tail)]
+        t_end = all_times[order][np.searchsorted(cumulative, 1 - tail)]
+        margin = 0.1 * (t_end - t_start)
+        peaks = sorted(100 - run["info"]["min_transmission_percent"] for run in runs)
+        inset_top = peaks[-2] if len(peaks) > 1 else peaks[-1]
+        inset = ax.inset_axes([0.42, 0.3, 0.55, 0.62])
+        inset.axhline(threshold_obscuration, color="#444444", linestyle="--",
+                      linewidth=1)
+        for run, color in zip(runs, run_colors):
+            inset.plot(run["time_s"], 100 - run["transmission"], color=color,
+                       linewidth=1.2)
+        inset.set_ylim(0, inset_top * 1.05)
+        inset.tick_params(labelsize="small")
+        _style_time_axis(inset, t_end + margin, t_start - margin)
+        set_grid(inset)
+        ax.indicate_inset_zoom(inset, edgecolor="#444444")
+    saved.append(_save(fig, output_dir / "spraytec_obscuration_all_runs.pdf", show))
+
+    # ----- 7c. Average distribution of all runs -------------------------------
+    if experiment_average is not None:
+        nr_samples = sum(int(run["selections"][threshold_tag].sum())
+                         for run in averaged_runs)
+        # Each run as a transparent area; the pooled average of all samples of all
+        # runs (not the mean of the run averages) as a black line
+        colors = _run_shades(DISTRIBUTION_CMAP, len(averaged_runs))
+        curves = [{"values": run["averages"][threshold_tag][summary_weighting],
+                   "color": color, "filled": True}
+                  for run, color in zip(averaged_runs, colors)]
+        curves.append({"values": experiment_average, "color": "#000000"})
+        saved += _plot_average_distributions(
+            curves, averaged_runs[0]["bin_edges_um"],
+            f"{dist_name} per bin (%)",
+            f"{summary_weighting} average {dist_name.lower()} distribution "
+            f"({nr_samples} samples with {threshold_text})",
+            limits["average_distribution_max"],
+            [Patch(facecolor=to_rgba(color, 0.25), edgecolor="none", label=run["name"])
+             for run, color in zip(averaged_runs, colors)]
+            + [Line2D([], [], color="#000000", linewidth=2,
+                      label="All runs (pooled samples)")],
+            output_dir / f"spraytec_average_distribution_all_runs_{threshold_tag}.pdf",
+            show)
+
+    # ----- 7d. Pre-cough values and arrival time of all runs ----------------
+    # Mean and standard deviation (error bars) of the pre-cough samples of each
+    # run, to see drift of the laser, background or windows during the experiment
+    fig, axes = plt.subplots(4, 1, figsize=(10, 10), sharex=True)
+    starts = [run["start"] for run in runs]
+    for ax, key, label, color in (
+            (axes[0], "transmission", "Transmission (%)", TRANSMISSION_COLOR),
+            (axes[1], "summed_scattering", "Summed scattering", SCATTERING_COLORS[2]),
+            (axes[2], "cv_ppm", "Cv (ppm)", CV_COLOR)):
+        ax.errorbar(starts, [run["pre_cough"][f"{key}_mean"] for run in runs],
+                    yerr=[run["pre_cough"][f"{key}_std"] for run in runs],
+                    color=color, capsize=4, **RUN_STYLE)
+        ax.set_ylabel(label, color=color)
+        # Plain tick labels (e.g. 100.05 instead of 0.05 + 1e2)
+        ax.ticklabel_format(axis="y", useOffset=False)
+        set_grid(ax)
+    axes[3].plot(starts, [run["arrival_s"] * 1000 for run in runs], color="#444444",
+                 **RUN_STYLE)
+    if all(np.isnan(run["arrival_s"]) for run in runs):
+        axes[3].text(0.5, 0.5, f"No arrival found (no samples with {threshold_text})",
+                     transform=axes[3].transAxes, ha="center", va="center")
+        axes[3].set_yticks([])
+    axes[3].set_ylabel("Arrival (ms)")
+    set_grid(axes[3])
+    _style_clock_axis(axes[3], starts)
+    axes[0].set_title(f"SprayTec before the cough (first {PRE_COUGH_WINDOW_S * 1000:g} ms; "
+                      "mean and std) and arrival time of the cough", fontsize="medium")
+    saved.append(_save(fig, experiment_spraytec_dir / "spraytec_pre_cough_arrival.pdf",
+                       show))
+
+    # --------------------------------------------------------------------------
+    # 8. Settings and run information in metadata.json
+    # --------------------------------------------------------------------------
+    # The settings should be equal for all runs; report any that differ
+    settings = runs[0]["settings"]
+    for run in runs[1:]:
+        different = [group for group in settings if run["settings"][group] != settings[group]]
+        if different:
+            print(f"WARNING: SprayTec settings in {run['name']} differ from "
+                  f"{runs[0]['name']} ({', '.join(different)}); the settings of "
+                  f"{runs[0]['name']} are stored in metadata.json.")
+
+    metadata_path = output_dir / "metadata.json"
+    if output_dir != experiment_dir and (experiment_dir / "metadata.json").exists():
+        shutil.copy2(experiment_dir / "metadata.json", metadata_path)
+    if not metadata_path.exists():
+        print(f"WARNING: No metadata.json in {output_dir}, so the SprayTec settings "
+              "are not stored.")
+        return saved
+    with metadata_path.open(encoding="utf-8") as file:
+        metadata = json.load(file)
+    spraytec_meta = metadata["runtime"]["devices"].setdefault("spraytec", {})
+    spraytec_meta["software_settings"] = _jsonable(settings)
+    spraytec_meta["processing"] = {
+        "transmission_threshold_percent": TRANSMISSION_THRESHOLD_PERCENT,
+        "pre_cough_window_s": PRE_COUGH_WINDOW_S,
+        "arrival_nr_std": ARRIVAL_NR_STD}
+    spraytec_meta["runs"] = _jsonable({run["name"]: run["info"] for run in runs})
+    write_run_metadata(output_dir, metadata, title="Metadata with SprayTec settings")
+
+    return saved
+
+
+if __name__ == "__main__":
+    # While developing, write everything to a separate (git-ignored) folder so the
+    # example data stays clean. Set to None to write into the experiment folder
+    TEST_OUTPUT_ROOT = Path(__file__).resolve().parents[3] / "test_output"
+
+    experiment_dir = pick_folder(key="spraytec_experiment_dir",
+                                 title="Select experiment folder")
+    if experiment_dir is None:
+        raise SystemExit("No experiment folder selected.")
+    process_spraytec_experiment(
+        experiment_dir,
+        output_dir=None if TEST_OUTPUT_ROOT is None
+        else TEST_OUTPUT_ROOT / Path(experiment_dir).name)
