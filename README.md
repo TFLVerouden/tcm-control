@@ -326,15 +326,15 @@ experiment_dir/
         |-- spraytec_below_10um_span.pdf
         |-- spraytec_scattering_in_time.pdf
         |-- spraytec_summed_scattering.pdf
-        `-- spraytec_average_scattering_T_below_99.5.pdf
+        `-- spraytec_average_scattering_<selection>.pdf
 ```
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:
 
 - `T_below_99.5`: samples with a transmission below `TRANSMISSION_THRESHOLD_PERCENT`
-  (99.5 %). This is the main selection: the averaged scattering, the medians and
-  the obscuration plots use it. The threshold is part of the file names and titles.
+  (99.5 %). This is the main selection: the medians and the obscuration plots
+  use it. The threshold is part of the file names and titles.
 - `above_background`: samples whose scattering, summed over detectors 1-36, is above
   the summed light background. This also catches thin spray that hardly lowers the
   transmission, mostly in the tail of the cough.
@@ -352,7 +352,8 @@ shades the pre-cough window and marks the arrival. `spraytec_summed_scattering.p
 shows the summed scattering with the light-background and arrival levels.
 `spraytec_pre_cough_arrival.pdf` (experiment folder) shows the pre-cough values (with the standard
 deviation as error bars) and the arrival time of all runs in clock time, to show
-drift of the laser, background or windows during the experiment.
+drift of the laser, background or windows during the experiment. Its y-axes run
+from a round tick below the data to one above it.
 
 The SprayTec measures the background once when the SOP starts, so all runs usually
 share it and it is plotted once. If runs differ, each run gets its own background
@@ -369,7 +370,7 @@ weighted by the number concentration of each sample, on a linear and a log y-axi
 `spraytec` subfolder). The number concentration is
 Cv divided by the mean droplet volume, both from the binned distribution (bin
 centres are the geometric mean of the edges). The averaged scattering is shown
-unweighted and Cv-weighted, with the light background.
+unweighted and Cv-weighted, with the light background, also for each selection.
 
 The plots of all runs together are in the experiment folder.
 `spraytec_obscuration_cv_in_time.pdf` uses clock time, like the other experiment
