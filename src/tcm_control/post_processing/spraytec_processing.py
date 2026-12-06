@@ -37,8 +37,10 @@ import numpy as np
 import pandas as pd
 from matplotlib.colors import LogNorm, Normalize, to_hex, to_rgba
 from matplotlib.dates import AutoDateLocator, DateFormatter
+from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
+from matplotlib.textpath import TextPath
 from matplotlib.ticker import FixedLocator, MaxNLocator, MultipleLocator
 from natsort import natsorted
 
@@ -117,15 +119,22 @@ INSET_OBSCURATION_FRACTION = 0.98
 # Size of most figures (inches); the plots of all runs are a bit taller
 FIGURE_SIZE = (8, 5)
 
-# The plots in time of each run have their plot area at the same place in the
-# figure (left, bottom, width, height as fractions of the figure), so you can flip
-# between them. The space on the right holds a second y-axis or a colour bar
-TIME_AXES_RECT = (0.11, 0.1, 0.72, 0.78)
-TIME_COLORBAR_RECT = (0.85, 0.1, 0.025, 0.78)
+# The plots in time of each run are a bit wider, and have their plot area at the
+# same place in the figure, so you can flip between them. The positions are given
+# as (left, bottom, width, height) in inches and converted to fractions of the
+# figure. The space on the right holds a second y-axis or a colour bar; the
+# distribution in time also has its average as a side panel there
+TIME_FIGURE_SIZE = (8.9, 5)
+TIME_AXES_RECT = tuple(np.divide((0.88, 0.5, 5.76, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_COLORBAR_RECT = tuple(np.divide((6.8, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_SIDE_AXES_RECT = tuple(np.divide((6.9, 0.5, 0.9, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_SIDE_COLORBAR_RECT = tuple(np.divide((7.95, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
 
-# A bin that is more than this many times as high as both its neighbours is a
-# single-bin peak: it does not set the y-range of the average distributions, but is
-# cut off at the top with its value printed in the bin
+# Peaks in the average distributions that do not set the y-range: bins above
+# PEAK_CUTOFF_PERCENT, and single-bin peaks (bins more than SINGLE_BIN_PEAK_FACTOR
+# times as high as both neighbours). They are cut off at the top of the frame, with
+# their value printed in the bin under an arrow
+PEAK_CUTOFF_PERCENT = 45
 SINGLE_BIN_PEAK_FACTOR = 3
 
 # Folders: the own averages of selections of samples (and their comparison with the
@@ -311,7 +320,7 @@ def _style_time_axis(ax, t_max_s: float, t_min_s: float = 0, nbins: int = 6) -> 
 def _time_figure():
     """Make a figure for a plot in time of one run, with the plot area at
     TIME_AXES_RECT (save it with ``_save(..., tight=False)`` to keep it there)."""
-    fig = plt.figure(figsize=FIGURE_SIZE)
+    fig = plt.figure(figsize=TIME_FIGURE_SIZE)
     return fig, fig.add_axes(TIME_AXES_RECT)
 
 
@@ -669,18 +678,65 @@ def _run_shades(cmap, nr_runs: int) -> list[str]:
     return [to_hex(cmap(f)) for f in np.linspace(*RUN_SHADES, nr_runs)]
 
 
-def _max_without_single_bin_peaks(distributions: list[np.ndarray]) -> float:
-    """Return the largest bin value of the distributions, leaving out single-bin
-    peaks: bins more than SINGLE_BIN_PEAK_FACTOR times as high as both neighbours.
+def _max_without_peaks(distributions: list[np.ndarray]) -> float:
+    """Return the largest bin value of the distributions, leaving out the peaks
+    that are cut off: bins above PEAK_CUTOFF_PERCENT, and single-bin peaks (bins more
+    than SINGLE_BIN_PEAK_FACTOR times as high as both neighbours).
     """
     highest = 0.0
     for values in distributions:
         values = np.nan_to_num(values)
         neighbours = np.maximum(np.r_[0, values[:-1]], np.r_[values[1:], 0])
-        regular = values[values <= SINGLE_BIN_PEAK_FACTOR * neighbours]
+        regular = values[(values <= SINGLE_BIN_PEAK_FACTOR * neighbours)
+                         & (values <= PEAK_CUTOFF_PERCENT)]
         if regular.size:
             highest = max(highest, float(regular.max()))
     return highest if highest > 0 else 1.0
+
+
+def _label_cut_off_peaks(ax, values: np.ndarray, bin_edges_um: np.ndarray, color,
+                         linewidth: float = 0.0, horizontal: bool = False) -> None:
+    """Print the value of each bin that sticks out of the axes inside that bin,
+    under an arrow that points to the edge of the frame. The font is as large as
+    fits in the bin between its outlines (``linewidth`` in points). ``color`` is one
+    colour, or one per bin. With ``horizontal``, the bins run along the y-axis and
+    the values along the x-axis (as in the side panel of the distribution in time).
+
+    Call this once the axes have their final size and limits.
+    """
+    top = ax.get_xlim()[1] if horizontal else ax.get_ylim()[1]
+    points_per_pixel = 72 / ax.figure.dpi
+    for i in np.flatnonzero(np.nan_to_num(values) > top):
+        label = f"{values[i]:.0f}"
+        label_color = color if isinstance(color, str) else color[i]
+        centre = np.sqrt(bin_edges_um[i] * bin_edges_um[i + 1])
+
+        # Size of the bin across (in points), and of the label at a font size of 1
+        if horizontal:
+            pixels = ax.transData.transform([(0, bin_edges_um[i]), (0, bin_edges_um[i + 1])])
+            bin_size = abs(np.diff(pixels[:, 1])[0]) * points_per_pixel
+        else:
+            pixels = ax.transData.transform([(bin_edges_um[i], 0), (bin_edges_um[i + 1], 0)])
+            bin_size = abs(np.diff(pixels[:, 0])[0]) * points_per_pixel
+        extents = TextPath((0, 0), label, size=1, prop=FontProperties()).get_extents()
+        label_size = extents.height if horizontal else extents.width
+        fontsize = min(0.85 * (bin_size - linewidth) / label_size,
+                       FontProperties(size="x-small").get_size())
+
+        # The arrow runs from the label to the edge of the frame
+        arrow_length = 1.6 * fontsize
+        arrow = {"arrowstyle": "-|>", "color": label_color, "linewidth": 0.6,
+                 "mutation_scale": fontsize, "shrinkA": 1, "shrinkB": 0}
+        if horizontal:
+            ax.annotate(label, xy=(1, centre), xycoords=ax.get_yaxis_transform(),
+                        xytext=(-arrow_length, 0), textcoords="offset points",
+                        ha="right", va="center_baseline", fontsize=fontsize,
+                        color=label_color, arrowprops=arrow, zorder=6, annotation_clip=False)
+        else:
+            ax.annotate(label, xy=(centre, 1), xycoords=ax.get_xaxis_transform(),
+                        xytext=(0, -arrow_length), textcoords="offset points",
+                        ha="center", va="top", fontsize=fontsize, color=label_color,
+                        arrowprops=arrow, zorder=6, annotation_clip=False)
 
 
 def _plot_average_distributions(
@@ -694,19 +750,20 @@ def _plot_average_distributions(
     path: Path,
     log_dir: Path,
     show: bool,
+    log_only: bool = False,
 ) -> list[Path]:
     """Plot averaged distributions on a linear and on a logarithmic y-axis.
 
     Each curve is a dict with "values" (per bin), "color", and optionally
     "linewidth", "linestyle", "filled" (a transparent area without outline, as
     ``plot_binned_area`` draws it) and "alpha" (of a filled area). The log version
-    is saved in ``log_dir``, with "_log" added to the name. ``y_max`` should leave
-    out single-bin peaks (see ``_max_without_single_bin_peaks``): bins above the
-    top of the axis are cut off, with their value printed in the bin against the
-    top of the frame.
+    is saved in ``log_dir``, with "_log" added to the name; with ``log_only``, only
+    the log version is made. ``y_max`` should leave out the peaks that are cut off
+    (see ``_max_without_peaks``): bins above the top of the axis are cut off, with
+    their value printed in the bin against the top of the frame.
     """
     saved = []
-    for log in (False, True):
+    for log in ((True,) if log_only else (False, True)):
         fig, ax = plt.subplots(figsize=FIGURE_SIZE)
         if log:
             # Set the log scale first, so filled areas reach down to the axis
@@ -732,17 +789,6 @@ def _plot_average_distributions(
                           linewidth=curve.get("linewidth", 2),
                           linestyle=curve.get("linestyle", "-"), zorder=5)
 
-        # Bins that are cut off at the top: print their value in the bin, at the
-        # top of the frame, in the colour of the curve, on a white box so the
-        # bin's own lines don't run through it
-        top = ax.get_ylim()[1]
-        for curve in curves:
-            for i in np.flatnonzero(np.nan_to_num(curve["values"]) > top):
-                ax.text(np.sqrt(bin_edges_um[i] * bin_edges_um[i + 1]), 0.985,
-                        f"{curve['values'][i]:.0f}", transform=ax.get_xaxis_transform(),
-                        ha="center", va="top", fontsize="x-small",
-                        color=curve["color"], zorder=6,
-                        bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.5})
         ax.set_xscale("log")
         ax.set_xlim(bin_edges_um[0], bin_edges_um[-1])
         ax.set_xlabel("Droplet diameter (µm)")
@@ -750,6 +796,14 @@ def _plot_average_distributions(
         _set_title(ax, title, subtitle)
         set_grid(ax)
         ax.legend(handles=legend_handles)
+
+        # Bins that are cut off at the top: print their value in the bin, in the
+        # colour of the curve. Lay out the figure first, so the bins have their
+        # final width
+        fig.tight_layout()
+        for curve in curves:
+            _label_cut_off_peaks(ax, curve["values"], bin_edges_um, curve["color"],
+                                 linewidth=curve.get("linewidth", 2))
         log_path = log_dir / f"{path.stem}_log{path.suffix}"
         saved.append(_save(fig, log_path if log else path, show))
     return saved
@@ -978,11 +1032,14 @@ def process_spraytec_experiment(
     # Labels of the selections in the comparison plots, with their colours
     selection_labels = {tag: text[0].upper() + text[1:]
                         for tag, text in selection_texts.items()}
-    # The Spraytec average is black; all samples get the lightest shade, so they
-    # are not mistaken for it, and the transmission selection the darkest
+    # The own averages go from the darkest shade (transmission selection) to the
+    # lightest (all samples). The Spraytec average is drawn in the colour of the
+    # other quantity, so it differs in hue: blue among the red-brown distributions,
+    # red-brown among the blue scattering
     distribution_selection_colors = dict(zip(selection_texts, DISTRIBUTION_COLORS[::-1]))
     scattering_selection_colors = dict(zip(selection_texts, SCATTERING_COLORS[::-1]))
-    scatter_comparison_style = {"color": "#000000", "linewidth": 2}
+    scatter_distribution_style = {"color": SCATTERING_COLORS[1], "linewidth": 2.5}
+    scatter_scattering_style = {"color": DISTRIBUTION_COLORS[1], "linewidth": 2.5}
 
     # --------------------------------------------------------------------------
     # 3. Ranges shared by all runs
@@ -1028,8 +1085,8 @@ def process_spraytec_experiment(
         "average_scattering": (np.nanmin(average_scattering[average_scattering > 0]),
                                np.nanmax(average_scattering)),
         # Single-bin peaks are cut off instead of setting the y-range
-        "average_distribution_max": _max_without_single_bin_peaks(average_distributions),
-        "all_runs_distribution_max": _max_without_single_bin_peaks(all_runs_distributions),
+        "average_distribution_max": _max_without_peaks(average_distributions),
+        "all_runs_distribution_max": _max_without_peaks(all_runs_distributions),
         "light_background": (np.nanmin(light_backgrounds[light_backgrounds > 0]),
                              np.nanmax(light_backgrounds)),
         "dark_background_max": max(
@@ -1229,16 +1286,42 @@ def process_spraytec_experiment(
         # The distribution's colour bar runs up to a round tick (e.g. 100 %)
         fig, ax = _time_figure()
         colorbar_ticks = _matched_ticks([(0, limits["distribution_max"], "bottom")])[0]
+        distribution_norm = Normalize(0, colorbar_ticks[-1])
         mesh = ax.pcolormesh(
             time_edges, run["bin_edges_um"], run["distribution"].T,
             cmap=DISTRIBUTION_CMAP.with_extremes(bad="white"),
-            norm=Normalize(0, colorbar_ticks[-1]), rasterized=True)
-        fig.colorbar(mesh, cax=fig.add_axes(TIME_COLORBAR_RECT),
+            norm=distribution_norm, rasterized=True)
+        fig.colorbar(mesh, cax=fig.add_axes(TIME_SIDE_COLORBAR_RECT),
                      label=f"{dist_name} per bin (%)", ticks=colorbar_ticks)
         ax.set_yscale("log")
         ax.set_ylabel("Droplet diameter (µm)")
         _style_time_axis(ax, limits["t_max_s"])
-        _set_title(ax, f"{dist_name} distribution in time ({run['label']})")
+        _set_title(ax, f"{dist_name} distribution in time ({run['label']})",
+                   f"Right: scatter-averaged by the Spraytec software, "
+                   f"{run['scatter_average']['info']['nr_samples_percent']:.1f} % of the samples")
+
+        # Side panel: the scatter-averaged distribution of the run, turned a
+        # quarter (diameter up, share per bin to the right), on the same range as
+        # the other average distributions. Each bar is filled with its colour on
+        # the colour bar, with one outline around all of them
+        scatter_distribution = run["scatter_average"]["distribution"]
+        ax_side = fig.add_axes(TIME_SIDE_AXES_RECT, sharey=ax)
+        ax_side.barh(run["bin_edges_um"][:-1], np.nan_to_num(scatter_distribution),
+                     height=np.diff(run["bin_edges_um"]), align="edge",
+                     color=DISTRIBUTION_CMAP(distribution_norm(scatter_distribution)),
+                     linewidth=0, zorder=3)
+        ax_side.stairs(scatter_distribution, run["bin_edges_um"], orientation="horizontal",
+                       color=DISTRIBUTION_COLORS[-1], linewidth=1.5, zorder=4)
+        ax_side.set_xlim(0, limits["average_distribution_max"] * 1.05)
+        ax_side.xaxis.set_major_locator(MaxNLocator(nbins=2, steps=[1, 2, 2.5, 5, 10]))
+        append_unit_to_last_ticklabel(ax_side, axis="x", unit="%")
+        ax_side.tick_params(axis="y", which="both", left=False, labelleft=False)
+        set_grid(ax_side)
+        # Values of cut-off bars in white on the dark bars, dark on the light ones
+        label_colors = ["#ffffff" if distribution_norm(value) > 0.5
+                        else DISTRIBUTION_COLORS[-1] for value in scatter_distribution]
+        _label_cut_off_peaks(ax_side, scatter_distribution, run["bin_edges_um"],
+                             label_colors, linewidth=1.5, horizontal=True)
         saved.append(
             _save(fig, out_dir / "spraytec_distribution_in_time.pdf", show, tight=False))
 
@@ -1266,7 +1349,9 @@ def process_spraytec_experiment(
                 own_dir / f"spraytec_average_distribution_{tag}.pdf",
                 own_dir / LOG_DIRNAME, show)
 
-        # The distribution the Spraytec software fitted to the averaged scattering
+        # The distribution the Spraytec software fitted to the averaged scattering,
+        # only on a log axis: the linear one is the side panel of the distribution
+        # in time
         scatter_average = run["scatter_average"]
         saved += _plot_average_distributions(
             [{"values": scatter_average["distribution"], "color": "#000000"}],
@@ -1276,7 +1361,7 @@ def process_spraytec_experiment(
             limits["average_distribution_max"],
             [Line2D([], [], color="#000000", linewidth=2, label=scatter_label)],
             out_dir / "spraytec_average_distribution_scatter_averaged.pdf",
-            meta_dir / LOG_DIRNAME, show)
+            meta_dir / LOG_DIRNAME, show, log_only=True)
 
         # Comparison of the four ways to average: the scatter-averaged
         # distribution, and the own averages of the three selections (with the
@@ -1285,7 +1370,7 @@ def process_spraytec_experiment(
         nr_selected = {tag: int(selected.sum())
                        for tag, selected in run["selections"].items()}
         curves = []
-        handles = [Line2D([], [], **scatter_comparison_style, label=scatter_label)]
+        handles = [Line2D([], [], **scatter_distribution_style, label=scatter_label)]
         for tag, averages in run["averages"].items():
             if averages is None:
                 continue
@@ -1294,7 +1379,7 @@ def process_spraytec_experiment(
             handles.append(Line2D([], [], color=color, linewidth=2,
                                   label=f"{selection_labels[tag]} ({nr_selected[tag]})"))
         curves.append({"values": scatter_average["distribution"],
-                       **scatter_comparison_style})
+                       **scatter_distribution_style})
         saved += _plot_average_distributions(
             curves, run["bin_edges_um"], f"{dist_name} per bin (%)",
             f"Average {dist_name.lower()} distributions compared ({run['label']})",
@@ -1341,7 +1426,7 @@ def process_spraytec_experiment(
         # selection, so it is listed first
         fig, ax = plt.subplots(figsize=FIGURE_SIZE)
         ax.stairs(scatter_average["scattering"], detector_edges,
-                  **scatter_comparison_style, label=scatter_label, zorder=5)
+                  **scatter_scattering_style, label=scatter_label, zorder=5)
         for tag, averages in run["average_scattering"].items():
             if averages is None:
                 continue
@@ -1569,7 +1654,7 @@ def process_spraytec_experiment(
     # selection. Named without a selection, so it is listed first. The Spraytec
     # mean is drawn last, on top, but listed first in the legend
     curves = []
-    handles = [Line2D([], [], **scatter_comparison_style,
+    handles = [Line2D([], [], **scatter_distribution_style,
                       label=f"{scatter_label}, mean of the runs")]
     for tag, experiment_average in experiment_averages.items():
         color = distribution_selection_colors[tag]
@@ -1577,7 +1662,7 @@ def process_spraytec_experiment(
         curves.append({"values": experiment_average, "color": color})
         handles.append(Line2D([], [], color=color, linewidth=2,
                               label=f"{selection_labels[tag]} ({nr_samples}), pooled"))
-    curves.append({"values": scatter_average_mean, **scatter_comparison_style})
+    curves.append({"values": scatter_average_mean, **scatter_distribution_style})
     saved += _plot_average_distributions(
         curves, runs[0]["bin_edges_um"], f"{dist_name} per bin (%)",
         f"Average {dist_name.lower()} distributions compared, all runs",

@@ -304,9 +304,14 @@ y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
 backgrounds and transmission are blue; the size distribution and Cv are red-brown;
 the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
 the last tick. The plots in time of a run (`spraytec_transmission_cv.pdf`,
-`spraytec_distribution_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) have their
-plot area at the same place in the page (`TIME_AXES_RECT`), with or without a colour
-bar or second y-axis, so you can flip between them. Colour bars end at a round value:
+`spraytec_distribution_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) are a bit
+wider (`TIME_FIGURE_SIZE`, 8.9 x 5 inch) and have their plot area at the same place in
+the page (`TIME_AXES_RECT`), with or without a colour bar, second y-axis or side
+panel, so you can flip between them. `spraytec_distribution_in_time.pdf` has the
+run's scatter-averaged distribution as a side panel between the plot and the colour
+bar, turned a quarter (diameter up, share per bin to the right, on the shared range
+of the average distributions); each bar is filled with its colour on the colour bar.
+Colour bars end at a round value:
 the distribution in time at a round tick (100 % if the data come close), the
 scattering at a power of ten.
 
@@ -345,8 +350,7 @@ experiment_dir/
 `-- run1/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
-    |-- spraytec_distribution_in_time.pdf
-    |-- spraytec_average_distribution_scatter_averaged.pdf
+    |-- spraytec_distribution_in_time.pdf     (with the scatter-averaged distribution)
     `-- spraytec/
         |-- spraytec_<timestamp>.csv    (the export itself)
         |-- spraytec_percentiles_moments.pdf
@@ -388,15 +392,18 @@ it. It leaves out samples without a concentration (Cv = 0, transmission at or ab
 100 %), so not always all samples are used; the share used is printed in the plot
 subtitles. In the test data, the averaged scattering is within about 1 % of an
 unweighted mean of the samples used, so the "concentration-weighted" option seems
-to do little more than leave out these samples. Each run gets
-`spraytec_average_distribution_scatter_averaged.pdf` and
-`spraytec_average_scattering_scatter_averaged.pdf` (with the light background), and
+to do little more than leave out these samples. Each run shows the scatter-averaged
+distribution in the side panel of `spraytec_distribution_in_time.pdf` (and on a log
+axis in `log/spraytec_average_distribution_scatter_averaged_log.pdf`), the
+scatter-averaged scattering in `spraytec_average_scattering_scatter_averaged.pdf`
+(with the light background), and
 a comparison of the four ways in `averaged_distributions`:
 `spraytec_average_distribution.pdf` (the own averages with the summary weighting, see
 below) and `spraytec_average_scattering.pdf` (the own averages unweighted). In the
-comparisons, the Spraytec average is a thick black line drawn on top; the own
-averages go from dark (`T_below_99.5`) to light (`all_samples`), so the unweighted
-average of all samples, which lies close to the Spraytec scattering, is the lightest.
+comparisons, the Spraytec average is a thick line drawn on top, in the colour of the
+other quantity so it differs in hue (blue among the red-brown distributions, red-brown
+among the blue scattering); the own averages go from dark (`T_below_99.5`) to light
+(`all_samples`).
 The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_average_distribution_all_runs_scatter_averaged.pdf`
 shows each run's scatter-averaged distribution as an area and their mean per bin as
@@ -445,10 +452,11 @@ volume-based SOP (Dv), the bins are used as they are. Samples without a distribu
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
 (the log axis spans `LOG_DISTRIBUTION_DECADES` decades; the log versions are in a
-`log` subfolder). On the linear axis, a peak in a single bin (more than
-`SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours) does not set the y-range: it is
-cut off at the top of the frame, with its value printed in small type inside the
-bin. The number concentration is
+`log` subfolder). On the linear axis, bins above `PEAK_CUTOFF_PERCENT` (45 %) and
+peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
+do not set the y-range: they are cut off at the frame, with their value printed
+inside the bin (as large as fits) under an arrow pointing out of the frame. The same
+goes for the side panel of the distribution in time. The number concentration is
 Cv divided by the mean droplet volume, both from the binned distribution (bin
 centres are the geometric mean of the edges). The averaged scattering is shown
 unweighted and Cv-weighted, with the light background, also for each selection.
