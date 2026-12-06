@@ -407,9 +407,10 @@ other quantity so it differs in hue (blue among the red-brown distributions, red
 among the blue scattering); the own averages go from dark (`filter_obsc`) to light
 (`all`). The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf` shows each
-run's scatter-averaged distribution as an area and their mean per bin as a black
-line, and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf` compares
-that mean with the pooled own averages of the three selections.
+run's scatter-averaged distribution as an area and their median per bin as a black
+line, so one deviating run does not set its shape (the medians are scaled to add up
+to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
+compares that median with the pooled own averages of the three selections.
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering, the share of samples used, the Cv and the fit residual,
 with the range (min to max) of the samples used as error bars. The value and (Average) columns of the export

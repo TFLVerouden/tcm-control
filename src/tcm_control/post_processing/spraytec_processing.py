@@ -978,12 +978,15 @@ def process_spraytec_experiment(
                     np.concatenate([run[weight_keys[kind]][run["selections"][tag]]
                                     for run in tag_runs]))
 
-    # Scatter-averaged distribution of all runs together: the mean per bin of the
-    # run averages (the scattering of all runs is not averaged by the software)
-    scatter_average_mean = {
-        kind: np.mean([run["scatter_average"]["distributions"][kind] for run in runs],
-                      axis=0)
-        for kind in DISTRIBUTION_KINDS}
+    # Scatter-averaged distribution of all runs together: the median per bin of the
+    # run averages (the scattering of all runs is not averaged by the software), so
+    # one deviating run does not set its shape. The medians per bin do not add up to
+    # 100%, so they are scaled back to 100%
+    scatter_average_median = {}
+    for kind in DISTRIBUTION_KINDS:
+        median = np.nanmedian(
+            [run["scatter_average"]["distributions"][kind] for run in runs], axis=0)
+        scatter_average_median[kind] = 100 * median / median.sum()
     # Texts of the scatter-averaged results: the share of samples that was used
     # (the samples without a concentration are left out)
     scatter_label = "Scatter-averaged (Spraytec)"
@@ -1036,7 +1039,7 @@ def process_spraytec_experiment(
            for run in runs for tag in experiment_averages[kind]
            if run["averages"][kind][tag] is not None]
         + [run["scatter_average"]["distributions"][kind] for run in runs]
-        + [scatter_average_mean[kind]]
+        + [scatter_average_median[kind]]
         for kind in DISTRIBUTION_KINDS}
     summed_scattering = np.concatenate(
         [run["summed_scattering"] for run in runs])
@@ -1631,7 +1634,7 @@ def process_spraytec_experiment(
     # For the number and the volume distribution. Per selection: each run as a
     # transparent area, and the pooled average of all selected samples of all runs
     # (not the mean of the run averages) as a black line. The Spraytec averages: each
-    # run as an area and their mean per bin as a black line. And a comparison of the
+    # run as an area and their median per bin as a black line. And a comparison of the
     # four ways. Only the Spraytec average is in the experiment folder; the own
     # averages and the comparison are in a subfolder of the experiment's spraytec
     # folder, all log versions in a log folder in there
@@ -1680,12 +1683,12 @@ def process_spraytec_experiment(
         saved += _plot_average_distributions(
             [{"values": run["scatter_average"]["distributions"][kind], "color": color,
               "filled": True, "alpha": area_alpha} for run, color in zip(runs, colors)]
-            + [{"values": scatter_average_mean[kind], "color": "#000000"}],
+            + [{"values": scatter_average_median[kind], "color": "#000000"}],
             runs[0]["bin_edges_um"], ylabel,
             f"Scatter-averaged {dist_name.lower()} distribution, all runs",
             scatter_samples_text(runs), y_max,
             run_handles + [Line2D([], [], color="#000000", linewidth=2,
-                                  label="Mean of the runs")],
+                                  label="Median of the runs")],
             output_dir / f"spraytec_distr_{kind}_avg_all_runs_scatter.pdf",
             experiment_log_dir, show)
 
@@ -1695,14 +1698,14 @@ def process_spraytec_experiment(
         # mean is drawn last, on top, but listed first in the legend
         curves = []
         handles = [Line2D([], [], **scatter_distribution_style,
-                          label=f"{scatter_label}, mean of the runs")]
+                          label=f"{scatter_label}, median of the runs")]
         for tag, experiment_average in experiment_averages[kind].items():
             color = distribution_selection_colors[tag]
             nr_samples = sum(int(run["selections"][tag].sum()) for run in runs)
             curves.append({"values": experiment_average, "color": color})
             handles.append(Line2D([], [], color=color, linewidth=2,
                                   label=f"{selection_labels[tag]} ({nr_samples}), pooled"))
-        curves.append({"values": scatter_average_mean[kind], **scatter_distribution_style})
+        curves.append({"values": scatter_average_median[kind], **scatter_distribution_style})
         saved += _plot_average_distributions(
             curves, runs[0]["bin_edges_um"], ylabel,
             f"Average {dist_name.lower()} distributions compared, all runs",
