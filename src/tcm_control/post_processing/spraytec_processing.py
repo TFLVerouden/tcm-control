@@ -980,13 +980,12 @@ def process_spraytec_experiment(
 
     # Scatter-averaged distribution of all runs together: the median per bin of the
     # run averages (the scattering of all runs is not averaged by the software), so
-    # one deviating run does not set its shape. The medians per bin do not add up to
-    # 100%, so they are scaled back to 100%
-    scatter_average_median = {}
-    for kind in DISTRIBUTION_KINDS:
-        median = np.nanmedian(
+    # one deviating run does not set its shape. The medians per bin are not scaled,
+    # so they need not add up to 100%
+    scatter_average_median = {
+        kind: np.nanmedian(
             [run["scatter_average"]["distributions"][kind] for run in runs], axis=0)
-        scatter_average_median[kind] = 100 * median / median.sum()
+        for kind in DISTRIBUTION_KINDS}
     # Texts of the scatter-averaged results: the share of samples that was used
     # (the samples without a concentration are left out)
     scatter_label = "Scatter-averaged (Spraytec)"
@@ -1508,14 +1507,17 @@ def process_spraytec_experiment(
 
     # Ticks of each panel. The lower panel runs from 0 (or a negative value) to the
     # highest median or scatter-averaged value, with ticks matched between the
-    # obscuration and Cv axes. The upper panel continues from there up to the
-    # highest peak (so its lowest tick need not be at its bottom edge)
+    # obscuration and Cv axes. The upper panel has its own matched ticks up to the
+    # highest peak, and starts where the lower obscuration axis ends. Its Cv axis is
+    # cut off at the same fraction of its range, so the Cv ticks stay on the
+    # gridlines (its lowest Cv value then need not be where the lower panel ends)
     zoom_ticks = _matched_ticks(
         [(min(0, np.nanmin(q["medians"] + q["scatter"])),
           np.nanmax(q["medians"] + q["scatter"]), "bottom")
          for q in quantities.values()])
     peak_ticks = _matched_ticks(
         [(0, max(q["peaks"]), "bottom") for q in quantities.values()])
+    peak_bottom_fraction = zoom_ticks[0][-1] / peak_ticks[0][-1]
 
     # The lower panel takes a third of the height
     fig, (ax_peak, ax_zoom) = plt.subplots(
@@ -1531,9 +1533,10 @@ def process_spraytec_experiment(
                 # Only the peaks, above the range of the lower panel
                 ax.plot(quantity["peak_times"], quantity["peaks"], color=color,
                         **RUN_STYLE)
-                ax.set_ylim(zoom[-1], peak[-1])
+                bottom = peak_bottom_fraction * peak[-1]
+                ax.set_ylim(bottom, peak[-1])
                 ax.yaxis.set_major_locator(
-                    FixedLocator([tick for tick in peak if tick >= zoom[-1]]))
+                    FixedLocator([tick for tick in peak if tick >= bottom]))
             else:
                 ax.plot(middles, quantity["medians"], color=color, **median_style)
                 ax.plot(middles, quantity["scatter"], color=color,
@@ -1552,12 +1555,12 @@ def process_spraytec_experiment(
         Line2D([], [], color="#444444", label=scatter_label, **scatter_average_style),
     ], loc="upper left")
 
-    # Only the lower panel has the time axis
-    ax_peak.tick_params(axis="x", which="both", labelbottom=False)
+    # Only the lower panel has the time axis (the upper one has no tick marks either)
+    ax_peak.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
     _style_clock_axis(ax_zoom, [run["start"] for run in runs])
     _set_title(ax_peak, "Spraytec obscuration and volume concentration in time")
     # Panels close together, but separate
-    fig.tight_layout(h_pad=0.6)
+    fig.tight_layout(h_pad=0.2)
     # One label per side, at the height of the centre of both panels, and as far
     # out as the widest tick labels of the two panels need
     fig.align_ylabels([ax_peak, ax_zoom])
@@ -1688,17 +1691,17 @@ def process_spraytec_experiment(
             f"Scatter-averaged {dist_name.lower()} distribution, all runs",
             scatter_samples_text(runs), y_max,
             run_handles + [Line2D([], [], color="#000000", linewidth=2,
-                                  label="Median of the runs")],
+                                  label="Median per bin")],
             output_dir / f"spraytec_distr_{kind}_avg_all_runs_scatter.pdf",
             experiment_log_dir, show)
 
-        # Comparison of the four ways to average all runs: the mean of the
+        # Comparison of the four ways to average all runs: the median per bin of the
         # scatter-averaged distributions, and the pooled own averages of each
         # selection. Named without a selection, so it is listed first. The Spraytec
         # mean is drawn last, on top, but listed first in the legend
         curves = []
         handles = [Line2D([], [], **scatter_distribution_style,
-                          label=f"{scatter_label}, median of the runs")]
+                          label=f"{scatter_label}, median per bin")]
         for tag, experiment_average in experiment_averages[kind].items():
             color = distribution_selection_colors[tag]
             nr_samples = sum(int(run["selections"][tag].sum()) for run in runs)

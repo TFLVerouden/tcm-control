@@ -408,8 +408,8 @@ among the blue scattering); the own averages go from dark (`filter_obsc`) to lig
 (`all`). The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf` shows each
 run's scatter-averaged distribution as an area and their median per bin as a black
-line, so one deviating run does not set its shape (the medians are scaled to add up
-to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
+line, so one deviating run does not set its shape (the medians are not scaled, so
+they need not add up to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
 compares that median with the pooled own averages of the three selections.
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering, the share of samples used, the Cv and the fit residual,
@@ -480,9 +480,11 @@ transmission) and peak Cv at the time they occurred, connected between runs, and
 the median of the samples below the threshold as a horizontal dash, and the
 scatter-averaged value as an open circle. It has two panels: the upper one (two
 thirds of the height) shows only the peaks, the lower one the medians and
-scatter-averaged values. The upper panel's range starts where the lower one ends,
-so together they form one axis per side, labelled once at the centre; only the
-lower panel has the time axis.
+scatter-averaged values. The upper panel's obscuration axis starts where the lower
+one ends; its Cv axis is cut off at the same fraction of its range, so the Cv ticks
+fall on the gridlines (its bottom can therefore lie above where the lower Cv axis
+ends). Each side is labelled once, at the centre of both panels; only the lower
+panel has the time axis.
 `spraytec_obscuration_all_runs.pdf` overlays the obscuration of all runs in time,
 with the legend in one row at the top centre. Its y-axis runs to the first round tick
 above the highest peak (not matched to the Cv, as in the plot above). Its inset zooms
