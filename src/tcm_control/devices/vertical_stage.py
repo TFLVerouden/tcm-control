@@ -17,7 +17,7 @@ class VerticalStage(PoFSerialDevice):
     def __init__(
         self,
         name: str = "vertical_stage",
-        long_name: str = "SprayTec vertical stage controller",
+        long_name: str = "Spraytec vertical stage controller",
         expected_id: str = "Arduino_MEGA_2560",
         baudrate: int = 9600,
         boot_drain_s: float = 2,
@@ -78,7 +78,7 @@ class VerticalStage(PoFSerialDevice):
             raise ValueError(
                 f"Lift target {height_mm:.3f} mm is outside the lift range "
                 f"{LIFT_MIN_HEIGHT_MM:.0f}–{LIFT_MAX_HEIGHT_MM:.0f} mm. "
-                "Choose a different SprayTec height (z), or check z_lift_zero_mm in the config.")
+                "Choose a different Spraytec height (z), or check z_lift_zero_mm in the config.")
         if tolerance_mm < 0:
             raise ValueError("tolerance_mm must be >= 0")
         if timeout_s <= 0:
@@ -119,16 +119,16 @@ class VerticalStage(PoFSerialDevice):
     def get_spraytec_height(self, z_lift_zero_mm: float) -> tuple[float, float]:
         """Return ``(spraytec_z_mm, z_lift_mm)`` from the current lift height.
 
-        The SprayTec height relative to the trachea exit is:
+        The Spraytec height relative to the trachea exit is:
             z = z_lift - z_lift_zero
         where z_lift is the lift height reading and z_lift_zero the lift reading at
         which the measurement volume is level with the trachea exit.
         """
-        # Read the lift height and convert it to a SprayTec height
+        # Read the lift height and convert it to a Spraytec height
         z_lift_mm = self.get_lift_height()
         if z_lift_mm is None:
             raise RuntimeError(
-                "Failed to get lift height, cannot calculate SprayTec height.")
+                "Failed to get lift height, cannot calculate Spraytec height.")
         return z_lift_mm - z_lift_zero_mm, z_lift_mm
 
     def set_spraytec_height(
@@ -142,7 +142,7 @@ class VerticalStage(PoFSerialDevice):
         poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
         echo: Optional[bool] = None,
     ) -> tuple[Optional[float], Optional[float]]:
-        """Move the lift so the SprayTec is at ``spraytec_height_mm`` (z = z_lift - z_lift_zero).
+        """Move the lift so the Spraytec is at ``spraytec_height_mm`` (z = z_lift - z_lift_zero).
 
         Returns ``(spraytec_height, z_lift_mm)`` where values are measured when
         ``wait_for_target`` is True, else ``(None, None)``.
@@ -150,7 +150,7 @@ class VerticalStage(PoFSerialDevice):
         # Invert z = z_lift - z_lift_zero to get the lift target
         target_lift_height_mm = spraytec_height_mm + z_lift_zero_mm
 
-        print(f"{self.long_name} setting lift to {target_lift_height_mm:.3f} mm to achieve SprayTec height of {spraytec_height_mm:.3f} mm")
+        print(f"{self.long_name} setting lift to {target_lift_height_mm:.3f} mm to achieve Spraytec height of {spraytec_height_mm:.3f} mm")
         final_lift_height_mm = self.set_lift_height(
             target_lift_height_mm,
             wait_for_target=wait_for_target,
@@ -163,7 +163,7 @@ class VerticalStage(PoFSerialDevice):
         if final_lift_height_mm is None:
             return None, None
 
-        # Convert the reached lift height back to a SprayTec height
+        # Convert the reached lift height back to a Spraytec height
         final_spraytec_height_mm = final_lift_height_mm - z_lift_zero_mm
         return final_spraytec_height_mm, final_lift_height_mm
 

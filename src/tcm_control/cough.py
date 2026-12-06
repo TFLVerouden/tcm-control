@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from tcm_control.devices import CoughMachine, VerticalStage, SprayTec, Camera, SyringePump, OpticalParticleSizer
+from tcm_control.devices import CoughMachine, VerticalStage, Spraytec, Camera, SyringePump, OpticalParticleSizer
 from tcm_control.devices.ops import resolve_ip_address
 from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long, log_laser_intensity
 from tcm_control import logger
@@ -181,7 +181,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         assert series_directory is not None
         assert console_log is not None
         if record_droplet_size_spraytec and experiment_name is not None:
-            # Warn (but proceed) if SprayTec won't be able to display the full name
+            # Warn (but proceed) if Spraytec won't be able to display the full name
             warn_if_experiment_dir_name_too_long(time_start, experiment_name)
         # Create output directory for this experiment.
         output_dir = logger.create_experiment_dir(
@@ -279,7 +279,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     f"Describe the {ops_name} position and press ENTER: ", value_type="string"
                 )
 
-        # Set up SprayTec and position if enabled
+        # Set up Spraytec and position if enabled
         vertical_stage = None
         spraytec = None
         spraytec_x_mm = spraytec_y_mm = spraytec_z_mm = None
@@ -287,7 +287,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if record_droplet_size_spraytec:
             spraytec_inputs = config["devices"]["spraytec"]
             spraytec_geometry = config["geometry"]["spraytec"]
-            # Vertical stage is only needed when SprayTec measurements are enabled.
+            # Vertical stage is only needed when Spraytec measurements are enabled.
             vertical_stage = VerticalStage()
             spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, x_ruler_mm, y_ruler_mm, spraytec_target_z_mm, z_lift_mm = set_spraytec_pos(
                 vertical_stage,
@@ -303,7 +303,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             spraytec_geometry["position"]["y_ruler_mm"] = y_ruler_mm
             spraytec_geometry["position"]["spraytec_target_z_mm"] = spraytec_target_z_mm
 
-            spraytec = SprayTec(
+            spraytec = Spraytec(
                 append_file_path=spraytec_inputs["append_file_path"],
                 experiment_dir=output_dir,
             )
@@ -312,11 +312,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["append_file_path"]
             )
 
-            print("SprayTec measurement volume position (x, y, z) in mm: ",
+            print("Spraytec measurement volume position (x, y, z) in mm: ",
                   round(spraytec_x_mm, 1), round(spraytec_y_mm, 1),
                   round(spraytec_z_mm, 1))
             print(
-                f"SprayTec append file: {spraytec_inputs['append_file_path']}")
+                f"Spraytec append file: {spraytec_inputs['append_file_path']}")
 
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
@@ -324,16 +324,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
             # The SOP measures its background at the start, so the windows must be clean
             spraytec_windows_clean = prompt_yes_no(
-                "Press ENTER to confirm that the SprayTec windows are clean "
+                "Press ENTER to confirm that the Spraytec windows are clean "
                 "or type 'n' if this was not checked: ",
                 default=True)
 
-            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
+            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter Spraytec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
             log_laser_intensity(time_start, spraytec_laser_intensity)
 
             prompt_yes_no(
-                "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",
+                "Press ENTER to confirm that Spraytec SOP is waiting for a trigger...",
                 default=True)
 
         # Record every OPS continuously from here on, then zero-measure each
@@ -948,12 +948,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Collect comments
             comments = ask_user_for_comments(output_dir=output_dir)
 
-            # Optional SprayTec post-processing.
+            # Optional Spraytec post-processing.
             spraytec_audit_path = None
             if record_droplet_size_spraytec:
                 assert spraytec is not None
                 prompt_yes_no(
-                    "Press ENTER if the SprayTec has finished processing and exporting the measurement(s)...",
+                    "Press ENTER if the Spraytec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
                 # Copy the SMEA only now, so it contains the completed export
@@ -1004,14 +1004,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             if experiment_mode == "film":
                 plot_film_height_contact_angle(output_dir)
 
-            # Process the SprayTec exports of all runs (adds the SprayTec settings to
+            # Process the Spraytec exports of all runs (adds the Spraytec settings to
             # metadata.json). A failure must not stop the fan reset below, and can be
             # redone by running post_processing/spraytec_processing.py
             if record_droplet_size_spraytec:
                 try:
                     process_spraytec_experiment(output_dir)
                 except Exception as exc:
-                    print(f"WARNING: SprayTec processing failed: {exc}. Run "
+                    print(f"WARNING: Spraytec processing failed: {exc}. Run "
                           "post_processing/spraytec_processing.py on this "
                           "experiment folder to try again.")
 

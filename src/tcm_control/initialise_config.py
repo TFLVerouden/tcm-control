@@ -324,34 +324,34 @@ class CameraInputs(Settings):
         return validate_gain(value)
 
 
-class SprayTecPosition(Settings):
+class SpraytecPosition(Settings):
     x_ruler_mm: float | None = setting(
         "Stage x (along-airflow) ruler reading in mm; leave empty to prompt.")
     y_ruler_mm: float | None = setting(
         "Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.")
     spraytec_target_z_mm: float | None = setting(
-        "Target SprayTec z (height) in mm; leave empty to prompt.")
+        "Target Spraytec z (height) in mm; leave empty to prompt.")
 
 
-class SprayTecGeometry(Settings):
+class SpraytecGeometry(Settings):
     x_ruler_zero_mm: float | None = setting(
         "Stage x (along-airflow) ruler zero reading in mm.", required_for="spraytec")
     y_ruler_zero_mm: float | None = setting(
         "Stage y (cross-airflow) ruler zero reading in mm.", required_for="spraytec")
     z_lift_zero_mm: float | None = setting(
         "Lift z (height) screen zero reading in mm.", required_for="spraytec")
-    position: SprayTecPosition = Field(default_factory=SprayTecPosition)
+    position: SpraytecPosition = Field(default_factory=SpraytecPosition)
 
 
-class SprayTec(Settings):
+class Spraytec(Settings):
     enabled: StrictBool = setting(
-        "Enable SprayTec recording (any mode).", default=False)
+        "Enable Spraytec recording (any mode).", default=False)
     append_file_path: str | None = setting(
-        "SprayTec append file; leave empty to select it.")
+        "Spraytec append file; leave empty to select it.")
     ssop_file_path: str | None = setting(
-        "SprayTec SSOP file; leave empty to select it.")
+        "Spraytec SSOP file; leave empty to select it.")
     smea_file_path: str | None = setting(
-        "SprayTec SMEA file; leave empty to select it.")
+        "Spraytec SMEA file; leave empty to select it.")
 
     @field_validator("append_file_path", "ssop_file_path", "smea_file_path")
     @classmethod
@@ -429,12 +429,12 @@ class OPS(Settings):
 class Devices(Settings):
     syringe_pump: Syringe = Field(default_factory=Syringe)
     camera: CameraInputs = Field(default_factory=CameraInputs)
-    spraytec: SprayTec = Field(default_factory=SprayTec)
+    spraytec: Spraytec = Field(default_factory=Spraytec)
     ops: OPS = Field(default_factory=OPS)
 
 
 class Geometry(Settings):
-    spraytec: SprayTecGeometry = Field(default_factory=SprayTecGeometry)
+    spraytec: SpraytecGeometry = Field(default_factory=SpraytecGeometry)
     ops: OPSGeometry = Field(default_factory=OPSGeometry)
 
 
@@ -553,7 +553,7 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
-    # OPS and SprayTec can be enabled in every mode
+    # OPS and Spraytec can be enabled in every mode
     if config.devices.ops.enabled:
         contexts.add("ops")
         # At least one OPS must be listed for OPS recording to make sense

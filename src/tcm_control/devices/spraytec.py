@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-"""Parse, cache, and export SprayTec measurements from append files.
+"""Parse, cache, and export Spraytec measurements from append files.
 
 This module handles four main tasks:
-1) Resolve and optionally archive the rolling SprayTec append file.
+1) Resolve and optionally archive the rolling Spraytec append file.
 2) Parse append-file rows into logical measurement blocks.
 3) Persist parsing state in an audit CSV for idempotent processing.
 4) Save per-measurement CSV files to a local redundancy folder and
@@ -41,7 +41,7 @@ SPRAYTEC_APPEND_FILE = "SPRAYTEC_APPEND_FILE.txt"
 DEFAULT_APPEND_MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 SMEA_WARNING_SIZE_BYTES = 100_000_000
 
-# SprayTec software cannot handle experiment directory names longer than this.
+# Spraytec software cannot handle experiment directory names longer than this.
 SPRAYTEC_MAX_DIR_NAME_LENGTH = 24
 
 # Warn when the laser intensity is more than this many percentage points below
@@ -72,7 +72,7 @@ def log_laser_intensity(start_time: str, intensity: float,
     for prev_time, prev_value in reversed(previous):
         if intensity < prev_value - LASER_INTENSITY_DROP_THRESHOLD:
             print(
-                f"WARNING: SprayTec laser intensity {intensity}% is more than "
+                f"WARNING: Spraytec laser intensity {intensity}% is more than "
                 f"{LASER_INTENSITY_DROP_THRESHOLD}% below the {prev_value}% "
                 f"measured for experiment started at {prev_time}."
             )
@@ -86,7 +86,7 @@ def log_laser_intensity(start_time: str, intensity: float,
 def warn_if_experiment_dir_name_too_long(
         start_time: str,
         experiment_name: str) -> None:
-    """Warn when the resulting folder name exceeds SprayTec's name limit."""
+    """Warn when the resulting folder name exceeds Spraytec's name limit."""
     dir_name = f"{start_time}_{experiment_name}"
     if len(dir_name) <= SPRAYTEC_MAX_DIR_NAME_LENGTH:
         return
@@ -96,13 +96,13 @@ def warn_if_experiment_dir_name_too_long(
         f"WARNING: Experiment directory name '{dir_name}' is "
         f"{len(dir_name)} characters long, exceeding the "
         f"{SPRAYTEC_MAX_DIR_NAME_LENGTH}-character limit supported by the "
-        "SprayTec software. When entering the folder name in SprayTec, use "
+        "Spraytec software. When entering the folder name in Spraytec, use "
         f"this truncated version instead: '{truncated_name}'"
     )
 
 
-class SprayTec:
-    """Stateful SprayTec helper storing append parsing and export configuration."""
+class Spraytec:
+    """Stateful Spraytec helper storing append parsing and export configuration."""
 
     def __init__(
         self,
@@ -143,37 +143,42 @@ class SprayTec:
     def copy_reference_file(
         self, file_path: str | Path | None, *, file_type: Literal["ssop", "smea"]
     ) -> Path:
-        """Select and copy a SprayTec reference file, returning its source path."""
+        """Select and copy a Spraytec reference file, returning its source path."""
         if self.experiment_dir is None:
-            raise ValueError("An experiment directory is required to copy SprayTec files.")
+            raise ValueError(
+                "An experiment directory is required to copy Spraytec files.")
         if not file_path:
             file_path = pick_file(
                 key=f"spraytec_{file_type}_file",
-                title=f"Select SprayTec {file_type.upper()} file",
+                title=f"Select Spraytec {file_type.upper()} file",
                 filetypes=[
                     (f"{file_type.upper()} files", f"*.{file_type}"),
                     ("All files", "*.*"),
                 ],
             )
             if file_path is None:
-                raise ValueError(f"No SprayTec {file_type.upper()} file selected.")
+                raise ValueError(
+                    f"No Spraytec {file_type.upper()} file selected.")
 
         source = Path(file_path).resolve()
         if not source.is_file():
-            raise FileNotFoundError(f"SprayTec {file_type.upper()} file not found: {source}")
+            raise FileNotFoundError(
+                f"Spraytec {file_type.upper()} file not found: {source}")
         destination_dir = self.experiment_dir / EXPERIMENT_SPRAYTEC_SUBDIR
         destination_dir.mkdir(parents=True, exist_ok=True)
         destination = destination_dir / source.name
         if destination.exists():
-            raise FileExistsError(f"SprayTec destination file already exists: {destination}")
+            raise FileExistsError(
+                f"Spraytec destination file already exists: {destination}")
 
         if file_type == "smea":
             size = source.stat().st_size
             if size > SMEA_WARNING_SIZE_BYTES:
-                print(f"WARNING: SprayTec SMEA file is large ({size / 1_000_000:.1f} MB); copying may take some time.")
+                print(
+                    f"WARNING: Spraytec SMEA file is large ({size / 1_000_000:.1f} MB); copying may take some time.")
             with source.open("rb") as src, destination.open("xb") as dst:
                 with make_minimal_progress_bar(
-                    total=size, label="Copying SprayTec SMEA", unit_label="bytes"
+                    total=size, label="Copying Spraytec SMEA", unit_label="bytes"
                 ) as progress:
                     while chunk := src.read(1024 * 1024):
                         dst.write(chunk)
@@ -183,7 +188,7 @@ class SprayTec:
         else:
             shutil.copy2(source, destination)
             self.ssop_copy_path = destination
-        print(f"SprayTec {file_type.upper()} file copied to {destination}")
+        print(f"Spraytec {file_type.upper()} file copied to {destination}")
         return source
 
     def resolve_append_file_path(
@@ -197,11 +202,11 @@ class SprayTec:
             append_file_path if append_file_path is not None else self.append_file_path
         )
 
-        # If no path is supplied, ask the user to pick the current SprayTec append file.
+        # If no path is supplied, ask the user to pick the current Spraytec append file.
         if candidate is None:
             selected_path = pick_file(
                 key="spraytec_append_file",
-                title="Select SprayTec append file",
+                title="Select Spraytec append file",
                 filetypes=[
                     ("Text files", "*.txt"),
                     ("CSV files", "*.csv"),
@@ -209,7 +214,7 @@ class SprayTec:
                 ],
             )
             if selected_path is None:
-                raise ValueError("No SprayTec append file selected.")
+                raise ValueError("No Spraytec append file selected.")
             resolved_path = Path(selected_path)
         else:
             # Normalize any string/Path-like input to a Path instance.
@@ -218,7 +223,7 @@ class SprayTec:
         # Fail early when the configured file does not exist.
         if not resolved_path.exists():
             raise FileNotFoundError(
-                f"SprayTec append file not found: {resolved_path}"
+                f"Spraytec append file not found: {resolved_path}"
             )
 
         self.append_file_path = resolved_path
@@ -277,7 +282,7 @@ class SprayTec:
         """Extract new measurements and update stored audit state.
 
         When ``ask_retry_on_permission_error`` is True, this method catches
-        ``PermissionError`` (for example when the SprayTec append file is still
+        ``PermissionError`` (for example when the Spraytec append file is still
         locked by the exporter), prompts the user to retry, and loops until
         success or user cancellation.
 
@@ -287,7 +292,7 @@ class SprayTec:
         # Step 1: Resolve effective append file and update per-call overrides.
         resolved_append_path = self.resolve_append_file_path(append_file_path)
         print(
-            f"Gathering SprayTec data from append file: {resolved_append_path}")
+            f"Gathering Spraytec data from append file: {resolved_append_path}")
         if experiment_dir is not None:
             self.experiment_dir = Path(experiment_dir).resolve()
 
@@ -337,7 +342,7 @@ class SprayTec:
                 if run_dirs is not None:
                     if self.experiment_dir is None:
                         raise ValueError(
-                            "An experiment directory is required to assign SprayTec runs.")
+                            "An experiment directory is required to assign Spraytec runs.")
                     eligible = [
                         block for block in blocks
                         if start_dt is None or (
@@ -361,7 +366,7 @@ class SprayTec:
                         }
                     else:
                         print(
-                            f"WARNING: Cannot match {len(eligible)} SprayTec measurement(s) "
+                            f"WARNING: Cannot match {len(eligible)} Spraytec measurement(s) "
                             f"to {len(run_dirs)} run(s) unambiguously; new measurements "
                             "will be saved in spraytec_unmatched."
                         )
@@ -389,7 +394,7 @@ class SprayTec:
                 # 2d) Process all blocks and persist/copy only new measurements.
                 with make_minimal_progress_bar(
                     total=len(blocks),
-                    label="SprayTec",
+                    label="Spraytec",
                     unit_label="blocks",
                 ) as pbar:
                     for block in blocks:
@@ -489,32 +494,32 @@ class SprayTec:
                 _write_audit_rows(audit_path, audit_rows)
 
                 if audit_file_created:
-                    print(f"SprayTec: created new audit file at {audit_path}")
+                    print(f"Spraytec: created new audit file at {audit_path}")
 
                 if older_unprocessed_count > 0:
                     print(
-                        "SprayTec warning: "
+                        "Spraytec warning: "
                         f"{older_unprocessed_count} measurement(s) before start time are still unprocessed."
                     )
 
                 if not debug:
                     if experiment_path is None:
                         print(
-                            f"SprayTec: extracted {extracted_count} file(s) to {redundancy_dir}."
+                            f"Spraytec: extracted {extracted_count} file(s) to {redundancy_dir}."
                         )
                     elif run_dirs is None:
                         print(
-                            f"SprayTec: extracted {extracted_count} file(s) to {redundancy_dir}; "
+                            f"Spraytec: extracted {extracted_count} file(s) to {redundancy_dir}; "
                             f"copied {copied_count} to {experiment_path}."
                         )
                     else:
                         print(
-                            f"SprayTec: extracted {extracted_count} file(s) to {redundancy_dir}; "
+                            f"Spraytec: extracted {extracted_count} file(s) to {redundancy_dir}; "
                             f"copied {copied_count} to run or unmatched folders."
                         )
                 else:
                     print(
-                        "SprayTec debug: "
+                        "Spraytec debug: "
                         f"detected={len(blocks)}, extracted={extracted_count}, copied={copied_count}, "
                         f"audit={audit_path}"
                     )
@@ -525,14 +530,14 @@ class SprayTec:
                         (1024 * 1024)
                     current_size_mb = append_file_size_bytes / (1024 * 1024)
                     archive_now = prompt_yes_no(
-                        "SprayTec append file is large "
+                        "Spraytec append file is large "
                         f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now? (press ENTER for yes or type 'n')?",
                         default=True,
                     )
                     if archive_now:
                         archived_path = self.archive_append_file(append_path)
                         print(
-                            f"SprayTec: append file archived to {archived_path}")
+                            f"Spraytec: append file archived to {archived_path}")
 
                 break
             except PermissionError as err:
@@ -540,21 +545,21 @@ class SprayTec:
                     raise
 
                 print(
-                    "SprayTec append file is currently in use; "
-                    "wait for SprayTec to finish exporting, then retry."
+                    "Spraytec append file is currently in use; "
+                    "wait for Spraytec to finish exporting, then retry."
                 )
                 if debug:
-                    print(f"SprayTec debug: {err}")
+                    print(f"Spraytec debug: {err}")
 
                 retry_now = prompt_yes_no(
-                    "Retry SprayTec append-file parsing now? (press ENTER for yes or type 'n')",
+                    "Retry Spraytec append-file parsing now? (press ENTER for yes or type 'n')",
                     default=True,
                 )
                 if retry_now:
                     continue
 
                 print(
-                    "SprayTec save skipped; export manually from SprayTec software"
+                    "Spraytec save skipped; export manually from Spraytec software"
                 )
                 self.audit_path = default_audit_path
                 return default_audit_path
@@ -585,14 +590,14 @@ class SpraytecBlock:
 
 
 def _row_is_header(row: list[str]) -> bool:
-    """Detect the canonical SprayTec data header row."""
+    """Detect the canonical Spraytec data header row."""
     if len(row) < 2:
         return False
     return row[0].strip() == "Date-Time" and row[1].strip() == "Material"
 
 
 def _parse_spraytec_datetime(value: str) -> datetime | None:
-    """Parse a SprayTec timestamp field, returning None for non-data rows."""
+    """Parse a Spraytec timestamp field, returning None for non-data rows."""
     clean_value = value.strip()
     if not clean_value:
         return None
@@ -634,7 +639,7 @@ def _parse_start_time(value: str | int | float | None) -> datetime | None:
 
     raise ValueError(
         "Unsupported start_time format. Use yyMMdd_HHmmss, YYYYmmdd_HHMMSS, "
-        "YYYY-mm-dd HH:MM:SS, or SprayTec datetime format."
+        "YYYY-mm-dd HH:MM:SS, or Spraytec datetime format."
     )
 
 
@@ -669,7 +674,7 @@ def _apply_min_rows_filter(
         return blocks
 
     should_reject = prompt_yes_no(
-        "SprayTec: found "
+        "Spraytec: found "
         f"{len(short_blocks)} block(s) with fewer than {min_rows_per_block} row(s). "
         "Reject these short outputs? (press ENTER for yes or type 'n')",
         default=True,
@@ -684,7 +689,7 @@ def _apply_min_rows_filter(
 
     if debug:
         print(
-            "SprayTec debug: rejected "
+            "Spraytec debug: rejected "
             f"{len(short_blocks)} short block(s) with min_rows_per_block={min_rows_per_block}."
         )
 
@@ -900,7 +905,7 @@ def _build_blocks(append_path: Path) -> tuple[list[str], list[SpraytecBlock]]:
         blocks.append(current_block)
 
     if top_header is None:
-        raise ValueError("Could not find SprayTec header row in append file.")
+        raise ValueError("Could not find Spraytec header row in append file.")
 
     return top_header, blocks
 
@@ -909,17 +914,17 @@ if __name__ == "__main__":
     # Manual test of save_data(): run on a copy of the append file in a temp
     # folder so the real audit file and redundancy folder are left untouched.
     parser = argparse.ArgumentParser(
-        description="Run SprayTec.save_data() on a copy of an append file in a temp folder."
+        description="Run Spraytec.save_data() on a copy of an append file in a temp folder."
     )
     parser.add_argument(
         "append_file",
         nargs="?",
         default=None,
-        help="Path to SprayTec append file. If omitted, file dialog opens.",
+        help="Path to Spraytec append file. If omitted, file dialog opens.",
     )
     args = parser.parse_args()
 
-    spraytec = SprayTec()
+    spraytec = Spraytec()
     source_path = spraytec.resolve_append_file_path(args.append_file)
 
     temp_dir = Path(tempfile.mkdtemp(prefix="spraytec_save_data_test_"))

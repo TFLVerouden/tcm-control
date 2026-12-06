@@ -162,20 +162,20 @@ measurement failure messages. The height error combines plate and film-level
 standard deviations in quadrature; it does not include camera scale uncertainty.
 Contact-angle uncertainty is not calculated. Algorithm settings and detection
 choices are recorded under `runtime.processing.film_height` in `metadata.json`.
-Film measurements are no longer duplicated in the experiment metadata. SprayTec
+Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
 run folders only if the counts agree and the timestamps are unambiguous.
 Otherwise, new measurements are saved in `spraytec_unmatched` in the experiment
-folder and a warning is printed. For saved SprayTec experiments, set
+folder and a warning is printed. For saved Spraytec experiments, set
 `ssop_file_path` and `smea_file_path` under `[devices.spraytec]`, or leave them
 empty to select the files. The SSOP is copied to the experiment's `spraytec`
 folder during setup; the SMEA is copied there after you confirm that the
-SprayTec has finished exporting. Before the SOP is started, you are asked to
-confirm that the SprayTec windows are clean or indicate that this has not been
+Spraytec has finished exporting. Before the SOP is started, you are asked to
+confirm that the Spraytec windows are clean or indicate that this has not been
 checked. Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
 produce a warning before copying.
 
-The SprayTec measurement-volume position is stored relative to the trachea exit,
+The Spraytec measurement-volume position is stored relative to the trachea exit,
 in mm, under `devices.spraytec.measurement_position_mm` in the metadata. x runs
 along the airflow, y across it, and z is the height. The x and y values are read
 off the stage rulers (`[geometry.spraytec.position]` `x_ruler_mm` and
@@ -192,7 +192,7 @@ z = z_lift_mm - z_lift_zero_mm        (z_lift_mm is the lift height, stored in t
 After tube cleaning, film mode automatically performs a test cough before the
 experiment starts. When saving is enabled, its data is stored in
 `test_run_after_tube_cleaning`; it does not trigger external instruments or
-record OPS data and is not included in SprayTec run matching. The test is
+record OPS data and is not included in Spraytec run matching. The test is
 skipped if tube cleaning is skipped or no cleaning bursts are configured.
 
 ### Channel cleaning
@@ -258,7 +258,7 @@ distribution (`ops<N>_accumulated.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
 `devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
 In PIV mode, the pre-run window is completed before the seeding air is turned on,
 and the post-run window before the nebuliser chamber is flushed and the channel is
-cleaned. Any seeding within these windows is counted too, as it is by the SprayTec.
+cleaned. Any seeding within these windows is counted too, as it is by the Spraytec.
 The shared steps around a cough are in `ops_recording.py`.
 Plotting code lives in `post_processing/ops_processing.py`, which can
 also be run directly to view an existing ops file. Its
@@ -280,9 +280,9 @@ are retained with user calibration disabled; the manual documents 0.1-3.0
 for shape correction, so verify that the instrument accepts this setting.
 See the [OPS manual](https://kenelec.com.au/wp-content/uploads/2016/06/TSI_3330_Opticle_Particle_Sizer_Manual.pdf).
 
-### SprayTec processing
+### Spraytec processing
 
-After the SprayTec exports are saved in the run folders, `cough.py` runs
+After the Spraytec exports are saved in the run folders, `cough.py` runs
 `post_processing/spraytec_processing.py` on the whole experiment. Run that file
 directly to select an experiment folder and process it again; while it is being
 developed, its `__main__` block writes into `test_output/<experiment>` (git-ignored)
@@ -295,12 +295,12 @@ that is, more than one measurement. Columns with (Average), (Std), (Min) or (Max
 the low-precision duplicates, and the Rosin-Rammler parameters are not used. All
 y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
 backgrounds and transmission are blue; the size distribution and Cv are red-brown;
-the fit is grey. Time axes show the time since the SprayTec trigger, with the unit on
+the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
 the last tick.
 
 ```text
 experiment_dir/
-|-- metadata.json                       (SprayTec settings added, see below)
+|-- metadata.json                       (Spraytec settings added, see below)
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
 |-- spraytec_pre_cough_arrival.pdf
@@ -355,7 +355,7 @@ deviation as error bars) and the arrival time of all runs in clock time, to show
 drift of the laser, background or windows during the experiment. Its y-axes run
 from a round tick below the data to one above it.
 
-The SprayTec measures the background once when the SOP starts, so all runs usually
+The Spraytec measures the background once when the SOP starts, so all runs usually
 share it and it is plotted once. If runs differ, each run gets its own background
 plots (`spraytec_background_light_run1.pdf`, ...). The light background is already
 corrected for the dark background (manual p. 2-6). Detector 0 (laser power) and the
@@ -392,7 +392,7 @@ plots are no longer told apart: they are overlaid in one colour with some
 transparency, and share one legend entry. Titles of plots of a selection of samples
 state that selection on a smaller, italic second line.
 
-In `metadata.json`, `runtime.devices.spraytec.software_settings` holds the SprayTec
+In `metadata.json`, `runtime.devices.spraytec.software_settings` holds the Spraytec
 settings in groups (`user_defined`, `experiment_settings`, `scattering_model`,
 `hardware`, `distribution_fitting`, `spray_profile` (not used), `alarms`,
 `user_notes`), plus `distribution_type` (number or volume, from Dn/Dv). A warning is

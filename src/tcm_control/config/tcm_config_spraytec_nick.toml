@@ -109,10 +109,10 @@ repetitions = 5
 nr_droplets_to_skip_before_recording = 5
 
 [devices.spraytec]
-# Enable SprayTec recording in film mode.
+# Enable Spraytec recording in film mode.
 enabled = true
 
-# SprayTec append file; leave empty to select it.
+# Spraytec append file; leave empty to select it.
 append_file_path = "C:/Users/Public/Documents/Malvern Instruments/Spraytec/Export Data/SPRAYTEC_APPEND_FILE.txt" # keep empty to trigger file dialog
 ssop_file_path = "" # keep empty to select the SSOP file
 smea_file_path = "" # keep empty to select the SMEA file
@@ -130,8 +130,8 @@ z_lift_zero_mm = 339.7
 x_ruler_mm = "" # keep empty to prompt
 # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
 y_ruler_mm = "" # keep empty to prompt
-# Target SprayTec z (height) in mm; leave empty to prompt.
-spraytec_target_z_mm = -30 # keep empty to prompt, or set target SprayTec z height in mm
+# Target Spraytec z (height) in mm; leave empty to prompt.
+spraytec_target_z_mm = -30 # keep empty to prompt, or set target Spraytec z height in mm
 
 [devices.ops]
 # Enable OPS recording in film mode.

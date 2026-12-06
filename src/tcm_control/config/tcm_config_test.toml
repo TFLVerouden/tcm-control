@@ -124,8 +124,8 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         x_ruler_mm = "" # keep empty to prompt
         # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
         y_ruler_mm = "" # keep empty to prompt
-        # Target SprayTec z (height) in mm; leave empty to prompt.
-        spraytec_target_z_mm = -10 # keep empty to prompt, or set target SprayTec z height in mm
+        # Target Spraytec z (height) in mm; leave empty to prompt.
+        spraytec_target_z_mm = -10 # keep empty to prompt, or set target Spraytec z height in mm
 
     [geometry.ops]
     # Position description per OPS, one key per device (position_ops1, position_ops2, ...);

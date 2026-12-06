@@ -76,14 +76,14 @@ def set_spraytec_pos(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
 ) -> tuple[float, float, float, float, float, float, float]:
-    """Return SprayTec x/y/z relative to the trachea exit.
+    """Return Spraytec x/y/z relative to the trachea exit.
 
         x = x_ruler_zero - x_ruler   (the x ruler runs in the opposite direction)
         y = y_ruler - y_ruler_zero
         z = z_lift - z_lift_zero   (z_lift is the lift height)
 
     If the x/y ruler readings are not provided, the user is asked to read them
-    off the cough machine stage rulers. If SprayTec z is not provided, the user
+    off the cough machine stage rulers. If Spraytec z is not provided, the user
     is asked for the target height in mm and the lift is moved automatically.
     """
     if x_ruler_mm is None or y_ruler_mm is None:
@@ -107,7 +107,7 @@ def set_spraytec_pos(
     if spraytec_target_z_mm is None:
         print("Enter the desired measurement height z in mm; the lift will be moved automatically")
         spraytec_target_z_mm = prompt_input(
-            "  z: target SprayTec height [mm]: ",
+            "  z: target Spraytec height [mm]: ",
             value_type="float",
         )
 
@@ -120,7 +120,7 @@ def set_spraytec_pos(
         poll_interval_s=poll_interval_s,
     )
     if spraytec_z_mm is None or z_lift_mm is None:
-        raise RuntimeError("Failed to set SprayTec z position.")
+        raise RuntimeError("Failed to set Spraytec z position.")
 
     # Convert the ruler readings to positions relative to the trachea exit
     spraytec_x_mm = x_ruler_zero_mm - x_ruler_mm
