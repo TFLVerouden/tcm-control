@@ -956,9 +956,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     "Press ENTER if the Spraytec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
-                # Copy the SMEA only now, so it contains the completed export
-                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["smea_file_path"], file_type="smea")
                 # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],
@@ -967,6 +964,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     offer_archive_if_large=True,
                     run_dirs=run_dirs,
                 )
+                # Copy the SMEA only now, so it contains the completed export
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
 
             metadata = logger.build_run_metadata(
                 config,
