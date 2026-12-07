@@ -19,7 +19,8 @@ if __name__ == "__main__":
     camera = None
     try:
         if USE_CAMERA:
-            camera = Camera(output_dir=r"/.temp", flip="vertical")
+            camera = Camera(output_dir=r"/.temp",
+                            flip="vertical", exposure_us=250)
             camera.open()
         print("Starting channel cleaning routine...")
         clean_channel(tcm,

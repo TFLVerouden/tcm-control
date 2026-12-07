@@ -51,8 +51,8 @@ class Camera:
     MAX_EXPOSURE_US = 100000
     MAX_GAIN_DB = 20.0
 
-    def __init__(self, exposure_us: int = 1000, output_dir: Optional[str | Path] = None,
-                 roi: tuple[int, int, int, int] = (0, 0, 0, 0),
+    def __init__(self, exposure_us: int = 250, output_dir: Optional[str | Path] = None,
+                 roi: tuple[int, int, int, int] = (512, 0, 0, 0),
                  flip: str | None = None, gain_db: float | None = None):
         """"Initialize the Camera instance.
 
@@ -239,13 +239,13 @@ class Camera:
 
 
 if __name__ == "__main__":
-    camera = Camera(exposure_us=20000, flip="vertical",
-                    output_dir=r"C:\Users\local2\Documents\GitHub\twente-cough-machine\control\src\tcm_control\devices\calibration")
+    camera = Camera(exposure_us=250, flip="vertical",
+                    output_dir=r"C:\Users\local2\Desktop")
     tcm = CoughMachine()
 
     try:
         tcm.set_light(1.0)
-        saved = camera.snapshot(filename="calibration_500um-grid")
+        saved = camera.snapshot(filename="test")
         print(f"Snapshot saved: {saved}")
         tcm.set_light(0.0)
     finally:

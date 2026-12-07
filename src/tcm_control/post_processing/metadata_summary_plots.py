@@ -69,7 +69,7 @@ def _plot_two_quantities(
     ticks, so that the gridlines match.
     """
     use_tcm_poster_style()
-    fig, ax_left = plt.subplots(figsize=(10, 6))
+    fig, ax_left = plt.subplots(figsize=(8, 5))
     ax_right = ax_left.twinx()
 
     # Leave out series without readings, such as a test run that was not done
@@ -107,7 +107,8 @@ def _plot_two_quantities(
     # loc="best" only avoids data on its own axes, so add the left data to the right
     # axes as invisible lines, rescaled to the same position in the figure
     left_ticks, right_ticks = axes[0][2], axes[1][2]
-    scale = (right_ticks[-1] - right_ticks[0]) / (left_ticks[-1] - left_ticks[0])
+    scale = (right_ticks[-1] - right_ticks[0]) / \
+        (left_ticks[-1] - left_ticks[0])
     for _, _, readings in series:
         ax_right.plot(
             [reading[0] for reading in readings],

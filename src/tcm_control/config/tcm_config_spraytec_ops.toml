@@ -7,13 +7,13 @@ save_data = true
 series_directory =  "C:\\Data\\Tests" # optional; see description
 
 [run]
-debug_mode = false  # optional; default: false
-fan_off_during_experiment = true  # optional; default: true
 nr_runs = 5  # optional; default: 1
 multi_run_interval_s = 10.0  # lets the tank refill and droplets clear between coughs
 confirm_before_starting_next_run = false  # optional; default: true
 flow_curve_csv_path = "gupta_71kg_1-94m" # optional; see description
 wait_before_run_ms = 0.0  # optional; default: 0.0
+debug_mode = false  # optional; default: false
+fan_off_during_experiment = true  # optional; default: true
 
     [run.tank]
     pressure_bar = 2.5 # prompted when required
