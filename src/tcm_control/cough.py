@@ -21,7 +21,7 @@ from tcm_control.post_processing.metadata_summary_plots import (
     plot_temperature_humidity,
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.ops_processing import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.ops_processing import format_ops_name, plot_accumulated_ops_size_distribution
 from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
@@ -373,7 +373,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 plot_accumulated_ops_size_distribution(
                     zero_path, ops.bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
-                    title=f"{ops.name} zero measurement",
+                    title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
                 ops_zero_measurement_this_round[ops.name] = True

@@ -2,6 +2,7 @@
 
 import csv
 import math
+import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -15,17 +16,26 @@ from tcm_utils.plot_style import plot_binned_area, raise_axis_frame, set_grid, u
 from tcm_utils.scientific_cmaps import get_color
 
 BIN_COLUMNS = [f"bin_{i}_count" for i in range(1, 17)]
+# Counted but not sized by the OPS: every particle above the last bin edge (10 um)
+OVERSIZE_COLUMN = "above_bin_16_count"
 
 
-def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, int]:
-    """Return the per-bin counts summed over all samples and the sample count."""
+def format_ops_name(name: str) -> str:
+    """Turn an OPS name or file prefix like ``OPS1`` or ``ops1`` into ``OPS 1``."""
+    return re.sub(r"^ops(\d+)$", r"OPS \1", name, flags=re.IGNORECASE)
+
+
+def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
+    """Return the per-bin counts and the oversize count, both summed over all
+    samples, and the sample count."""
     with Path(ops_csv).open(newline="") as file:
         rows = list(csv.DictReader(file))
     if not rows:
         raise ValueError(f"No OPS samples in {ops_csv}")
     counts = np.array(
         [[float(row[column]) for column in BIN_COLUMNS] for row in rows])
-    return counts.sum(axis=0), len(rows)
+    oversize = sum(float(row[OVERSIZE_COLUMN]) for row in rows)
+    return counts.sum(axis=0), oversize, len(rows)
 
 
 def warn_bins_above(counts, bin_boundaries_um, max_counts: float) -> list[int]:
@@ -51,29 +61,44 @@ def plot_accumulated_ops_size_distribution(
 ) -> Path | None:
     """Plot the counts per size bin accumulated over all samples in ``ops_csv``.
 
+    The particles above the last bin edge are shown as a single bar in a thin
+    subplot on the right, since the OPS counts them without sizing them.
     Saves a figure to ``output_path`` when given and shows it when ``show`` is true.
     ``warn_above_counts`` prints a warning for bins exceeding that many counts.
     """
-    counts, n_samples = read_bin_counts(ops_csv)
+    counts, oversize, n_samples = read_bin_counts(ops_csv)
     if len(bin_boundaries_um) != len(counts) + 1:
         raise ValueError("Expected 17 OPS bin boundaries.")
     if warn_above_counts is not None:
         warn_bins_above(counts, bin_boundaries_um, warn_above_counts)
 
+    # ------------------------------------------------------------------
+    # 1. Figure with the sized bins on the left and the oversize bar on the right
+    # ------------------------------------------------------------------
     use_tcm_poster_style()
-    fig, ax = plt.subplots()
+    fig, (ax, ax_over) = plt.subplots(
+        1, 2, sharey=True, gridspec_kw={"width_ratios": [12, 1]})
     color = get_color(2)
     edges = [float(edge) for edge in bin_boundaries_um]
-    if DO_NOT_TRUST_ABOVE_UM < edges[-1]:
-        ax.axvspan(DO_NOT_TRUST_ABOVE_UM, edges[-1], color="lightgrey",
-                   alpha=0.5, linewidth=0, zorder=1)
+
+    # ------------------------------------------------------------------
+    # 2. Left: sized bins on a logarithmic diameter axis
+    # ------------------------------------------------------------------
     plot_binned_area(ax, edges, counts, x_mode="edges", color=color)
     ax.set_xscale("log")
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.set_xlabel("Droplet diameter (μm)")
+    # Fix the automatic x-limits, so the untrusted area can run to the right edge
+    x_lo, x_hi = ax.get_xlim()
+    if DO_NOT_TRUST_ABOVE_UM < edges[-1]:
+        ax.axvspan(DO_NOT_TRUST_ABOVE_UM, x_hi, color="lightgrey",
+                   alpha=0.5, linewidth=0, zorder=1)
+    ax.set_xlim(x_lo, x_hi)
     ax.set_ylabel(f"Accumulated counts ({n_samples} s)")
-    ax.set_title(title or f"OPS size distribution ({ops_csv.name})")
-    set_grid(ax)
+    ax.set_title(title or
+                 f"{format_ops_name(ops_csv.stem)} size distribution")
+    # Integer counts in scientific notation (offset ×10^n above the axis)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0),
+                        useMathText=True)
     # Default logarithmic ticks (outward, black): labelled decades plus the outer
     # bin edges, and the unlabelled minor ticks
     lo, hi = edges[0], edges[-1]
@@ -93,7 +118,27 @@ def plot_accumulated_ops_size_distribution(
     ax.plot(edges, np.zeros(len(edges)), linestyle="none", marker=TICKUP,
             markersize=6, markeredgewidth=2, color=fill_rgb, clip_on=False,
             transform=ax.get_xaxis_transform(), zorder=2)
-    fig.tight_layout()
+
+    # ------------------------------------------------------------------
+    # 3. Right: one bar with all particles above the last bin edge, fully grey
+    #    because it lies above DO_NOT_TRUST_ABOVE_UM as well
+    # ------------------------------------------------------------------
+    ax_over.axvspan(0, 1, color="lightgrey", alpha=0.5, linewidth=0, zorder=1)
+    plot_binned_area(ax_over, [0.2, 0.8], [oversize], x_mode="edges",
+                     color=color)
+    ax_over.set_xlim(0, 1)
+    # No tick marks; a single label that holds the unit for both subplots, padded
+    # by the left tick length so it lines up with the left tick labels
+    ax_over.set_xticks([0.5], [f"> {edges[-1]:g} μm"])
+    ax_over.tick_params(axis="both", which="both", length=0)
+    ax_over.tick_params(axis="x", pad=plt.rcParams["xtick.major.size"]
+                        + plt.rcParams["xtick.major.pad"])
+    raise_axis_frame(ax_over)
+
+    # Style the grids last, once all y-ticks exist, so every gridline is dotted
+    set_grid(ax)
+    set_grid(ax_over)
+    fig.tight_layout(w_pad=0.3)
 
     saved_path = None
     if output_path is not None:
