@@ -633,15 +633,12 @@ if __name__ == "__main__":
     # import matplotlib.pyplot as plt
 
     output_dir = Path(
-        r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera"
+        r"src//tcm_control//test_images//output"
     )
     img_list = [
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103914_empty_channel.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103933_film_after_infusion.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104003_film_after_settling.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104037_film_after_withdrawal.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104138_final_film.tif"),
-    ]
+        Path(r"src//tcm_control//test_images//261207_161856_empty_channel.tif"),
+        Path(r"src//tcm_control//test_images//261207_162126_thick_layer.tif"),
+        Path(r"src//tcm_control//test_images//261207_162331_thin_layer.tif"),]
 
     # # Compare different thresholding methods
     # img = cv2.imread(str(img_list[2]))

@@ -1,5 +1,5 @@
 [experiment]
-name             = "white_3-5mL_minus_2-5mL"
+name             = "white_4-5mL_minus_3-5mL"
 mode             = "film"
 save_data        = true
 series_directory = "C:\\Data\\Tests\\261202_full_layer_tests"
@@ -25,7 +25,7 @@ fan_off_during_experiment        = true
 
     [run.clean_channel]
     confirm_clean                     = true
-    auto_approve                      = true
+    auto_approve                      = false
     auto_approve_pixel_threshold      = 20.0
     auto_approve_max_changed_fraction = 0.0001
 
