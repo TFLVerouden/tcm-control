@@ -138,14 +138,22 @@ def record_film_measurement(
     scale_mm_per_px: float | None,
     *,
     processed_image_filename: str | None = None,
+    roi: tuple[int, int, int, int] | None = None,
+    time: str | None = None,
 ) -> FilmMeasurement:
-    """Measure a saved film image and record its results and diagnostics."""
+    """Measure a saved film image and record its results and diagnostics.
+
+    roi defaults to CONTACT_POINT_ROI. time defaults to now; pass the original
+    measurement time when reprocessing, so the summary plot keeps its time axis.
+    """
     plate_height_px, plate_std_px, *_ = plate_measurement
     if processed_image_filename is None:
         processed_image_filename = f"{film_image_path.stem}_processed.png"
+    if roi is None:
+        roi = CONTACT_POINT_ROI
     details: dict[str, float | str] = {}
     measurement: dict[str, int | float | str | None] = {
-        "time": timestamp_str(),
+        "time": time if time is not None else timestamp_str(),
         "background_image": str(background_image_path.relative_to(run_dir)),
         "original_image": str(film_image_path.relative_to(run_dir)),
         "processed_image": None,
@@ -165,7 +173,7 @@ def record_film_measurement(
         result = measure_film_properties(
             film_image_path, plate_measurement, scale_mm_per_px, run_dir,
             processed_image_filename=processed_image_filename,
-            details=details)
+            roi=roi, details=details)
     except (OSError, ValueError, RuntimeError, cv2.error) as exc:
         measurement.update(details)
         measurement["measurement_failure"] = str(exc)
@@ -628,41 +636,126 @@ def detect_film_rim(
 
 
 if __name__ == "__main__":
-    from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX
-    from skimage.filters import try_all_threshold
-    # import matplotlib.pyplot as plt
+    # Rerun the film height and contact angle analysis on a finished experiment,
+    # for example with other settings or after a change to the algorithm. Run
+    # this file directly (not with -m) so the settings below are the ones used.
+    import csv
+    import json
+    from pathlib import PureWindowsPath
 
-    output_dir = Path(
-        r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera"
+    from tcm_control.post_processing.metadata_summary_plots import (
+        plot_film_height_contact_angle,
     )
-    img_list = [
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103914_empty_channel.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103933_film_after_infusion.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104003_film_after_settling.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104037_film_after_withdrawal.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104138_final_film.tif"),
-    ]
+    from tcm_utils.file_dialogs import pick_folder
 
-    # # Compare different thresholding methods
-    # img = cv2.imread(str(img_list[2]))
-    # fig, ax = try_all_threshold(img, figsize=(10, 8), verbose=True)
-    # plt.show()
+    # --------------------------------------------------------------------------
+    # 0. Settings
+    # --------------------------------------------------------------------------
+    # Experiment folder to reprocess; None opens a folder picker
+    EXPERIMENT_DIR: Path | None = None
 
-    plate_measurement = measure_plate_height(img_list[0])
-    plate_height_px, plate_std_px, *_ = plate_measurement
-    print(
-        f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px")
+    # Camera scale; None uses the value stored in the experiment's metadata
+    SCALE_MM_PER_PX: float | None = None
 
-    scale_mm_per_px = DEFAULT_SCALE_MM_PER_PX
+    # Film-height detection settings. These replace the module defaults at the
+    # top of this file for this rerun only (copy them there to keep them)
+    IMAGE_CROP_LEFT = 120
+    CANNY_THR1 = 0
+    CANNY_THR2 = 255
+    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 1
+    FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
+    CONTACT_POINT_ROI = (256, -64, 12, 640)
+    PLATE_BACKGROUND_EXTENSION_PX = 1
+    CONTACT_ANGLE_FIT_WIDTH_PX = 6
+    PLATE_STD_WARNING_PX = 2.0
 
-    for img_path in img_list[1:]:
+    # --------------------------------------------------------------------------
+    # 1. Load the experiment metadata
+    # --------------------------------------------------------------------------
+    if EXPERIMENT_DIR is None:
+        EXPERIMENT_DIR = pick_folder(
+            "film_reprocessing", title="Select experiment folder to reprocess")
+    experiment_dir = Path(EXPERIMENT_DIR)
+    metadata_path = experiment_dir / "metadata.json"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(
+            f"No metadata.json in {experiment_dir}; select an experiment folder "
+            "(the one that contains run1/, run2/, ...).")
+    with metadata_path.open(encoding="utf-8") as file:
+        metadata = json.load(file)
 
-        film_height_mm, film_error_mm, contact_angle_deg, film_level_px = measure_film_properties(
-            img_path, plate_measurement, scale_mm_per_px, output_dir)
-        if film_level_px is not None:
-            print(f"Determined film level: {film_level_px:.2f} px")
-        if film_height_mm is not None and film_error_mm is not None:
-            print(
-                f"Determined film height: {film_height_mm:.3f} ± {film_error_mm:.3f} mm")
-        if contact_angle_deg is not None:
-            print(f"Determined contact angle: {contact_angle_deg:.2f} deg")
+    # Use the scale the experiment was measured with, unless overridden above
+    scale_mm_per_px = SCALE_MM_PER_PX
+    if scale_mm_per_px is None:
+        scale_mm_per_px = metadata["configuration"]["devices"]["camera"]["scale_mm_per_px"]
+    print(f"Reprocessing films in {experiment_dir} "
+          f"with scale {scale_mm_per_px:.5f} mm/px")
+
+    # --------------------------------------------------------------------------
+    # 2. Remeasure every run (and test run) that has a film measurement
+    # --------------------------------------------------------------------------
+    # The same folders the summary plot reads: run/, run<N>/ and any test run
+    csv_paths = sorted(experiment_dir.glob("*/film_measurement.csv"))
+    if not csv_paths:
+        raise FileNotFoundError(
+            f"No */film_measurement.csv found in {experiment_dir}; "
+            "is this a film-mode experiment?")
+
+    for csv_path in csv_paths:
+        run_dir = csv_path.parent
+
+        # Read the previous measurement for its image paths and time
+        with csv_path.open(newline="", encoding="utf-8") as file:
+            previous = next(csv.DictReader(file))
+
+        # Image paths may have been written on Windows (camera\image.tif)
+        background_path = run_dir.joinpath(
+            *PureWindowsPath(previous["background_image"]).parts)
+        film_path = run_dir.joinpath(
+            *PureWindowsPath(previous["original_image"]).parts)
+        processed_name = previous["processed_image"] or "liquid_film_measurements.png"
+
+        # Measure the plate, then the film; this overwrites the run's CSV and
+        # processed image, keeping the original measurement time
+        print(f"\n{run_dir.name}: {film_path.name}")
+        plate_measurement = measure_plate_height(background_path)
+        try:
+            film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
+                run_dir, background_path, film_path, plate_measurement,
+                scale_mm_per_px, processed_image_filename=processed_name,
+                roi=CONTACT_POINT_ROI, time=previous["time"])
+        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+            print(f"Film measurement failed: {exc}")
+            continue
+
+        # Compare with the previous result
+        def show(value: str | float | None, fmt: str) -> str:
+            return "-" if value in (None, "") else format(float(value), fmt)
+        print(f"  film height (mm):     {show(previous['film_height_mm'], '.3f')} "
+              f"-> {show(film_height_mm, '.3f')} ± {show(film_error_mm, '.3f')}")
+        print(f"  contact angle (deg):  {show(previous['contact_angle_deg'], '.2f')} "
+              f"-> {show(contact_angle_deg, '.2f')}")
+
+    # --------------------------------------------------------------------------
+    # 3. Store the settings used in the metadata
+    # --------------------------------------------------------------------------
+    film_processing = metadata["runtime"].setdefault(
+        "processing", {}).setdefault("film_height", {})
+    film_processing.update({
+        "image_crop_left": IMAGE_CROP_LEFT,
+        "canny_thr1": CANNY_THR1,
+        "canny_thr2": CANNY_THR2,
+        "plate_height_crossing_tolerance_px": PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
+        "film_height_average_width_px": FILM_HEIGHT_AVERAGE_WIDTH_PX,
+        "contact_angle_fit_width_px": CONTACT_ANGLE_FIT_WIDTH_PX,
+        "contact_point_roi": list(CONTACT_POINT_ROI),
+        "plate_background_extension_px": PLATE_BACKGROUND_EXTENSION_PX,
+        "scale_mm_per_px": scale_mm_per_px,
+        "reprocessed": timestamp_str(),
+    })
+    logger.write_run_metadata(experiment_dir, metadata)
+
+    # --------------------------------------------------------------------------
+    # 4. Redraw the summary plot
+    # --------------------------------------------------------------------------
+    plot_film_height_contact_angle(experiment_dir)
