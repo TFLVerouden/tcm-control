@@ -105,6 +105,7 @@ experiment_dir/
 |-- metadata.json
 |-- film_height_contact_angle.pdf  (film mode)
 |-- temperature_humidity.pdf
+|-- size_distributions_all_runs.pdf (OPS, with the Spraytec when recorded)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
 |   |-- ops<N>_zero.csv
@@ -297,9 +298,12 @@ distribution is normalised by its own number of particles within the OPS range
 different bins of both instruments compare directly; only the Spraytec bins with
 their geometric centre in the OPS range are used. The thin panel on the right
 shows, per instrument, the particles above 10 µm as a percentage of those within
-the OPS range, on its own logarithmic axis. Each OPS has the same colour in all
+the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
+the experiment folder shows the same for the median per bin of each instrument over
+the runs (test runs left out; the legend gives the number of runs, and the medians
+are not normalised again). Each OPS has the same colour in all
 OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Spraytec
-has the red-brown of its number distributions. Running `ops_processing.py` directly
+has the blue of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
 `plot_experiment_size_distributions()` for an experiment without the averages in
 its `spraytec` folder. Device identity, settings,
@@ -332,8 +336,9 @@ Each run export (`run<N>/spraytec/spraytec_<timestamp>.csv`) has one row per sam
 that is, more than one measurement. Columns with (Average), (Std), (Min) or (Max),
 the low-precision duplicates, and the Rosin-Rammler parameters are not used. All
 y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
-backgrounds and transmission are blue; the size distribution and Cv are red-brown;
-the fit is grey. Time axes show the time since the Spraytec trigger, with the unit on
+backgrounds and transmission are red-brown; the size distribution and Cv are blue
+(so the Spraytec contrasts with the OPS units in the OPS comparison plots); the fit
+is grey. Time axes show the time since the Spraytec trigger, with the unit on
 the last tick. The plots in time of a run (`spraytec_transmission_cv.pdf`,
 `spraytec_distr_nr_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) are a bit
 wider (`TIME_FIGURE_SIZE`, 9.45 x 5 inch) and have their plot area at the same place in
@@ -434,8 +439,8 @@ and a comparison of the four ways in `averaged_distributions`:
 `spraytec_distr_<nr|vol>_avg.pdf` (the own averages with the summary weighting, see
 below) and `spraytec_average_scattering.pdf` (the own averages unweighted). In the
 comparisons, the Spraytec average is a thick line drawn on top, in the colour of the
-other quantity so it differs in hue (blue among the red-brown distributions, red-brown
-among the blue scattering); the own averages go from dark (`filter_obsc`) to light
+other quantity so it differs in hue (red-brown among the blue distributions, blue
+among the red-brown scattering); the own averages go from dark (`filter_obsc`) to light
 (`all`). The comparison legends give the number of samples of each selection. For
 all runs together, `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf` shows each
 run's scatter-averaged distribution as an area and their median per bin as a black

@@ -277,24 +277,21 @@ def plot_ops_counts_in_time(
     return saved_path
 
 
-def plot_size_distributions(
+def size_distribution_curves(
     run_dir: Path,
     bin_boundaries_um,
-    *,
     spraytec_average: dict | None = None,
-    output_path: Path | None = None,
-    show: bool = False,
-) -> Path | None:
-    """Compare the number size distributions of all OPS units of a run with each
-    other, and with the Spraytec when ``spraytec_average`` is given (one entry of
+) -> list[dict]:
+    """Return the normalised number size distribution of each OPS of a run, and of
+    the Spraytec when ``spraytec_average`` is given (one entry of
     ``read_spraytec_averages``).
 
     Each distribution is normalised by its own number of particles within the OPS
     range (0.3-10 um) and divided by the logarithmic bin width, dN/(N dlog10 D), so
     that the different bins of the OPS and Spraytec compare directly. Only the
-    Spraytec bins with their geometric centre in the OPS range are used. A thin
-    panel on the right shows, per instrument, the particles above the OPS range as
-    a percentage of those within it.
+    Spraytec bins with their geometric centre in the OPS range are used. Each
+    curve also holds the particles above the OPS range as a percentage of those
+    within it.
     """
     run_dir = Path(run_dir)
     edges = np.array(bin_boundaries_um, dtype=float)
@@ -335,12 +332,25 @@ def plot_size_distributions(
                        / np.diff(np.log10(st_edges_inside)),
                        "oversize_percent": 100 * st_number[centres > hi].sum() / total,
                        "color": SPRAYTEC_COLOR, "kind": "spraytec"})
-    if not curves:
-        print(f"No OPS or Spraytec data to compare in {run_dir}.")
-        return None
+    return curves
+
+
+def plot_size_distribution_curves(
+    curves: list[dict],
+    bin_boundaries_um,
+    title: str,
+    *,
+    output_path: Path | None = None,
+    show: bool = False,
+) -> Path | None:
+    """Plot curves from ``size_distribution_curves`` (or their medians) together:
+    the distributions on the left, and a thin panel on the right with one bar per
+    instrument for the particles above the OPS range."""
+    edges = np.array(bin_boundaries_um, dtype=float)
+    lo, hi = edges[0], edges[-1]
 
     # ------------------------------------------------------------------
-    # 3. Left: the distributions on the logarithmic diameter axis, as filled
+    # 1. Left: the distributions on the logarithmic diameter axis, as filled
     #    areas without a white underlay, so overlapping ones stay visible
     # ------------------------------------------------------------------
     use_tcm_poster_style()
@@ -357,14 +367,13 @@ def plot_size_distributions(
     # Headroom above the highest bin, so the legend never covers the data
     ax.set_ylim(0, LEGEND_HEADROOM * max(curve["density"].max() for curve in curves))
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
-    run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
     # Title above the left subplot, centred over both after the layout (below)
-    ax.set_title(f"Size distributions, {run_label}")
+    ax.set_title(title)
     ax.legend(handles=handles, loc="upper right")
     raise_axis_frame(ax)
 
     # ------------------------------------------------------------------
-    # 4. Right: one bar per instrument with the particles above the OPS range,
+    # 2. Right: one bar per instrument with the particles above the OPS range,
     #    as a percentage of those within it, on its own logarithmic y-axis
     # ------------------------------------------------------------------
     # y-range from the decade below the smallest to the decade above the largest
@@ -408,13 +417,36 @@ def plot_size_distributions(
     return saved_path
 
 
+def plot_size_distributions(
+    run_dir: Path,
+    bin_boundaries_um,
+    *,
+    spraytec_average: dict | None = None,
+    output_path: Path | None = None,
+    show: bool = False,
+) -> Path | None:
+    """Compare the number size distributions of all OPS units of a run with each
+    other, and with the Spraytec when ``spraytec_average`` is given; see
+    ``size_distribution_curves``."""
+    curves = size_distribution_curves(run_dir, bin_boundaries_um, spraytec_average)
+    if not curves:
+        print(f"No OPS or Spraytec data to compare in {run_dir}.")
+        return None
+    run_label = re.sub(r"^run(\d+)$", r"run \1", Path(run_dir).name)
+    return plot_size_distribution_curves(
+        curves, bin_boundaries_um, f"Size distributions, {run_label}",
+        output_path=output_path, show=show)
+
+
 def plot_experiment_size_distributions(
     experiment_dir: Path,
     *,
     averages_path: Path | None = None,
     show: bool = False,
 ) -> list[Path]:
-    """Make ``size_distributions.pdf`` in every run folder with OPS data.
+    """Make ``size_distributions.pdf`` in every run folder with OPS data, and
+    ``size_distributions_all_runs.pdf`` in the experiment folder with the median
+    of each instrument over the runs.
 
     Reads the OPS bins from ``metadata.json``. The Spraytec is included for the runs
     that ``process_spraytec_experiment`` stored in ``metadata.json``: their
@@ -456,14 +488,44 @@ def plot_experiment_size_distributions(
     # 3. One comparison plot per run folder with OPS data
     # ------------------------------------------------------------------
     saved = []
+    # Curves of all runs per instrument (label), for the medians below. Test runs
+    # (a folder with "test" in its name) are left out of the medians
+    curves_per_label: dict[str, list[dict]] = {}
     for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
         run_dir = ops_dir.parent
-        path = plot_size_distributions(
-            run_dir, bin_boundaries_um,
-            spraytec_average=spraytec_averages.get(run_dir.name),
-            output_path=run_dir / "size_distributions.pdf", show=show)
-        if path is not None:
-            saved.append(path)
+        curves = size_distribution_curves(
+            run_dir, bin_boundaries_um, spraytec_averages.get(run_dir.name))
+        if not curves:
+            print(f"No OPS or Spraytec data to compare in {run_dir}.")
+            continue
+        run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
+        saved.append(plot_size_distribution_curves(
+            curves, bin_boundaries_um, f"Size distributions, {run_label}",
+            output_path=run_dir / "size_distributions.pdf", show=show))
+        if "test" not in run_dir.name:
+            for curve in curves:
+                curves_per_label.setdefault(curve["label"], []).append(curve)
+
+    # ------------------------------------------------------------------
+    # 4. Median of each instrument over the runs, in the experiment folder
+    # ------------------------------------------------------------------
+    # The median per bin, like the Spraytec's median of the scatter-averaged
+    # distributions (spraytec_processing.py); the medians are not normalised again.
+    # The OPS units come first, as in the plots per run
+    median_curves = []
+    for label, runs in sorted(curves_per_label.items(),
+                              key=lambda item: item[1][0]["kind"] == "spraytec"):
+        median_curves.append({
+            **runs[0],
+            "label": f"{label} ({len(runs)} run{'s' if len(runs) > 1 else ''})",
+            "density": np.median([curve["density"] for curve in runs], axis=0),
+            "oversize_percent": float(np.median(
+                [curve["oversize_percent"] for curve in runs]))})
+    if median_curves:
+        saved.append(plot_size_distribution_curves(
+            median_curves, bin_boundaries_um, "Size distributions, median of runs",
+            output_path=experiment_dir / "size_distributions_all_runs.pdf",
+            show=show))
     return saved
 
 

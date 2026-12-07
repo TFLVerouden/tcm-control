@@ -93,14 +93,16 @@ NICE_STEP_MANTISSAS = (1, 2, 2.5, 5)
 MIN_TICK_INTERVALS, MAX_TICK_INTERVALS = 4, 8
 
 # Colours: everything about scattering (and backgrounds and transmission, which is
-# detector 0) in blue, everything about the size distribution (including Cv) in
-# red-brown, and everything about the fit in grey. The colour maps start at white,
-# like the background of the plot area
-SCATTERING_CMAP = cmc.devon_r
-DISTRIBUTION_CMAP = cmc.bilbao_r
+# detector 0) in red-brown, everything about the size distribution (including Cv)
+# in blue, and everything about the fit in grey. The size distributions are blue
+# so the Spraytec contrasts with the OPS units in the OPS comparison plots
+# (ops_processing.py). The colour maps start at white, like the background of the
+# plot area
+SCATTERING_CMAP = cmc.bilbao_r
+DISTRIBUTION_CMAP = cmc.devon_r
 FIT_CMAP = cmc.grayC_r
-SCATTERING_COLORS = [to_hex(SCATTERING_CMAP(f)) for f in (0.45, 0.7, 0.95)]
-DISTRIBUTION_COLORS = [to_hex(DISTRIBUTION_CMAP(f)) for f in (0.4, 0.65, 0.9)]
+SCATTERING_COLORS = [to_hex(SCATTERING_CMAP(f)) for f in (0.4, 0.65, 0.9)]
+DISTRIBUTION_COLORS = [to_hex(DISTRIBUTION_CMAP(f)) for f in (0.45, 0.7, 0.95)]
 FIT_COLORS = [to_hex(FIT_CMAP(f)) for f in (0.35, 0.75)]
 TRANSMISSION_COLOR = SCATTERING_COLORS[1]
 CV_COLOR = DISTRIBUTION_COLORS[1]
@@ -1001,8 +1003,8 @@ def process_spraytec_experiment(
                         for tag, text in selection_texts.items()}
     # The own averages go from the darkest shade (transmission selection) to the
     # lightest (all samples). The Spraytec average is drawn in the colour of the
-    # other quantity, so it differs in hue: blue among the red-brown distributions,
-    # red-brown among the blue scattering
+    # other quantity, so it differs in hue: red-brown among the blue distributions,
+    # blue among the red-brown scattering
     distribution_selection_colors = dict(zip(selection_texts, DISTRIBUTION_COLORS[::-1]))
     scattering_selection_colors = dict(zip(selection_texts, SCATTERING_COLORS[::-1]))
     scatter_distribution_style = {"color": SCATTERING_COLORS[1], "linewidth": 2.5}
