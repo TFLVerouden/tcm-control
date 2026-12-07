@@ -105,11 +105,20 @@ experiment_dir/
 |-- metadata.json
 |-- film_height_contact_angle.pdf  (film mode)
 |-- temperature_humidity.pdf
+|-- ops/                           (OPS)
+|   |-- ops<N>_full.csv
+|   |-- ops<N>_zero.csv
+|   `-- ops<N>_zero.pdf
 |-- run1/
 |   |-- log1_YYMMDD_HHMMSS.csv
 |   |-- pressure_and_valve_in_time.pdf
 |   |-- electronics_timing.pdf
-|   `-- temperature_humidity.csv
+|   |-- temperature_humidity.csv
+|   |-- ops_counts_in_time.pdf     (OPS)
+|   |-- size_distributions.pdf     (OPS, with the Spraytec when recorded)
+|   `-- ops/                       (OPS)
+|       |-- ops<N>.csv
+|       `-- ops<N>_accumulated.pdf
 `-- run2/
     |-- log2_YYMMDD_HHMMSS.csv
     |-- pressure_and_valve_in_time.pdf
@@ -259,10 +268,14 @@ not, asks you to fit the filter, records `zero_duration_s` seconds as
 `zero_max_counts` counts, and asks you to remove the filter again.
 Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
 full recording; after each run, the interval from `pre_run_s` before to
-`post_run_s` after the trigger is copied to `ops<N>.csv` in the run folder,
+`post_run_s` after the trigger is copied to `ops/ops<N>.csv` in the run folder,
 with a `time_since_trigger_s` column, and plotted as a summed size
-distribution (`ops<N>_accumulated.pdf`; bins above `DO_NOT_TRUST_ABOVE_UM` in
-`devices/ops.py` are shaded grey). If any OPS fails, the experiment stops.
+distribution (`ops/ops<N>_accumulated.pdf`). Bins above `DO_NOT_TRUST_ABOVE_UM` in
+`devices/ops.py` are shaded grey. The particles above the last bin edge (10 µm),
+which the OPS counts but does not size (`above_bin_16_count`), are shown as a
+single bar in a thin panel on the right, on the same y-axis; a measurement without
+any counts gets a y-range of 0-5. The zero plots look the same. If any OPS fails,
+the experiment stops.
 In PIV mode, the pre-run window is completed before the seeding air is turned on,
 and the post-run window before the nebuliser chamber is flushed and the channel is
 cleaned. Any seeding within these windows is counted too, as it is by the Spraytec.
@@ -271,7 +284,23 @@ Plotting code lives in `post_processing/ops_processing.py`, which can
 also be run directly to view an existing ops file. Its
 `plot_ops_counts_in_time()` plots the total count over all bins in time for one
 or multiple `ops<N>.csv` files; after each run, all OPS units are plotted together
-in `ops_counts_in_time.pdf` in the run folder. Device identity, settings,
+in `ops_counts_in_time.pdf` in the run folder.
+
+After all runs (and after the Spraytec processing),
+`plot_experiment_size_distributions()` makes `size_distributions.pdf` in every
+run folder with OPS data. It compares the number size distributions of all OPS
+units, and of the Spraytec for the runs that the Spraytec processing stored in
+`metadata.json` (its scatter-averaged distribution, from the averages export in the
+experiment's `spraytec` folder, matched to the run by its time stamp). Each
+distribution is normalised by its own number of particles within the OPS range
+(0.3-10 µm) and divided by the logarithmic bin width, dN/(N dlog10 D), so the
+different bins of both instruments compare directly; only the Spraytec bins with
+their geometric centre in the OPS range are used. The thin panel on the right
+shows, per instrument, the particles above 10 µm as a percentage of those within
+the OPS range, on its own logarithmic axis. Running `ops_processing.py` directly
+asks for an experiment folder and makes these plots; pass `averages_path` to
+`plot_experiment_size_distributions()` for an experiment without the averages in
+its `spraytec` folder. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`.
 The instrument's humidity field is a

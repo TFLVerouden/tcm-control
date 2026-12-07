@@ -1,6 +1,13 @@
-"""Plot OPS size distributions and counts in time from recorded ops CSV files."""
+"""Plot OPS size distributions and counts in time from recorded ops CSV files.
+
+Each run folder holds the OPS data in its ``ops`` subfolder (``ops<N>.csv`` and
+``ops<N>_accumulated.pdf``). After the experiment, ``plot_experiment_size_distributions``
+compares all OPS units with the Spraytec in ``size_distributions.pdf`` in each
+run folder.
+"""
 
 import csv
+import json
 import math
 import re
 from pathlib import Path
@@ -10,8 +17,16 @@ import numpy as np
 from matplotlib.ticker import FixedLocator, FixedFormatter, LogLocator, MaxNLocator, NullFormatter
 from matplotlib.markers import TICKUP
 from matplotlib.colors import to_rgb
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from natsort import natsorted
 
 from tcm_control.devices.ops import DO_NOT_TRUST_ABOVE_UM
+from tcm_control.post_processing.spraytec_processing import (
+    DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
+    read_spraytec_averages,
+)
+from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.plot_style import plot_binned_area, raise_axis_frame, set_grid, use_tcm_poster_style
 from tcm_utils.scientific_cmaps import get_color
 
@@ -19,10 +34,60 @@ BIN_COLUMNS = [f"bin_{i}_count" for i in range(1, 17)]
 # Counted but not sized by the OPS: every particle above the last bin edge (10 um)
 OVERSIZE_COLUMN = "above_bin_16_count"
 
+# Subfolder of each run folder (and of the experiment folder) with the OPS data
+OPS_DIRNAME = "ops"
+
+# Colour of the Spraytec in the comparison plot: the colour of its number
+# distributions in the Spraytec plots
+SPRAYTEC_COLOR = SPRAYTEC_DISTRIBUTION_COLORS[1]
+
+# The y-axis of the comparison plot runs to this factor times the highest bin, so
+# that the legend fits above the distributions
+LEGEND_HEADROOM = 1.6
+
 
 def format_ops_name(name: str) -> str:
     """Turn an OPS name or file prefix like ``OPS1`` or ``ops1`` into ``OPS 1``."""
     return re.sub(r"^ops(\d+)$", r"OPS \1", name, flags=re.IGNORECASE)
+
+
+def style_diameter_axis(ax, edges: list[float]) -> None:
+    """Log diameter axis over the OPS bins: grey above DO_NOT_TRUST_ABOVE_UM up to
+    the right edge, labelled decades plus the outer bin edges, and minor ticks."""
+    # x-limits from the OPS bins with the usual margin, so that other data (the
+    # Spraytec bins) does not change them
+    ax.set_xscale("log")
+    lo, hi = edges[0], edges[-1]
+    margin = (hi / lo) ** plt.rcParams["axes.xmargin"]
+    ax.set_xlim(lo / margin, hi * margin)
+    if DO_NOT_TRUST_ABOVE_UM < hi:
+        ax.axvspan(DO_NOT_TRUST_ABOVE_UM, hi * margin, color="lightgrey",
+                   alpha=0.5, linewidth=0, zorder=1)
+    # Outward black ticks: labelled decades plus the outer bin edges, and the
+    # unlabelled minor ticks
+    decades = [10.0 ** k for k in range(math.ceil(math.log10(lo)),
+                                        math.floor(math.log10(hi)) + 1)]
+    major = sorted({lo, hi, *decades})
+    ax.xaxis.set_major_locator(FixedLocator(major))
+    ax.xaxis.set_major_formatter(
+        FixedFormatter([f"{tick:g}" for tick in major]))
+    ax.xaxis.set_minor_locator(LogLocator(base=10, subs="auto", numticks=20))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.tick_params(axis="x", which="minor", bottom=True)
+
+
+def style_oversize_axis(ax_over, upper_edge_um: float) -> None:
+    """Thin side panel for the particles above the last OPS bin edge: fully grey
+    (it lies above DO_NOT_TRUST_ABOVE_UM as well), x from 0 to 1, and a single
+    x-label that holds the unit for the whole figure."""
+    ax_over.axvspan(0, 1, color="lightgrey", alpha=0.5, linewidth=0, zorder=1)
+    ax_over.set_xlim(0, 1)
+    # No tick marks; the label is padded by the main tick length so it lines up
+    # with the tick labels of the diameter axis
+    ax_over.set_xticks([0.5], [f">{upper_edge_um:g} μm"])
+    ax_over.tick_params(axis="x", length=0,
+                        pad=plt.rcParams["xtick.major.size"]
+                        + plt.rcParams["xtick.major.pad"])
 
 
 def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
@@ -85,32 +150,17 @@ def plot_accumulated_ops_size_distribution(
     # 2. Left: sized bins on a logarithmic diameter axis
     # ------------------------------------------------------------------
     plot_binned_area(ax, edges, counts, x_mode="edges", color=color)
-    ax.set_xscale("log")
-    # Fix the automatic x-limits, so the untrusted area can run to the right edge
-    x_lo, x_hi = ax.get_xlim()
-    if DO_NOT_TRUST_ABOVE_UM < edges[-1]:
-        ax.axvspan(DO_NOT_TRUST_ABOVE_UM, x_hi, color="lightgrey",
-                   alpha=0.5, linewidth=0, zorder=1)
-    ax.set_xlim(x_lo, x_hi)
+    style_diameter_axis(ax, edges)
     ax.set_ylabel(f"Accumulated counts ({n_samples} s)")
     ax.set_title(title or
                  f"{format_ops_name(ops_csv.stem)} size distribution")
-    # Integer counts in scientific notation (offset ×10^n above the axis)
+    # Integer counts in scientific notation (offset ×10^n above the axis); an
+    # empty measurement gets a fixed 0-5 range instead of matplotlib's -0.05-0.05
+    if not counts.any() and oversize == 0:
+        ax.set_ylim(0, 5)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.ticklabel_format(axis="y", style="sci", scilimits=(0, 0),
                         useMathText=True)
-    # Default logarithmic ticks (outward, black): labelled decades plus the outer
-    # bin edges, and the unlabelled minor ticks
-    lo, hi = edges[0], edges[-1]
-    decades = [10.0 ** k for k in range(math.ceil(math.log10(lo)),
-                                        math.floor(math.log10(hi)) + 1)]
-    major = sorted({lo, hi, *decades})
-    ax.xaxis.set_major_locator(FixedLocator(major))
-    ax.xaxis.set_major_formatter(
-        FixedFormatter([f"{tick:g}" for tick in major]))
-    ax.xaxis.set_minor_locator(LogLocator(base=10, subs="auto", numticks=20))
-    ax.xaxis.set_minor_formatter(NullFormatter())
-    ax.tick_params(axis="x", which="minor", bottom=True)
     raise_axis_frame(ax)
     # All bin edges as inward ticks, in the bin fill colour and behind the bins so
     # they only show where a bin has zero counts
@@ -120,19 +170,13 @@ def plot_accumulated_ops_size_distribution(
             transform=ax.get_xaxis_transform(), zorder=2)
 
     # ------------------------------------------------------------------
-    # 3. Right: one bar with all particles above the last bin edge, fully grey
-    #    because it lies above DO_NOT_TRUST_ABOVE_UM as well
+    # 3. Right: one bar with all particles above the last bin edge, on the
+    #    same y-axis (without ticks)
     # ------------------------------------------------------------------
-    ax_over.axvspan(0, 1, color="lightgrey", alpha=0.5, linewidth=0, zorder=1)
     plot_binned_area(ax_over, [0.2, 0.8], [oversize], x_mode="edges",
                      color=color)
-    ax_over.set_xlim(0, 1)
-    # No tick marks; a single label that holds the unit for both subplots, padded
-    # by the left tick length so it lines up with the left tick labels
-    ax_over.set_xticks([0.5], [f"> {edges[-1]:g} μm"])
-    ax_over.tick_params(axis="both", which="both", length=0)
-    ax_over.tick_params(axis="x", pad=plt.rcParams["xtick.major.size"]
-                        + plt.rcParams["xtick.major.pad"])
+    style_oversize_axis(ax_over, edges[-1])
+    ax_over.tick_params(axis="y", which="both", length=0)
     raise_axis_frame(ax_over)
 
     # Style the grids last, once all y-ticks exist, so every gridline is dotted
@@ -162,7 +206,7 @@ def plot_ops_counts_in_time(
     """Plot the total count over all bins in time for one or multiple OPS files.
 
     The files must contain ``time_since_trigger_s``, like the ``ops<N>.csv`` files
-    in the run folders. Saves ``ops_counts_in_time.pdf`` in ``output_dir`` when
+    in the ``ops`` folder of each run. Saves ``ops_counts_in_time.pdf`` in ``output_dir`` when
     given and shows the figure when ``show`` is true.
     """
     # Allow a single file as well as a list of files
@@ -182,7 +226,7 @@ def plot_ops_counts_in_time(
         if "time_since_trigger_s" not in rows[0]:
             raise ValueError(
                 f"No 'time_since_trigger_s' column in {ops_csv}. "
-                "Use an ops<N>.csv file from a run folder.")
+                "Use an ops<N>.csv file from the ops folder of a run.")
 
         # Sum the counts of all bins for every sample
         time_s = [float(row["time_since_trigger_s"]) for row in rows]
@@ -217,16 +261,205 @@ def plot_ops_counts_in_time(
     return saved_path
 
 
-if __name__ == "__main__":
-    OPS_FILE1 = Path(
-        r"/Users/tommieverouden/Developer/twente-cough-machine/control/test_data/261202_154026_test_ops_spraytec/run1/ops1.csv")
-    OPS_FILE2 = Path(
-        r"/Users/tommieverouden/Developer/twente-cough-machine/control/test_data/261202_154026_test_ops_spraytec/run1/ops2.csv")
-    BIN_BOUNDARIES_UM = [
-        0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
-        1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
-    ]
+def plot_size_distributions(
+    run_dir: Path,
+    bin_boundaries_um,
+    *,
+    spraytec_average: dict | None = None,
+    output_path: Path | None = None,
+    show: bool = False,
+) -> Path | None:
+    """Compare the number size distributions of all OPS units of a run with each
+    other, and with the Spraytec when ``spraytec_average`` is given (one entry of
+    ``read_spraytec_averages``).
 
-    # Plot the total counts of both OPS units in time, saved in the run folder
-    plot_ops_counts_in_time([OPS_FILE1, OPS_FILE2],
-                            output_dir=OPS_FILE1.parent, show=True)
+    Each distribution is normalised by its own number of particles within the OPS
+    range (0.3-10 um) and divided by the logarithmic bin width, dN/(N dlog10 D), so
+    that the different bins of the OPS and Spraytec compare directly. Only the
+    Spraytec bins with their geometric centre in the OPS range are used. A thin
+    panel on the right shows, per instrument, the particles above the OPS range as
+    a percentage of those within it.
+    """
+    run_dir = Path(run_dir)
+    edges = np.array(bin_boundaries_um, dtype=float)
+    lo, hi = edges[0], edges[-1]
+
+    # ------------------------------------------------------------------
+    # 1. Normalised distribution and oversize share of each OPS
+    # ------------------------------------------------------------------
+    # Every curve: label, bin edges, dN/(N dlogD) per bin, oversize share (%), colour
+    curves = []
+    ops_csvs = natsorted(path for path in (run_dir / OPS_DIRNAME).glob("ops*.csv")
+                         if re.fullmatch(r"ops\d+", path.stem))
+    for i, ops_csv in enumerate(ops_csvs):
+        counts, oversize, _ = read_bin_counts(ops_csv)
+        total = counts.sum()
+        if total == 0:
+            print(f"WARNING: {ops_csv} has no counts within the OPS range, so it is "
+                  "left out of the size distribution comparison.")
+            continue
+        curves.append({"label": format_ops_name(ops_csv.stem), "edges": edges,
+                       "density": counts / total / np.diff(np.log10(edges)),
+                       "oversize_percent": 100 * oversize / total,
+                       "color": get_color(i + 2), "kind": "ops"})
+
+    # ------------------------------------------------------------------
+    # 2. The same for the Spraytec, limited to the OPS range
+    # ------------------------------------------------------------------
+    if spraytec_average is not None:
+        st_edges = spraytec_average["bin_edges_um"]
+        st_number = spraytec_average["distributions"]["nr"]
+        centres = np.sqrt(st_edges[:-1] * st_edges[1:])
+        inside = np.flatnonzero((centres >= lo) & (centres <= hi))
+        total = st_number[inside].sum()
+        st_edges_inside = st_edges[inside[0]:inside[-1] + 2]
+        curves.append({"label": "Spraytec (scatter-averaged)",
+                       "edges": st_edges_inside,
+                       "density": st_number[inside] / total
+                       / np.diff(np.log10(st_edges_inside)),
+                       "oversize_percent": 100 * st_number[centres > hi].sum() / total,
+                       "color": SPRAYTEC_COLOR, "kind": "spraytec"})
+    if not curves:
+        print(f"No OPS or Spraytec data to compare in {run_dir}.")
+        return None
+
+    # ------------------------------------------------------------------
+    # 3. Left: the distributions on the logarithmic diameter axis; the OPS as
+    #    filled areas, the Spraytec as a line on top
+    # ------------------------------------------------------------------
+    use_tcm_poster_style()
+    fig, (ax, ax_over) = plt.subplots(
+        1, 2, gridspec_kw={"width_ratios": [12, 2]})
+    handles = []
+    for curve in curves:
+        if curve["kind"] == "ops":
+            plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
+                             color=curve["color"], white_underlay=False)
+            handles.append(Patch(facecolor=(*to_rgb(curve["color"]), 0.25),
+                                 edgecolor=curve["color"], linewidth=2,
+                                 label=curve["label"]))
+        else:
+            ax.stairs(curve["density"], curve["edges"], color=curve["color"],
+                      linewidth=2.5, zorder=5)
+            handles.append(Line2D([], [], color=curve["color"], linewidth=2.5,
+                                  label=curve["label"]))
+    style_diameter_axis(ax, list(edges))
+    # Headroom above the highest bin, so the legend never covers the data
+    ax.set_ylim(0, LEGEND_HEADROOM * max(curve["density"].max() for curve in curves))
+    ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
+    run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
+    ax.set_title(f"Size distributions, {run_label}")
+    ax.legend(handles=handles, loc="upper left")
+    raise_axis_frame(ax)
+
+    # ------------------------------------------------------------------
+    # 4. Right: one bar per instrument with the particles above the OPS range,
+    #    as a percentage of those within it, on its own logarithmic y-axis
+    # ------------------------------------------------------------------
+    # y-range from the decade below the smallest to the decade above the largest
+    # share; only the decades are labelled
+    shares = np.array([curve["oversize_percent"] for curve in curves])
+    positive = shares[shares > 0] if (shares > 0).any() else np.array([0.1])
+    bottom = 10.0 ** math.floor(math.log10(positive.min()))
+    top = 10.0 ** (math.floor(math.log10(positive.max())) + 1)
+    ax_over.set_yscale("log")
+    ax_over.set_ylim(bottom, top)
+    ax_over.yaxis.set_minor_formatter(NullFormatter())
+    bar_edges = np.linspace(0.1, 0.9, len(curves) + 1)
+    for i, curve in enumerate(curves):
+        if curve["oversize_percent"] > 0:
+            plot_binned_area(ax_over, bar_edges[i:i + 2],
+                             [curve["oversize_percent"] - bottom], baseline=bottom,
+                             x_mode="edges", color=curve["color"])
+    style_oversize_axis(ax_over, hi)
+    ax_over.yaxis.tick_right()
+    ax_over.yaxis.set_label_position("right")
+    ax_over.set_ylabel(f"Share of {lo:g}-{hi:g} μm count (%)")
+    raise_axis_frame(ax_over)
+
+    # Style the grids last, once all ticks exist, so every gridline is dotted
+    set_grid(ax)
+    set_grid(ax_over)
+    fig.tight_layout(w_pad=1.0)
+
+    # Save and/or show the figure
+    saved_path = None
+    if output_path is not None:
+        saved_path = Path(output_path)
+        fig.savefig(saved_path)
+        print(f"Plot saved to {saved_path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return saved_path
+
+
+def plot_experiment_size_distributions(
+    experiment_dir: Path,
+    *,
+    averages_path: Path | None = None,
+    show: bool = False,
+) -> list[Path]:
+    """Make ``size_distributions.pdf`` in every run folder with OPS data.
+
+    Reads the OPS bins from ``metadata.json``. The Spraytec is included for the runs
+    that ``process_spraytec_experiment`` stored in ``metadata.json``: their
+    scatter-data averages are read from ``averages_path``, by default the
+    ``*_averages.csv`` in the experiment's ``spraytec`` folder, and matched to the
+    runs by their time stamp.
+    """
+    experiment_dir = Path(experiment_dir)
+
+    # ------------------------------------------------------------------
+    # 1. OPS bins and Spraytec runs from the metadata
+    # ------------------------------------------------------------------
+    with (experiment_dir / "metadata.json").open(encoding="utf-8") as file:
+        metadata = json.load(file)
+    bin_boundaries_um = metadata["configuration"]["devices"]["ops"]["bin_boundaries_um"]
+    spraytec_runs = metadata["runtime"]["devices"].get(
+        "spraytec", {}).get("runs", {})
+
+    # ------------------------------------------------------------------
+    # 2. The Spraytec's scatter-data average of each run
+    # ------------------------------------------------------------------
+    spraytec_averages = {}
+    if spraytec_runs:
+        if averages_path is None:
+            found = list((experiment_dir / "spraytec").glob("*_averages.csv"))
+            averages_path = found[0] if len(found) == 1 else None
+        if averages_path is None:
+            print("WARNING: No single *_averages.csv in the experiment's spraytec "
+                  "folder, so the size distributions are plotted without the "
+                  "Spraytec. Pass averages_path to include it.")
+        else:
+            by_time = {average["info"]["date_time"]: average
+                       for average in read_spraytec_averages(Path(averages_path))}
+            spraytec_averages = {
+                name: by_time[run["scatter_average"]["date_time"]]
+                for name, run in spraytec_runs.items()}
+
+    # ------------------------------------------------------------------
+    # 3. One comparison plot per run folder with OPS data
+    # ------------------------------------------------------------------
+    saved = []
+    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+        run_dir = ops_dir.parent
+        path = plot_size_distributions(
+            run_dir, bin_boundaries_um,
+            spraytec_average=spraytec_averages.get(run_dir.name),
+            output_path=run_dir / "size_distributions.pdf", show=show)
+        if path is not None:
+            saved.append(path)
+    return saved
+
+
+if __name__ == "__main__":
+    # Select an experiment folder and make the size distribution comparison of
+    # each run. An older experiment without the Spraytec averages in its spraytec
+    # folder: pass averages_path to include the Spraytec
+    experiment_dir = pick_folder(key="ops_experiment_dir",
+                                 title="Select experiment folder")
+    if experiment_dir is None:
+        raise SystemExit("No experiment folder selected.")
+    plot_experiment_size_distributions(experiment_dir, show=True)

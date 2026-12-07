@@ -21,7 +21,11 @@ from tcm_control.post_processing.metadata_summary_plots import (
     plot_temperature_humidity,
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.ops_processing import format_ops_name, plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.ops_processing import (
+    format_ops_name,
+    plot_accumulated_ops_size_distribution,
+    plot_experiment_size_distributions,
+)
 from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
@@ -1018,6 +1022,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 except Exception as exc:
                     print(f"WARNING: Spraytec processing failed: {exc}. Run "
                           "post_processing/spraytec_processing.py on this "
+                          "experiment folder to try again.")
+
+            # Compare the size distributions of all OPS units (and the Spraytec,
+            # after its processing above) in each run folder. Like the Spraytec
+            # processing, a failure must not stop the fan reset below
+            if record_droplet_size_ops:
+                try:
+                    plot_experiment_size_distributions(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: Size distribution comparison failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
                           "experiment folder to try again.")
 
             # Export all pdfs as pngs for convenience
