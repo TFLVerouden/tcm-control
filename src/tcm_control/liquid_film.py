@@ -23,16 +23,17 @@ if TYPE_CHECKING:
     from tcm_control.imaging import LayerPreview
 
 # Film-height detection settings. Adjust these values to match the camera image.
+# Tuned on the improved lighting of test_images/261207_*.tif (December 2026).
 IMAGE_CROP_LEFT = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
-PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 1  # Allowed vertical distance from plate.
+PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 10  # Allowed vertical distance from plate.
 FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
 # Image coordinates: y_start, y_end, x_start, x_end.
-CONTACT_POINT_ROI = (256, -64, 12, 640)
+CONTACT_POINT_ROI = (256, -64, 15, 640)
 # Suppress differences near the dark background.
-PLATE_BACKGROUND_EXTENSION_PX = 1
-CONTACT_ANGLE_FIT_WIDTH_PX = 6  # Fit window extends this far right of contact.
+PLATE_BACKGROUND_EXTENSION_PX = 0
+CONTACT_ANGLE_FIT_WIDTH_PX = 10  # Fit window extends this far right of contact.
 PLATE_STD_WARNING_PX = 2.0
 
 # Plate height and std (px), rim x/y, image shape, binarised background, and
@@ -364,7 +365,8 @@ def measure_film_frame(
     # a background that is dimmer than in the empty channel out of the film.
     # Without a clear histogram minimum, fall back to the background threshold
     try:
-        film_threshold = min(threshold, float(threshold_minimum(original_image)))
+        film_threshold = min(threshold, float(
+            threshold_minimum(original_image)))
     except RuntimeError:
         film_threshold = threshold
     if details is not None:
@@ -668,7 +670,7 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 0. Settings
     # --------------------------------------------------------------------------
-    MODE = "experiment"  # "experiment" or "images"
+    MODE = "images"  # "experiment" or "images"
 
     # Experiment mode: folder to reprocess; None opens a folder picker
     EXPERIMENT_DIR: Path | None = None
@@ -691,11 +693,11 @@ if __name__ == "__main__":
     IMAGE_CROP_LEFT = 120
     CANNY_THR1 = 0
     CANNY_THR2 = 255
-    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 1
+    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 10
     FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
-    CONTACT_POINT_ROI = (256, -64, 12, 640)
-    PLATE_BACKGROUND_EXTENSION_PX = 1
-    CONTACT_ANGLE_FIT_WIDTH_PX = 6
+    CONTACT_POINT_ROI = (256, -64, 15, 640)
+    PLATE_BACKGROUND_EXTENSION_PX = 0
+    CONTACT_ANGLE_FIT_WIDTH_PX = 10
     PLATE_STD_WARNING_PX = 2.0
 
     if MODE not in ("experiment", "images"):

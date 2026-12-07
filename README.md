@@ -389,7 +389,7 @@ is forming. Preview frames are not saved. A desktop display is required.
 Film height is averaged around the highest contour point. The averaging range
 is shifted at image edges and must contain a contour point in every column.
 `FILM_HEIGHT_AVERAGE_WIDTH_PX` in `src/tcm_control/liquid_film.py` sets the
-width (256 by default) and is saved in run metadata.
+width (128 by default) and is saved in run metadata.
 The processed image shows the standard deviation of both the plate and film
 levels in pixels. The thickness error is their root sum square, scaled to mm;
 it assumes independent level errors and excludes calibration uncertainty.
