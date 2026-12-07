@@ -394,6 +394,14 @@ are left blank in the measurement CSV. Final measurements emit warnings,
 while live preview does not.
 Omit `scale_mm_per_px` to use the camera module's default calibration.
 
+To rerun the film analysis on a finished experiment (with other settings or
+after an algorithm change), set the constants in the `__main__` block of
+`src/tcm_control/liquid_film.py` and run `python src/tcm_control/liquid_film.py`.
+It overwrites each run's `film_measurement.csv` and processed image (keeping
+the original measurement time), updates `runtime.processing.film_height` in
+`metadata.json` (with a `reprocessed` timestamp) and redraws
+`film_height_contact_angle.pdf`.
+
 
 ## VS Code workspace settings
 This repository tracks only `.vscode/settings.json` for shared Python run/interpreter behavior.
