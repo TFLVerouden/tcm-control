@@ -115,7 +115,8 @@ def clean_channel(
                               f"{Path(reference_image_path).name} "
                               f"(limit {max_changed_fraction:.3%})")
                 if changed_fraction <= max_changed_fraction:
-                    print(f"Channel approved as clean automatically: {comparison}.")
+                    print(
+                        f"Channel approved as clean automatically: {comparison}.")
                     return {"attempts": attempt, "auto_approved": True,
                             "changed_pixel_fraction": changed_fraction}
                 print(f"Automatic cleaning check failed: {comparison}.")
@@ -129,9 +130,8 @@ def clean_channel(
                 cv2.waitKey(1)
             if redo_on_request:
                 # Double beep to call the operator for a manual check
-                beep()
-                time.sleep(0.2)
-                beep()
+                beep(500, 100)
+                beep(500, 100)
                 clean = prompt_yes_no(
                     "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
                     default=True,
