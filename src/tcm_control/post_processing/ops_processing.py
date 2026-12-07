@@ -14,10 +14,10 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import FixedLocator, FixedFormatter, LogLocator, MaxNLocator, NullFormatter
+from matplotlib.ticker import (FixedLocator, FixedFormatter, FuncFormatter, LogLocator,
+                               MaxNLocator, NullFormatter)
 from matplotlib.markers import TICKUP
 from matplotlib.colors import to_rgb
-from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from natsort import natsorted
 
@@ -44,6 +44,14 @@ SPRAYTEC_COLOR = SPRAYTEC_DISTRIBUTION_COLORS[1]
 # The y-axis of the comparison plot runs to this factor times the highest bin, so
 # that the legend fits above the distributions
 LEGEND_HEADROOM = 1.6
+
+
+def ops_color(name: str) -> str:
+    """Colour of an OPS in every plot, from its number in a name or file stem like
+    ``OPS2``, ``ops2`` or ``ops2_zero``: OPS<N> gets categorical colour N + 1
+    (colour 1 is too pale for lines)."""
+    match = re.search(r"ops(\d+)", name, flags=re.IGNORECASE)
+    return get_color(int(match.group(1)) + 1 if match else 2)
 
 
 def format_ops_name(name: str) -> str:
@@ -88,6 +96,14 @@ def style_oversize_axis(ax_over, upper_edge_um: float) -> None:
     ax_over.tick_params(axis="x", length=0,
                         pad=plt.rcParams["xtick.major.size"]
                         + plt.rcParams["xtick.major.pad"])
+
+
+def center_title_over_axes(ax, ax_over) -> None:
+    """Move the title of ``ax`` to the middle of both subplots, after the layout
+    is final (the title keeps its usual distance above ``ax``)."""
+    left, right = ax.get_position(), ax_over.get_position()
+    middle = (left.x0 + right.x1) / 2
+    ax.title.set_x((middle - left.x0) / left.width)
 
 
 def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
@@ -143,7 +159,7 @@ def plot_accumulated_ops_size_distribution(
     use_tcm_poster_style()
     fig, (ax, ax_over) = plt.subplots(
         1, 2, sharey=True, gridspec_kw={"width_ratios": [12, 1]})
-    color = get_color(2)
+    color = ops_color(ops_csv.stem)
     edges = [float(edge) for edge in bin_boundaries_um]
 
     # ------------------------------------------------------------------
@@ -152,8 +168,8 @@ def plot_accumulated_ops_size_distribution(
     plot_binned_area(ax, edges, counts, x_mode="edges", color=color)
     style_diameter_axis(ax, edges)
     ax.set_ylabel(f"Accumulated counts ({n_samples} s)")
-    ax.set_title(title or
-                 f"{format_ops_name(ops_csv.stem)} size distribution")
+    # Title above the left subplot, centred over both after the layout (below)
+    ax.set_title(title or f"{format_ops_name(ops_csv.stem)} size distribution")
     # Integer counts in scientific notation (offset ×10^n above the axis); an
     # empty measurement gets a fixed 0-5 range instead of matplotlib's -0.05-0.05
     if not counts.any() and oversize == 0:
@@ -183,6 +199,7 @@ def plot_accumulated_ops_size_distribution(
     set_grid(ax)
     set_grid(ax_over)
     fig.tight_layout(w_pad=0.3)
+    center_title_over_axes(ax, ax_over)
 
     saved_path = None
     if output_path is not None:
@@ -216,8 +233,7 @@ def plot_ops_counts_in_time(
     use_tcm_poster_style()
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    # Plot one line per OPS file; colors start at 2, as in the size distribution
-    # plot, because color 1 is too pale for a line
+    # Plot one line per OPS file, in the colour of that OPS
     for i, ops_csv in enumerate(map(Path, ops_csvs)):
         with ops_csv.open(newline="") as file:
             rows = list(csv.DictReader(file))
@@ -233,7 +249,7 @@ def plot_ops_counts_in_time(
         total_counts = [sum(float(row[column]) for column in BIN_COLUMNS)
                         for row in rows]
         ax.plot(time_s, total_counts, linestyle="-", marker="o", linewidth=2,
-                color=get_color(i + 2), label=ops_csv.stem)
+                color=ops_color(ops_csv.stem), label=format_ops_name(ops_csv.stem))
 
     # Valve opening: t = 0 is the trigger, as in pressure_and_valve_in_time.pdf
     ax.axvline(0, color="#000000", linestyle="--", linewidth=2)
@@ -291,7 +307,7 @@ def plot_size_distributions(
     curves = []
     ops_csvs = natsorted(path for path in (run_dir / OPS_DIRNAME).glob("ops*.csv")
                          if re.fullmatch(r"ops\d+", path.stem))
-    for i, ops_csv in enumerate(ops_csvs):
+    for ops_csv in ops_csvs:
         counts, oversize, _ = read_bin_counts(ops_csv)
         total = counts.sum()
         if total == 0:
@@ -301,7 +317,7 @@ def plot_size_distributions(
         curves.append({"label": format_ops_name(ops_csv.stem), "edges": edges,
                        "density": counts / total / np.diff(np.log10(edges)),
                        "oversize_percent": 100 * oversize / total,
-                       "color": get_color(i + 2), "kind": "ops"})
+                       "color": ops_color(ops_csv.stem), "kind": "ops"})
 
     # ------------------------------------------------------------------
     # 2. The same for the Spraytec, limited to the OPS range
@@ -313,7 +329,7 @@ def plot_size_distributions(
         inside = np.flatnonzero((centres >= lo) & (centres <= hi))
         total = st_number[inside].sum()
         st_edges_inside = st_edges[inside[0]:inside[-1] + 2]
-        curves.append({"label": "Spraytec (scatter-averaged)",
+        curves.append({"label": "Spraytec",
                        "edges": st_edges_inside,
                        "density": st_number[inside] / total
                        / np.diff(np.log10(st_edges_inside)),
@@ -324,32 +340,27 @@ def plot_size_distributions(
         return None
 
     # ------------------------------------------------------------------
-    # 3. Left: the distributions on the logarithmic diameter axis; the OPS as
-    #    filled areas, the Spraytec as a line on top
+    # 3. Left: the distributions on the logarithmic diameter axis, as filled
+    #    areas without a white underlay, so overlapping ones stay visible
     # ------------------------------------------------------------------
     use_tcm_poster_style()
     fig, (ax, ax_over) = plt.subplots(
         1, 2, gridspec_kw={"width_ratios": [12, 2]})
     handles = []
     for curve in curves:
-        if curve["kind"] == "ops":
-            plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
-                             color=curve["color"], white_underlay=False)
-            handles.append(Patch(facecolor=(*to_rgb(curve["color"]), 0.25),
-                                 edgecolor=curve["color"], linewidth=2,
-                                 label=curve["label"]))
-        else:
-            ax.stairs(curve["density"], curve["edges"], color=curve["color"],
-                      linewidth=2.5, zorder=5)
-            handles.append(Line2D([], [], color=curve["color"], linewidth=2.5,
-                                  label=curve["label"]))
+        plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
+                         color=curve["color"], white_underlay=False)
+        handles.append(Patch(facecolor=(*to_rgb(curve["color"]), 0.25),
+                             edgecolor=curve["color"], linewidth=2,
+                             label=curve["label"]))
     style_diameter_axis(ax, list(edges))
     # Headroom above the highest bin, so the legend never covers the data
     ax.set_ylim(0, LEGEND_HEADROOM * max(curve["density"].max() for curve in curves))
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
     run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
+    # Title above the left subplot, centred over both after the layout (below)
     ax.set_title(f"Size distributions, {run_label}")
-    ax.legend(handles=handles, loc="upper left")
+    ax.legend(handles=handles, loc="upper right")
     raise_axis_frame(ax)
 
     # ------------------------------------------------------------------
@@ -364,6 +375,7 @@ def plot_size_distributions(
     top = 10.0 ** (math.floor(math.log10(positive.max())) + 1)
     ax_over.set_yscale("log")
     ax_over.set_ylim(bottom, top)
+    ax_over.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
     ax_over.yaxis.set_minor_formatter(NullFormatter())
     bar_edges = np.linspace(0.1, 0.9, len(curves) + 1)
     for i, curve in enumerate(curves):
@@ -381,6 +393,7 @@ def plot_size_distributions(
     set_grid(ax)
     set_grid(ax_over)
     fig.tight_layout(w_pad=1.0)
+    center_title_over_axes(ax, ax_over)
 
     # Save and/or show the figure
     saved_path = None

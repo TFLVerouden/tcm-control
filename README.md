@@ -297,7 +297,9 @@ distribution is normalised by its own number of particles within the OPS range
 different bins of both instruments compare directly; only the Spraytec bins with
 their geometric centre in the OPS range are used. The thin panel on the right
 shows, per instrument, the particles above 10 µm as a percentage of those within
-the OPS range, on its own logarithmic axis. Running `ops_processing.py` directly
+the OPS range, on its own logarithmic axis. Each OPS has the same colour in all
+OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Spraytec
+has the red-brown of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
 `plot_experiment_size_distributions()` for an experiment without the averages in
 its `spraytec` folder. Device identity, settings,
