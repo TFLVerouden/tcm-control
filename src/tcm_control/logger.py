@@ -65,14 +65,15 @@ def create_run_dir(
 
 
 def write_film_measurement(
-    run_dir: Path, measurement: dict[str, int | float | str | None]
+    run_dir: Path, rows: list[dict[str, int | float | str | None]],
+    filename: str = "film_measurement.csv",
 ) -> None:
-    """Save a single film measurement in its run directory."""
+    """Save film measurement rows (with equal keys) in their run directory."""
     # Keep column names and values together in the run's CSV
-    with (run_dir / "film_measurement.csv").open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=measurement.keys())
+    with (run_dir / filename).open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
-        writer.writerow(measurement)
+        writer.writerows(rows)
 
 
 def write_ambient_measurement(
@@ -428,7 +429,9 @@ def build_run_metadata(
                         "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",
                     "film_height_error":
-                        "root-sum-square of plate and film rim standard deviations, scaled to mm",
+                        "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; "
+                        "burst: root-sum-square of the mean per-image error and the sample standard deviation of the heights",
+                    "contact_angle_error": "sample standard deviation over the burst images",
                 },
             },
             "devices": {

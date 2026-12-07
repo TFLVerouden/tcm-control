@@ -615,21 +615,32 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                     f"Warning: Failed to stop syringe pump: {exc}")
                             raise
 
-                    # Take a picture of the layer
-                    final_film_image_path = take_snapshot(
-                        camera, tcm, filename=f"final_film",
-                        brightness=camera_inputs["led_brightness"])
+                    # Take a burst of pictures of the layer right after each
+                    # other, keeping the light on in between
+                    nr_film_images = config["film"]["nr_film_images"]
+                    final_film_image_paths = []
+                    for image_number in range(1, nr_film_images + 1):
+                        final_film_image_paths.append(take_snapshot(
+                            camera, tcm,
+                            filename=("final_film" if nr_film_images == 1
+                                      else f"final_film_{image_number}"),
+                            brightness=camera_inputs["led_brightness"],
+                            leave_light_on=image_number < nr_film_images))
+
+                    # Measure the burst: means, with the spread as error
                     if run_dir is not None:
                         assert plate_measurement is not None
-                        film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
-                            run_dir, empty_channel_image_path, final_film_image_path,
-                            plate_measurement, camera_inputs["scale_mm_per_px"],
-                            processed_image_filename="liquid_film_measurements.png")
+                        film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
+                            run_dir, empty_channel_image_path, final_film_image_paths,
+                            plate_measurement, camera_inputs["scale_mm_per_px"])
                         if film_height_mm is None or contact_angle_deg is None:
                             print("Film measurement failed, check images and logs")
                         else:
+                            angle_error = (f"{contact_angle_error_deg:.2f}"
+                                           if contact_angle_error_deg is not None else "-")
                             print(
-                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; contact angle (deg): {contact_angle_deg:.2f}")
+                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; "
+                                f"contact angle (deg): {contact_angle_deg:.2f} ± {angle_error}")
 
                     # Wait between coughs if needed
                     if run_idx == 0:

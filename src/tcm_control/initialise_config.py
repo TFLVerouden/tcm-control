@@ -296,6 +296,9 @@ class CleanTubes(Settings):
 
 
 class Film(Settings):
+    nr_film_images: Annotated[int, Field(ge=1)] = setting(
+        "Number of film pictures taken right after each other; film height and "
+        "contact angle are averaged over them, with their spread as error.", default=5)
     layer: Layer = Field(default_factory=Layer)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
 
