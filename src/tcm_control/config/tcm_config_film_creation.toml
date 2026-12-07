@@ -49,11 +49,11 @@ fan_off_during_experiment        = true
 [film]
 
     [film.layer]
-    film_settling_time_s = 30
-    infuse_volume_ml     = 3.5
-    infuse_rate_ml_min   = 15
-    withdraw_volume_ml   = 2.5
-    withdraw_rate_ml_min = 5
+    film_settling_time_s = 60
+    infuse_volume_ml     = 4.5
+    infuse_rate_ml_min   = 5
+    withdraw_volume_ml   = 3.5
+    withdraw_rate_ml_min = 2.5
 
     [film.clean_tubes]
     volume_ml_layer        = ""
@@ -73,7 +73,7 @@ fan_off_during_experiment        = true
 
     [devices.camera]
     led_brightness     = 1.0
-    camera_exposure_us = 1000
+    camera_exposure_us = 250
     roi                = [512, 0, 0, 0]
     flip               = "vertical"
     scale_mm_per_px    = 0.016089430575096462
