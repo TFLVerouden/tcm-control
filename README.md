@@ -157,8 +157,12 @@ contain camera images of the empty channel, after the cough and after cleaning
 (when bursts are configured). Film runs also contain images of the layer and
 `film_measurement.csv`. The film CSV records paths relative to its run folder
 for the background, original film and processed images, the plate and film-level
-standard deviations, the combined film-height error, the contact method, and any
-measurement failure messages. The height error combines plate and film-level
+standard deviations, the binarisation thresholds, the combined film-height error,
+the contact method, and any measurement failure messages. Images are binarised at
+their histogram minimum (`background_threshold` for the empty channel). The film
+image uses the lower of that and its own minimum (`film_threshold`), so a pixel
+counts as film only if it is darker in both senses: grey background features that
+are present in the empty channel cancel out, and so does a dimmer background. The height error combines plate and film-level
 standard deviations in quadrature; it does not include camera scale uncertainty.
 Contact-angle uncertainty is not calculated. Algorithm settings and detection
 choices are recorded under `runtime.processing.film_height` in `metadata.json`.

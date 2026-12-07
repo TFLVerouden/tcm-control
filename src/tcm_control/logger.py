@@ -416,7 +416,8 @@ def build_run_metadata(
                     "contact_point_roi": liquid_film.CONTACT_POINT_ROI,
                     "plate_background_extension_px":
                         liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
-                    "threshold_method": "skimage.filters.threshold_minimum",
+                    "threshold_method":
+                        "skimage.filters.threshold_minimum; film uses the lower of the empty-channel and film-image thresholds",
                     "edge_detection": "OpenCV Canny on vertically flipped binary images",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",

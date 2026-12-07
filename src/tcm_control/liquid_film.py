@@ -35,8 +35,10 @@ PLATE_BACKGROUND_EXTENSION_PX = 1
 CONTACT_ANGLE_FIT_WIDTH_PX = 6  # Fit window extends this far right of contact.
 PLATE_STD_WARNING_PX = 2.0
 
+# Plate height and std (px), rim x/y, image shape, binarised background, and
+# the background's binarisation threshold (reused for the film images)
 PlateMeasurement = tuple[
-    float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray
+    float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray, float
 ]
 FilmMeasurement = tuple[float | None, float | None, float | None, float | None]
 
@@ -146,7 +148,7 @@ def record_film_measurement(
     roi defaults to CONTACT_POINT_ROI. time defaults to now; pass the original
     measurement time when reprocessing, so the summary plot keeps its time axis.
     """
-    plate_height_px, plate_std_px, *_ = plate_measurement
+    plate_height_px, plate_std_px, *_, threshold = plate_measurement
     if processed_image_filename is None:
         processed_image_filename = f"{film_image_path.stem}_processed.png"
     if roi is None:
@@ -159,6 +161,8 @@ def record_film_measurement(
         "processed_image": None,
         "plate_height_px": plate_height_px,
         "plate_height_std_px": plate_std_px,
+        "background_threshold": threshold,
+        "film_threshold": None,
         "film_level_px": None,
         "film_level_std_px": None,
         "film_height_mm": None,
@@ -205,7 +209,8 @@ def measure_plate_height(
 
     Returns:
         Mean height and standard deviation in pixels, rim x/y coordinates,
-        image shape, and the binarised background for subtraction.
+        image shape, the binarised background for subtraction, and the
+        binarisation threshold, which is reused for the film images.
     """
     # Retain the source image for its visualization while using a flipped copy
     # to make higher points have larger y-coordinates during detection.
@@ -216,7 +221,11 @@ def measure_plate_height(
         raise RuntimeError(
             f"Failed to read captured image from: {background_path}"
         )
-    binary_background = binarise_image(original_background)
+    # Threshold at the histogram minimum of the empty channel. Film images use
+    # this same threshold, so background features (e.g. a grey ledge) are
+    # classified the same in both images and cancel in the subtraction.
+    threshold = float(threshold_minimum(original_background))
+    binary_background = binarise_image(original_background, threshold)
     background = binary_background[::-1, :]
 
     # Detect edges and reduce them to one upper-rim point per image column.
@@ -250,7 +259,7 @@ def measure_plate_height(
 
     return (
         plate_height, plate_std, top_x, top_y,
-        (image_height, image_width), binary_background,
+        (image_height, image_width), binary_background, threshold,
     )
 
 
@@ -327,8 +336,8 @@ def measure_film_frame(
     ):
         raise ValueError(
             "Camera scale_mm_per_px must be a positive finite value")
-    plate_height, plate_std, plate_x, plate_y, plate_shape, binary_background = (
-        plate_measurement)
+    (plate_height, plate_std, plate_x, plate_y, plate_shape, binary_background,
+     threshold) = plate_measurement
     if original_image.shape != plate_shape:
         raise ValueError(
             f"Film image shape {original_image.shape} does not match "
@@ -349,21 +358,26 @@ def measure_film_frame(
     kernel = np.ones((2 * extension + 1, 2 * extension + 1), dtype=np.uint8)
     extended_background = cv2.erode(binary_background, kernel)
     detection_error = None
+    # Count a pixel as film only if it is darker than both the empty channel's
+    # and this image's own histogram-minimum threshold. The background one keeps
+    # grey background features (e.g. a ledge) out of the film; the own one keeps
+    # a background that is dimmer than in the empty channel out of the film.
+    # Without a clear histogram minimum, fall back to the background threshold
     try:
-        binary_image = binarise_image(original_image)
-    except RuntimeError as exc:
-        detection_error = f"Image thresholding failed: {exc}"
-        subtracted = None
-        rim_x = rim_y = np.array([], dtype=np.int32)
+        film_threshold = min(threshold, float(threshold_minimum(original_image)))
+    except RuntimeError:
+        film_threshold = threshold
+    if details is not None:
+        details["film_threshold"] = film_threshold
+    binary_image = binarise_image(original_image, film_threshold)
+    subtracted = cv2.subtract(extended_background, binary_image)
+    edge_map = cv2.Canny(subtracted[::-1, :], CANNY_THR1, CANNY_THR2)
+    edge_y, edge_x = np.where(edge_map != 0)
+    if edge_x.size:
+        rim_x, rim_y = detect_film_rim(edge_x, edge_y)
     else:
-        subtracted = cv2.subtract(extended_background, binary_image)
-        edge_map = cv2.Canny(subtracted[::-1, :], CANNY_THR1, CANNY_THR2)
-        edge_y, edge_x = np.where(edge_map != 0)
-        if edge_x.size:
-            rim_x, rim_y = detect_film_rim(edge_x, edge_y)
-        else:
-            detection_error = "No film edge pixels detected"
-            rim_x = rim_y = np.array([], dtype=np.int32)
+        detection_error = "No film edge pixels detected"
+        rim_x = rim_y = np.array([], dtype=np.int32)
 
     # 3. Restrict contact candidates using the unflipped image coordinates.
     original_y = image_height - 1 - rim_y
@@ -482,7 +496,7 @@ def measure_film_frame(
     # Draw annotations on the unflipped source image so the output has the
     # same orientation and pixel dimensions as the camera image.
     visualization = cv2.cvtColor(
-        subtracted if show_binarised and subtracted is not None else original_image,
+        subtracted if show_binarised else original_image,
         cv2.COLOR_GRAY2BGR
     )
 
@@ -609,9 +623,9 @@ def measure_film_frame(
     return (thickness_mm, thickness_error_mm, contact_angle_deg, film_height_px), visualization
 
 
-def binarise_image(image: np.ndarray) -> np.ndarray:
-    """Return a 0/255 image thresholded at the histogram's minimum."""
-    return ((image > threshold_minimum(image)) * 255).astype(np.uint8)
+def binarise_image(image: np.ndarray, threshold: float) -> np.ndarray:
+    """Return a 0/255 image: 255 where brighter than the threshold."""
+    return ((image > threshold) * 255).astype(np.uint8)
 
 
 def detect_film_rim(
@@ -685,7 +699,8 @@ if __name__ == "__main__":
     PLATE_STD_WARNING_PX = 2.0
 
     if MODE not in ("experiment", "images"):
-        raise ValueError(f'MODE must be "experiment" or "images", not {MODE!r}')
+        raise ValueError(
+            f'MODE must be "experiment" or "images", not {MODE!r}')
 
     # --------------------------------------------------------------------------
     # Images mode: measure the loose test images and stop
@@ -705,9 +720,10 @@ if __name__ == "__main__":
 
         # The first image is the empty channel
         plate_measurement = measure_plate_height(TEST_IMAGES[0])
-        plate_height_px, plate_std_px, *_ = plate_measurement
+        plate_height_px, plate_std_px, *_, threshold = plate_measurement
         print(
-            f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px")
+            f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px"
+            f" (background threshold {threshold:.0f})")
 
         # Measure each film image; processed images go to TEST_OUTPUT_DIR
         for img_path in TEST_IMAGES[1:]:
@@ -805,6 +821,8 @@ if __name__ == "__main__":
         "contact_angle_fit_width_px": CONTACT_ANGLE_FIT_WIDTH_PX,
         "contact_point_roi": list(CONTACT_POINT_ROI),
         "plate_background_extension_px": PLATE_BACKGROUND_EXTENSION_PX,
+        "threshold_method":
+            "skimage.filters.threshold_minimum; film uses the lower of the empty-channel and film-image thresholds",
         "scale_mm_per_px": scale_mm_per_px,
         "reprocessed": timestamp_str(),
     })
