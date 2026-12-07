@@ -523,7 +523,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # PREPARATIONS =================================================
                 # Ask for cleaning protocol
                 layer_inputs = config["film"]["layer"]
-                test_run_after_cleaning = False
                 if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
                     "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
                         default=True) and pump is not None:
@@ -540,14 +539,20 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         cleaning_inputs,
                     )
                     film_tubes_cleaned = True
-                    test_run_after_cleaning = burst_inputs["burst_repetitions"] > 0
 
                 # RUNS =========================================================
                 # Execute repeated runs
-                for run_idx in range(-1 if test_run_after_cleaning else 0, cough_inputs["nr_runs"]):
+                for run_idx in range(-1 if cough_inputs["test_run"] else 0, cough_inputs["nr_runs"]):
                     is_test_run = run_idx == -1
                     if is_test_run:
-                        print("\nSTARTING TEST RUN AFTER TUBE CLEANING")
+                        if not prompt_yes_no(
+                            "Press ENTER to confirm the syringe is filled with > "
+                            f"{layer_inputs['infuse_volume_ml']} mL for the test run...",
+                            default=True,
+                        ):
+                            print("Aborted.")
+                            exit(1)
+                        print("\nSTARTING TEST RUN")
                     else:
                         if run_idx == 0:
                             if not prompt_yes_no(

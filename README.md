@@ -189,11 +189,11 @@ y = y_ruler_mm - y_ruler_zero_mm
 z = z_lift_mm - z_lift_zero_mm        (z_lift_mm is the lift height, stored in the metadata)
 ```
 
-After tube cleaning, film mode automatically performs a test cough before the
-experiment starts. When saving is enabled, its data is stored in
-`test_run_after_tube_cleaning`; it does not trigger external instruments or
-record OPS data and is not included in SprayTec run matching. The test is
-skipped if tube cleaning is skipped or no cleaning bursts are configured.
+Film mode performs a test cough before the experiment starts by default, whether
+or not tube cleaning was performed. Control this with `[run].test_run`; the
+default is `true`. When saving is enabled, its data is stored in the legacy
+`test_run_after_tube_cleaning` folder; it does not trigger external instruments
+or record OPS data and is not included in SprayTec run matching.
 
 ### Channel cleaning
 

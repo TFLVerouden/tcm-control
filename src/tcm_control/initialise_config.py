@@ -70,19 +70,21 @@ class Experiment(Settings):
 
 
 class Run(Settings):
-    debug_mode: StrictBool = setting(
-        "Enable cough-machine debug mode.", default=False)
-    fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
     nr_runs: int = setting("Number of coughs in the experiment.", default=1)
     multi_run_interval_s: float = setting(
         "Wait between runs in seconds.", default=0.0)
     confirm_before_starting_next_run: StrictBool = setting(
         "Ask for confirmation before each subsequent run.", default=True)
+    test_run: StrictBool = setting(
+        "Run a test cough before the film experiment, whether or not tubes were cleaned.", default=True)
     flow_curve_csv_path: str | None = setting(
         "Flow-curve path or name; leave empty to select a CSV.")
     wait_before_run_ms: float = setting(
         "Controller pre-trigger wait in milliseconds.", default=0.0)
+    debug_mode: StrictBool = setting(
+        "Enable cough-machine debug mode.", default=False)
+    fan_off_during_experiment: StrictBool = setting(
+        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
 
     @field_validator("nr_runs")
     @classmethod
