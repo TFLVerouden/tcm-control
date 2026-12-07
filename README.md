@@ -97,8 +97,10 @@ mode prepares them, but has no runs yet). OPS recording requires
 no longer accepted.
 
 Each saved experiment contains one folder per run: `run` for a single run, or
-`run1`, `run2`, etc. for multiple runs. The run log CSV and its plot are saved
-directly in that folder (there is no `run_logs` subfolder). For example:
+`run1`, `run2`, etc. for multiple runs. The cough machine's own data files (the
+run log, `temperature_humidity.csv` and, in film mode, `film_measurement.csv`) are
+saved in a `tcm` subfolder of the run folder; the plots stay directly in the run
+folder. For example:
 
 ```text
 experiment_dir/
@@ -111,20 +113,23 @@ experiment_dir/
 |   |-- ops<N>_zero.csv
 |   `-- ops<N>_zero.pdf
 |-- run1/
-|   |-- log1_YYMMDD_HHMMSS.csv
 |   |-- pressure_and_valve_in_time.pdf
 |   |-- electronics_timing.pdf
-|   |-- temperature_humidity.csv
 |   |-- ops_counts_in_time.pdf     (OPS)
 |   |-- size_distributions.pdf     (OPS, with the Spraytec when recorded)
+|   |-- tcm/
+|   |   |-- log1_YYMMDD_HHMMSS.csv
+|   |   |-- temperature_humidity.csv
+|   |   `-- film_measurement.csv   (film mode)
 |   `-- ops/                       (OPS)
 |       |-- ops<N>.csv
 |       `-- ops<N>_accumulated.pdf
 `-- run2/
-    |-- log2_YYMMDD_HHMMSS.csv
     |-- pressure_and_valve_in_time.pdf
     |-- electronics_timing.pdf
-    `-- temperature_humidity.csv
+    `-- tcm/
+        |-- log2_YYMMDD_HHMMSS.csv
+        `-- temperature_humidity.csv
 ```
 
 Experiment-wide files such as the config copy, flow curve, comments, and
@@ -132,13 +137,13 @@ console log remain in `experiment_dir`. The example filenames are timestamped;
 the exact run-log names can vary. When calling device methods directly,
 `run()` and `receive_run_log()` save into the `output_dir` you provide.
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
-saves a batch into separate `run`/`runN` folders. Droplet experiment mode itself
+saves a batch into the `tcm` subfolders of separate `run`/`runN` folders. Droplet experiment mode itself
 is not yet implemented.
 
 After all runs, `post_processing/metadata_summary_plots.py` makes summary plots of
 the experiment. `temperature_humidity.pdf` shows the temperature (left axis) and
 relative humidity (right axis) in time: circles are the readings before each run
-(`temperature_humidity.csv`), triangles the reading before a test run (a folder with
+(`tcm/temperature_humidity.csv`), triangles the reading before a test run (a folder with
 `test` in its name), and open diamonds the start and finish readings from
 `metadata.json`. Both y-axes span the same number of degrees and percents. The start
 reading is taken at launch (`runtime.time.start`); experiments before 3 December
@@ -165,7 +170,8 @@ reading in the same CSV format; omit `save_csv` to read without saving.
 Film and PIV runs also contain OPS data when OPS recording is enabled. Both
 contain camera images of the empty channel, after the cough and after cleaning
 (when bursts are configured). Film runs also contain images of the layer and
-`film_measurement.csv`. The film CSV records paths relative to its run folder
+`tcm/film_measurement.csv`. The film CSV records paths relative to its run folder
+(not to `tcm`)
 for the background, original film and processed images, the plate and film-level
 standard deviations, the combined film-height error, the contact method, and any
 measurement failure messages. The height error combines plate and film-level

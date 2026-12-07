@@ -485,7 +485,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                 #         # Save the ambient conditions and plot the run log
                 #         for run_log_path in saved_run_log_paths:
-                #             run_dir = run_log_path.parent
+                #             run_dir = run_log_path.parent.parent
                 #             logger.write_ambient_measurement(
                 #                 run_dir, temperature, humidity)
                 #             plot_run_log(
@@ -569,11 +569,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     else:
                         run_dir = logger.create_run_dir(
                             output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         if not is_test_run:
                             run_dirs.append(run_dir)
                         camera_output_dir = run_dir / "camera"
                         camera.output_dir = camera_output_dir
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
                     empty_channel_image_path = take_snapshot(
@@ -658,7 +661,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run(trigger=False)
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             save_logs=save_data,
                         )
                     elif ops_devices:
@@ -669,7 +672,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run()
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -677,7 +680,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         save_ops_run_data(ops_devices, ops_inputs, run_dir)
                     else:
                         run_log_path = tcm.run(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -776,9 +779,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Create a separate folder for each run when saving is enabled
                     run_dir = logger.create_run_dir(
                         output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         run_dirs.append(run_dir)
                         camera.output_dir = run_dir / "camera"
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
                     take_snapshot(camera, tcm, filename="empty_channel")
@@ -847,7 +853,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Receive the run log first: the MCU sends it directly after the
                         # run, and it would otherwise be read as the reply to the next command
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )

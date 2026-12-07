@@ -13,6 +13,8 @@ from matplotlib.lines import Line2D
 from tcm_utils.plot_style import set_grid, use_tcm_poster_style
 from tcm_utils.scientific_cmaps import get_color
 
+from tcm_control.logger import TCM_SUBDIR
+
 # Format written by tcm_utils.time_utils.timestamp_str
 TIMESTAMP_FORMAT = "%y%m%d_%H%M%S"
 
@@ -32,12 +34,14 @@ def _read_run_csvs(
 ) -> tuple[list[tuple], list[tuple]]:
     """Return the (time, *columns) readings of the regular runs and test runs.
 
-    Regular runs are in ``run`` or ``run<N>``; a test run is in any folder with
-    "test" in its name. Empty values become NaN, which Matplotlib skips.
+    The CSVs are in the ``tcm`` subfolder of each run folder. Regular runs are in
+    ``run`` or ``run<N>``; a test run is in any folder with "test" in its name.
+    Empty values become NaN, which Matplotlib skips.
     """
     run_readings, test_readings = [], []
-    for csv_path in experiment_dir.glob(f"*/{filename}"):
-        is_test = "test" in csv_path.parent.name.lower()
+    for csv_path in experiment_dir.glob(f"*/{TCM_SUBDIR}/{filename}"):
+        run_dir = csv_path.parent.parent
+        is_test = "test" in run_dir.name.lower()
         with csv_path.open(newline="", encoding="utf-8") as file:
             for row in csv.DictReader(file):
                 (test_readings if is_test else run_readings).append((

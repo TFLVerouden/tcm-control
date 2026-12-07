@@ -12,7 +12,7 @@ from tcm_utils.file_dialogs import pick_file, find_repo_root
 from tcm_utils.io_utils import make_minimal_progress_bar
 
 from .base_serial import PoFSerialDevice
-from ..logger import copy_flow_curve, create_labeled_csv_filename, run_dir_name
+from ..logger import TCM_SUBDIR, copy_flow_curve, create_labeled_csv_filename, run_dir_name
 
 DEFAULT_FLOWCURVE_DIR = Path(__file__).resolve().parent.parent / "flow_curves"
 DEFAULT_RUN_LOG_DIR = Path(".logs")
@@ -1083,7 +1083,7 @@ class CoughMachine(PoFSerialDevice):
         Accepts either a single run (`list[str]`) or multiple runs
         (`list[list[str]]`). Optionally rewrites `run_nr` rows when
         `run_nr_start` is provided. If `separate_run_dirs` is true, each
-        log is saved in its own run folder under `output_dir`.
+        log is saved in the tcm subfolder of its own run folder under `output_dir`.
         """
         # Save either one run log (list[str]) or multiple logs (list[list[str]]) as CSV files.
         repo_root = find_repo_root()
@@ -1139,9 +1139,10 @@ class CoughMachine(PoFSerialDevice):
 
             log_dir = target_dir
             if separate_run_dirs:
+                # Each log goes in the tcm subfolder of its own run folder
                 run_number = idx if run_nr_start is None else run_nr_start + idx - 1
                 log_dir = target_dir / \
-                    run_dir_name(run_number, len(normalized_logs))
+                    run_dir_name(run_number, len(normalized_logs)) / TCM_SUBDIR
             log_dir.mkdir(parents=True, exist_ok=True)
             filepath = log_dir / filename
             with open(filepath, "w", encoding="utf-8", newline="") as handle:
