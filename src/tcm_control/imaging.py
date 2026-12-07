@@ -59,11 +59,12 @@ class LayerPreview:
 
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
-                 scale_mm_per_px: float | None):
+                 scale_mm_per_px: float | None, *, brightness: float = 1.0):
         self.camera = camera
         self.tcm = tcm
         self.plate_measurement = plate_measurement
         self.scale_mm_per_px = scale_mm_per_px
+        self.brightness = brightness
         self.active = False
         self._initial_size_pending = False
         self.phase = "infusion"
@@ -72,7 +73,7 @@ class LayerPreview:
         cv2.namedWindow(self.WINDOW, cv2.WINDOW_NORMAL)
         self._initial_size_pending = True
         self.active = True
-        self.tcm.set_light(1.0)
+        self.tcm.set_light(self.brightness)
         print("Press ESC to close the live view; the process will continue")
         self.set_phase(self.phase)
 
@@ -138,13 +139,15 @@ class LayerPreview:
 def layer_preview(camera: Camera, tcm: CoughMachine,
                   plate_measurement: PlateMeasurement | None,
                   scale_mm_per_px: float | None, *,
-                  enabled: bool = True) -> Iterator[LayerPreview | None]:
+                  enabled: bool = True,
+                  brightness: float = 1.0) -> Iterator[LayerPreview | None]:
     if not enabled:
         yield None
         return
     if plate_measurement is None:
         raise ValueError("A plate measurement is required for live preview.")
-    preview = LayerPreview(camera, tcm, plate_measurement, scale_mm_per_px)
+    preview = LayerPreview(
+        camera, tcm, plate_measurement, scale_mm_per_px, brightness=brightness)
     try:
         preview.open()
         yield preview

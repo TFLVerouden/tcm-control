@@ -49,6 +49,7 @@ def clean_channel(
     echo: Optional[bool] = None,
     show_prints: bool = True,
     camera: Optional["Camera"] = None,
+    brightness: float = 1.0,
     redo_on_request: bool = True,
     reference_image_path: Optional[Path] = None,
     pixel_threshold: float = 20.0,
@@ -97,7 +98,7 @@ def clean_channel(
         attempt += 1
         window = "Channel cleaning check"
         if camera is not None:
-            tcm.set_light(1.0)
+            tcm.set_light(brightness)
             try:
                 frame = camera.capture_frame()
             finally:

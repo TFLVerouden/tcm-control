@@ -581,7 +581,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # Empty channel "background" picture
                     empty_channel_image_path = take_snapshot(
-                        camera, tcm, filename="empty_channel")
+                        camera, tcm, filename="empty_channel",
+                        brightness=camera_inputs["led_brightness"])
                     live_preview = camera_inputs["live_preview"]
                     plate_measurement = None
                     if camera_output_dir is not None or live_preview:
@@ -593,6 +594,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     with layer_preview(
                         camera, tcm, plate_measurement,
                         camera_inputs["scale_mm_per_px"], enabled=live_preview,
+                        brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
                             make_liquid_film(
@@ -603,6 +605,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 withdraw_rate_ml_min=layer_inputs["withdraw_rate_ml_min"],
                                 settling_time_s=layer_inputs["film_settling_time_s"],
                                 preview=preview,
+                                brightness=camera_inputs["led_brightness"],
                             )
                         except BaseException:
                             try:
@@ -614,7 +617,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # Take a picture of the layer
                     final_film_image_path = take_snapshot(
-                        camera, tcm, filename=f"final_film")
+                        camera, tcm, filename=f"final_film",
+                        brightness=camera_inputs["led_brightness"])
                     if run_dir is not None:
                         assert plate_measurement is not None
                         film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
@@ -701,7 +705,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         )
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Clean the channel
                     # (the fan stays off until the final cleaning, then gets rid of heat)
@@ -710,6 +715,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     cleaning = clean_channel(
                         tcm,
                         camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -735,7 +741,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # (it becomes the reference for the next automatic check)
                     if burst_inputs["burst_repetitions"] > 0:
                         previous_cleaned_image_path = take_snapshot(
-                            camera, tcm, filename=title)
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
                     channel_cleaning.append(
                         {"run": "test" if is_test_run else run_idx + 1, **cleaning})
 
@@ -794,7 +801,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         camera.output_dir = run_dir / "camera"
 
                     # Empty channel "background" picture
-                    take_snapshot(camera, tcm, filename="empty_channel")
+                    take_snapshot(camera, tcm, filename="empty_channel",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # FROM SECOND RUN ONWARDS
                     if run_idx > 0:
@@ -906,7 +914,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             tcm.set_nebuliser(False)
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Flush nebuliser chamber before cleaning channel
                     tcm.set_nebuliser_pressure(
@@ -923,6 +932,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     cleaning = clean_channel(
                         tcm,
                         camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -947,7 +957,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     if burst_inputs["burst_repetitions"] > 0:
                         title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
                         previous_cleaned_image_path = take_snapshot(
-                            camera, tcm, filename=title)
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
                     channel_cleaning.append({"run": run_idx + 1, **cleaning})
 
         # ------------------------------------------------------------------

@@ -305,7 +305,7 @@ class PIV(Settings):
 
 
 class CameraInputs(Settings):
-    led_brightness: Positive | None = setting(
+    led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
         "Cough machine LED lamp brightness (between 0 and 1), default 1.0.", default=1.0)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
         "Camera exposure in microseconds.", default=4000)

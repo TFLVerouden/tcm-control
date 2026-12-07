@@ -67,6 +67,7 @@ def make_liquid_film(
     filename_prefix: str = "film",
     save_snapshots: bool = True,
     preview: LayerPreview | None = None,
+    brightness: float = 1.0,
 ) -> None:
     """Infuse, settle and withdraw, saving a snapshot after each step."""
     from tcm_control.imaging import take_snapshot, wait_with_preview
@@ -78,6 +79,7 @@ def make_liquid_film(
         if save_snapshots:
             take_snapshot(
                 camera, tcm, filename=f"{filename_prefix}_after_{step}",
+                brightness=brightness,
                 leave_light_on=preview is not None and preview.active,
             )
 

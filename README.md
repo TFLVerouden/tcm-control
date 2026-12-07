@@ -348,6 +348,11 @@ validated again before use.
 
 ### Camera ROI
 
+Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
+film and PIV snapshots, and cleaning checks. The default is `1.0`.
+`camera_exposure_us` sets the exposure in microseconds for both preview frames
+and snapshots; the camera applies it when opened.
+
 Set `[devices.camera].camera_gain_db` to a number to configure gain in
 dB, or omit it to leave the camera's gain unchanged. The configured value is
 included in run metadata. For direct use, pass `gain_db=...` to `Camera` or
