@@ -636,9 +636,12 @@ def detect_film_rim(
 
 
 if __name__ == "__main__":
-    # Rerun the film height and contact angle analysis on a finished experiment,
-    # for example with other settings or after a change to the algorithm. Run
-    # this file directly (not with -m) so the settings below are the ones used.
+    # Test the film height and contact angle analysis, for example with other
+    # settings or after a change to the algorithm. Two modes:
+    #   "experiment": rerun a finished experiment and update its run CSVs,
+    #                 processed images, metadata and summary plot
+    #   "images":     measure loose test images, saving processed images only
+    # Run this file directly (not with -m) so the settings below are the ones used.
     import csv
     import json
     from pathlib import PureWindowsPath
@@ -651,10 +654,22 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 0. Settings
     # --------------------------------------------------------------------------
-    # Experiment folder to reprocess; None opens a folder picker
+    MODE = "experiment"  # "experiment" or "images"
+
+    # Experiment mode: folder to reprocess; None opens a folder picker
     EXPERIMENT_DIR: Path | None = None
 
-    # Camera scale; None uses the value stored in the experiment's metadata
+    # Images mode: empty channel first, then the film images
+    TEST_IMAGE_DIR = Path(__file__).parent / "test_images"
+    TEST_IMAGES = [
+        TEST_IMAGE_DIR / "261207_161856_empty_channel.tif",
+        TEST_IMAGE_DIR / "261207_162126_thick_layer.tif",
+        TEST_IMAGE_DIR / "261207_162331_thin_layer.tif",
+    ]
+    TEST_OUTPUT_DIR = TEST_IMAGE_DIR / "output"
+
+    # Camera scale; None uses the experiment's metadata, or in images mode the
+    # camera module's default calibration
     SCALE_MM_PER_PX: float | None = None
 
     # Film-height detection settings. These replace the module defaults at the
@@ -668,6 +683,46 @@ if __name__ == "__main__":
     PLATE_BACKGROUND_EXTENSION_PX = 1
     CONTACT_ANGLE_FIT_WIDTH_PX = 6
     PLATE_STD_WARNING_PX = 2.0
+
+    if MODE not in ("experiment", "images"):
+        raise ValueError(f'MODE must be "experiment" or "images", not {MODE!r}')
+
+    # --------------------------------------------------------------------------
+    # Images mode: measure the loose test images and stop
+    # --------------------------------------------------------------------------
+    if MODE == "images":
+        from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX
+        # from skimage.filters import try_all_threshold
+        # import matplotlib.pyplot as plt
+
+        # # Compare different thresholding methods
+        # img = cv2.imread(str(TEST_IMAGES[2]))
+        # fig, ax = try_all_threshold(img, figsize=(10, 8), verbose=True)
+        # plt.show()
+
+        scale_mm_per_px = SCALE_MM_PER_PX or DEFAULT_SCALE_MM_PER_PX
+        TEST_OUTPUT_DIR.mkdir(exist_ok=True)
+
+        # The first image is the empty channel
+        plate_measurement = measure_plate_height(TEST_IMAGES[0])
+        plate_height_px, plate_std_px, *_ = plate_measurement
+        print(
+            f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px")
+
+        # Measure each film image; processed images go to TEST_OUTPUT_DIR
+        for img_path in TEST_IMAGES[1:]:
+            print(f"\n{img_path.name}")
+            film_height_mm, film_error_mm, contact_angle_deg, film_level_px = measure_film_properties(
+                img_path, plate_measurement, scale_mm_per_px, TEST_OUTPUT_DIR,
+                roi=CONTACT_POINT_ROI)
+            if film_level_px is not None:
+                print(f"Determined film level: {film_level_px:.2f} px")
+            if film_height_mm is not None and film_error_mm is not None:
+                print(
+                    f"Determined film height: {film_height_mm:.3f} ± {film_error_mm:.3f} mm")
+            if contact_angle_deg is not None:
+                print(f"Determined contact angle: {contact_angle_deg:.2f} deg")
+        raise SystemExit
 
     # --------------------------------------------------------------------------
     # 1. Load the experiment metadata

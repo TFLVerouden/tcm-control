@@ -239,13 +239,13 @@ class Camera:
 
 
 if __name__ == "__main__":
-    camera = Camera(exposure_us=250, flip="vertical",
+    camera = Camera(exposure_us=7500, flip="vertical",
                     output_dir=r"C:\Users\local2\Desktop")
     tcm = CoughMachine()
 
     try:
-        tcm.set_light(1.0)
-        saved = camera.snapshot(filename="test")
+        tcm.set_light(0.1)
+        saved = camera.snapshot(filename="thin_layer")
         print(f"Snapshot saved: {saved}")
         tcm.set_light(0.0)
     finally:
