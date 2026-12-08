@@ -179,17 +179,46 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
 
 
 if __name__ == "__main__":
-
-    output_path = Path(
-        r"C:\Users\local2\Documents\GitHub\twente-cough-machine\control\temp")
-
-    take_snapshot(
-        camera=Camera(exposure_us=16000, flip="vertical",
-                      output_dir=output_path,
-                      roi=(512, 0, 0, 0)),
-        # camera=Camera(exposure_us=16000, flip="vertical", gain_db=0.0,
-        #   output_dir=output_path),
-        tcm=CoughMachine(),
-        filename="withdraw_40s",
-        brightness=1.0
+    camera = Camera(
+        exposure_us=16000,
+        flip="vertical",
+        output_dir=Path(__file__).resolve().parents[2] / "temp",
+        roi=(512, 0, 0, 0),
     )
+    tcm = CoughMachine()
+    window = "Camera live preview"
+
+    try:
+        tcm.set_light(0.1)
+        cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+        print("Press ESC to close the live preview.")
+        first_frame = True
+        while True:
+            frame = camera.capture_frame()
+            if frame.dtype == np.uint16:
+                frame = (frame >> 8).astype(np.uint8)
+            if frame.ndim == 2:
+                frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+            cv2.imshow(window, frame)
+            if first_frame:
+                height, width = frame.shape[:2]
+                cv2.resizeWindow(window, width, height)
+                first_frame = False
+            key = cv2.waitKey(1) & 0xFF
+            if key == 27 or cv2.getWindowProperty(
+                    window, cv2.WND_PROP_VISIBLE) < 1:
+                break
+    finally:
+        try:
+            cv2.destroyAllWindows()
+            # Let the GUI backend process the close request
+            for _ in range(5):
+                cv2.waitKey(1)
+        finally:
+            try:
+                tcm.set_light(0)
+            finally:
+                try:
+                    camera.close()
+                finally:
+                    tcm.close()
