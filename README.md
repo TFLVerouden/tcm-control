@@ -304,7 +304,9 @@ also be run directly to view an existing ops file. Its
 or multiple `ops<N>.csv` files; after each run, all OPS units are plotted together
 in `ops_counts_in_time.pdf` in the run folder. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
-under `devices.ops.OPS<N>`.
+under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
+the data set it also logs to its own memory (for example `TEST_012`), so a file
+saved from the touchscreen to a USB stick can be matched to the experiment.
 The instrument's humidity field is a
 placeholder and is not an ambient humidity measurement. Unit measurements in
 the CSV are read after each bin sample and are not necessarily simultaneous.

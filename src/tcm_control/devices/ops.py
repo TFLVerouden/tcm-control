@@ -131,6 +131,9 @@ class OpticalParticleSizer:
         self._pending_triggers: list[float] = []
         self._trigger_offset_s: float | None = None
         self._last_second: int | None = None
+        # Name the OPS gives the data set it logs internally (e.g. "TEST_012"),
+        # read once recording has started
+        self.log_set_name: str | None = None
 
         # Keep trying to open the TCP connection until the OPS answers; the
         # user presses ENTER to retry, types a new IP address, or presses
@@ -271,6 +274,11 @@ class OpticalParticleSizer:
         try:
             self._write("MSTART")
             self._wait_for_status("Running")
+
+            # Remember the name of the internally logged data set, so the file
+            # on the OPS can be matched to this experiment. RMLOGINFO returns
+            # "Log Error, Set Name, Total Time, ..."
+            self.log_set_name = self._send("RMLOGINFO").split(",")[1].strip()
         except Exception as start_error:
             try:
                 self._write("MSTOP")
@@ -473,6 +481,7 @@ class OpticalParticleSizer:
             "serial_number": self.serial_number,
             "firmware_version": self.firmware_version,
             "calibration_info": self.calibration_info,
+            "log_set_name": self.log_set_name,
             "connection": {"ip": self.ip, "port": self.port, "timeout_s": self.timeout_s,
                            "idle_gap_s": self.idle_gap_s},
             "instrument_settings": self.instrument_settings,
