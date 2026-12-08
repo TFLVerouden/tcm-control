@@ -59,11 +59,12 @@ class LayerPreview:
 
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
-                 scale_mm_per_px: float | None):
+                 scale_mm_per_px: float | None, *, brightness: float = 1.0):
         self.camera = camera
         self.tcm = tcm
         self.plate_measurement = plate_measurement
         self.scale_mm_per_px = scale_mm_per_px
+        self.brightness = brightness
         self.active = False
         self._initial_size_pending = False
         self.phase = "infusion"
@@ -72,7 +73,7 @@ class LayerPreview:
         cv2.namedWindow(self.WINDOW, cv2.WINDOW_NORMAL)
         self._initial_size_pending = True
         self.active = True
-        self.tcm.set_light(1.0)
+        self.tcm.set_light(self.brightness)
         print("Press ESC to close the live view; the process will continue")
         self.set_phase(self.phase)
 
@@ -138,13 +139,15 @@ class LayerPreview:
 def layer_preview(camera: Camera, tcm: CoughMachine,
                   plate_measurement: PlateMeasurement | None,
                   scale_mm_per_px: float | None, *,
-                  enabled: bool = True) -> Iterator[LayerPreview | None]:
+                  enabled: bool = True,
+                  brightness: float = 1.0) -> Iterator[LayerPreview | None]:
     if not enabled:
         yield None
         return
     if plate_measurement is None:
         raise ValueError("A plate measurement is required for live preview.")
-    preview = LayerPreview(camera, tcm, plate_measurement, scale_mm_per_px)
+    preview = LayerPreview(
+        camera, tcm, plate_measurement, scale_mm_per_px, brightness=brightness)
     try:
         preview.open()
         yield preview
@@ -176,17 +179,46 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
 
 
 if __name__ == "__main__":
-
-    output_path = Path(
-        r"C:\Users\local2\Documents\GitHub\twente-cough-machine\control\temp")
-
-    take_snapshot(
-        camera=Camera(exposure_us=1000, flip="vertical",
-                      output_dir=output_path,
-                      roi=(512, 0, 0, 0)),
-        # camera=Camera(exposure_us=12000, flip="vertical", gain_db=0.0,
-        #   output_dir=output_path),
-        tcm=CoughMachine(),
-        filename="withdraw_40s",
-        brightness=1.0
+    camera = Camera(
+        exposure_us=16000,
+        flip="vertical",
+        output_dir=Path(__file__).resolve().parents[2] / "temp",
+        roi=(512, 0, 0, 0),
     )
+    tcm = CoughMachine()
+    window = "Camera live preview"
+
+    try:
+        tcm.set_light(0.1)
+        cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+        print("Press ESC to close the live preview.")
+        first_frame = True
+        while True:
+            frame = camera.capture_frame()
+            if frame.dtype == np.uint16:
+                frame = (frame >> 8).astype(np.uint8)
+            if frame.ndim == 2:
+                frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+            cv2.imshow(window, frame)
+            if first_frame:
+                height, width = frame.shape[:2]
+                cv2.resizeWindow(window, width, height)
+                first_frame = False
+            key = cv2.waitKey(1) & 0xFF
+            if key == 27 or cv2.getWindowProperty(
+                    window, cv2.WND_PROP_VISIBLE) < 1:
+                break
+    finally:
+        try:
+            cv2.destroyAllWindows()
+            # Let the GUI backend process the close request
+            for _ in range(5):
+                cv2.waitKey(1)
+        finally:
+            try:
+                tcm.set_light(0)
+            finally:
+                try:
+                    camera.close()
+                finally:
+                    tcm.close()

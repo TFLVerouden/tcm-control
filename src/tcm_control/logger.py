@@ -68,17 +68,19 @@ def create_run_dir(
 
 
 def write_film_measurement(
-    run_dir: Path, measurement: dict[str, int | float | str | None]
+    run_dir: Path, rows: list[dict[str, int | float | str | None]],
+    filename: str = "film_measurement.csv",
 ) -> None:
-    """Save a single film measurement in the tcm subfolder of its run directory."""
+    """Save film measurement rows (with equal keys) in the tcm subfolder of their
+    run directory."""
     tcm_dir = run_dir / TCM_SUBDIR
     tcm_dir.mkdir(exist_ok=True)
 
     # Keep column names and values together in the run's CSV
-    with (tcm_dir / "film_measurement.csv").open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=measurement.keys())
+    with (tcm_dir / filename).open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
-        writer.writerow(measurement)
+        writer.writerows(rows)
 
 
 def write_ambient_measurement(
@@ -388,6 +390,7 @@ def build_run_metadata(
     ops_zero_measurement_this_round: Mapping[str, bool] | None = None,
     film_tubes_cleaned: bool | None = None,
     piv_nebuliser_flushed: bool | None = None,
+    channel_cleaning: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
     # Device modules import logger, so defer this device-dependent module.
@@ -410,6 +413,8 @@ def build_run_metadata(
                 "film_tubes_cleaned": film_tubes_cleaned,
                 "piv_nebuliser_flushed": piv_nebuliser_flushed,
             },
+            # One entry per channel cleaning in film and PIV runs
+            "channel_cleaning": list(channel_cleaning),
             "processing": {
                 "film_height": {
                     "image_crop_left": liquid_film.IMAGE_CROP_LEFT,
@@ -424,7 +429,8 @@ def build_run_metadata(
                     "contact_point_roi": liquid_film.CONTACT_POINT_ROI,
                     "plate_background_extension_px":
                         liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
-                    "threshold_method": "skimage.filters.threshold_minimum",
+                    "threshold_method":
+                        "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
                     "edge_detection": "OpenCV Canny on vertically flipped binary images",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
@@ -435,7 +441,9 @@ def build_run_metadata(
                         "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",
                     "film_height_error":
-                        "root-sum-square of plate and film rim standard deviations, scaled to mm",
+                        "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; "
+                        "burst: root-sum-square of the mean per-image error and the sample standard deviation of the heights",
+                    "contact_angle_error": "sample standard deviation over the burst images",
                 },
             },
             "devices": {

@@ -9,8 +9,6 @@ save_data = true
 series_directory = 'C:\CoughMachineData\261005_PEO2MCampaign' # keep empty to prompt
 
 [run]
-# Enable cough-machine debug mode.
-debug_mode = false
 # Number of coughs in the experiment.
 nr_runs = 1
 # Wait between runs in seconds.
@@ -22,6 +20,9 @@ confirm_before_starting_next_run = false
 flow_curve_csv_path = "gupta_71kg_1-94m"
 # Controller pre-trigger wait in milliseconds.
 wait_before_run_ms = 0
+# Enable cough-machine debug mode.
+debug_mode = false
+
 [run.clean_channel.wetting]
 wetting_duration_s = 0.0
 wetting_pressure_bar = 5.0

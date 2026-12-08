@@ -1,11 +1,13 @@
 """Channel cleaning, drying and optional operator inspection."""
 
 from contextlib import nullcontext
+from pathlib import Path
 import time
 from typing import Optional, TYPE_CHECKING
 from tcm_utils.io_utils import wait_with_progress
 
 import cv2
+import numpy as np
 
 from tcm_control.devices.cough_machine import (
     CoughMachine, MAX_PRESSURE_BAR, DEFAULT_CLEAN_PRESSURE_BAR,
@@ -14,10 +16,16 @@ from tcm_control.devices.cough_machine import (
     DEFAULT_SETTLE_TIMEOUT_S, DEFAULT_SETTLE_AVG_WINDOW_S,
     DEFAULT_SETTLE_TOLERANCE_BAR, DEFAULT_SETTLE_POLL_INTERVAL_S,
 )
-from tcm_utils.io_utils import countdown_beep, make_minimal_progress_bar, prompt_yes_no
+from tcm_utils.io_utils import (
+    beep, countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
+)
 
 if TYPE_CHECKING:
     from tcm_control.devices.camera import Camera
+
+# Gaussian blur kernel (px) applied to both images before the automatic
+# cleaning check, so camera noise does not count as changed pixels
+AUTO_APPROVE_BLUR_KSIZE = 5
 
 
 def clean_channel(
@@ -41,10 +49,28 @@ def clean_channel(
     echo: Optional[bool] = None,
     show_prints: bool = True,
     camera: Optional["Camera"] = None,
+    brightness: float = 1.0,
     redo_on_request: bool = True,
-) -> int:
-    """Clean and dry the channel, optionally showing images and repeating."""
+    reference_image_path: Optional[Path] = None,
+    pixel_threshold: float = 20.0,
+    max_changed_fraction: float = 0.0001,
+) -> dict:
+    """Clean and dry the channel, optionally showing images and repeating.
+
+    With a camera, `redo_on_request` and a `reference_image_path` (the
+    cleaned_channel image of the previous run), each check frame is first
+    compared with the reference. Pixels whose blurred grey level differs by
+    more than `pixel_threshold` count as changed; if at most
+    `max_changed_fraction` of the pixels changed, the channel is approved
+    without asking. Otherwise the operator is asked as usual, after a double
+    beep.
+
+    Returns a dict with the number of cleaning `attempts`, whether the last
+    one was `auto_approved`, and the last `changed_pixel_fraction` (None
+    when no comparison was made).
+    """
     attempt = 0
+    changed_fraction = None
     while True:
         _clean_once(
             tcm,
@@ -67,15 +93,35 @@ def clean_channel(
             show_prints=show_prints,
         )
         if burst_repetitions == 0 and drying_duration_s == 0:
-            return attempt
+            return {"attempts": attempt, "auto_approved": False,
+                    "changed_pixel_fraction": None}
         attempt += 1
         window = "Channel cleaning check"
         if camera is not None:
-            tcm.set_light(1.0)
+            tcm.set_light(brightness)
             try:
                 frame = camera.capture_frame()
             finally:
                 tcm.set_light(0)
+
+            # Automatic check: compare with the previous run's cleaned channel
+            if redo_on_request and reference_image_path is not None:
+                reference = load_image(Path(reference_image_path))
+                ksize = (AUTO_APPROVE_BLUR_KSIZE, AUTO_APPROVE_BLUR_KSIZE)
+                difference = cv2.absdiff(cv2.GaussianBlur(frame, ksize, 0),
+                                         cv2.GaussianBlur(reference, ksize, 0))
+                changed_fraction = float(
+                    np.count_nonzero(difference > pixel_threshold) / difference.size)
+                comparison = (f"{changed_fraction:.3%} of pixels changed compared with "
+                              f"{Path(reference_image_path).name} "
+                              f"(limit {max_changed_fraction:.3%})")
+                if changed_fraction <= max_changed_fraction:
+                    print(
+                        f"Channel approved as clean automatically: {comparison}.")
+                    return {"attempts": attempt, "auto_approved": True,
+                            "changed_pixel_fraction": changed_fraction}
+                print(f"Automatic cleaning check failed: {comparison}.")
+
             cv2.namedWindow(window, cv2.WINDOW_NORMAL)
         try:
             if camera is not None:
@@ -84,6 +130,9 @@ def clean_channel(
                 cv2.resizeWindow(window, width, height)
                 cv2.waitKey(1)
             if redo_on_request:
+                # Double beep to call the operator for a manual check
+                beep(500, 100)
+                beep(500, 100)
                 clean = prompt_yes_no(
                     "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
                     default=True,
@@ -111,7 +160,8 @@ def clean_channel(
                 except cv2.error as exc:
                     print(f"Warning: Could not close preview window: {exc}")
         if clean:
-            return attempt
+            return {"attempts": attempt, "auto_approved": False,
+                    "changed_pixel_fraction": changed_fraction}
 
 
 def _clean_once(

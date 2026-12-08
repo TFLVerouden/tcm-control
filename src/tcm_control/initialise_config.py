@@ -70,19 +70,21 @@ class Experiment(Settings):
 
 
 class Run(Settings):
-    debug_mode: StrictBool = setting(
-        "Enable cough-machine debug mode.", default=False)
-    fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
     nr_runs: int = setting("Number of coughs in the experiment.", default=1)
     multi_run_interval_s: float = setting(
         "Wait between runs in seconds.", default=0.0)
     confirm_before_starting_next_run: StrictBool = setting(
         "Ask for confirmation before each subsequent run.", default=True)
+    test_run: StrictBool = setting(
+        "Run a test cough before the film experiment, whether or not tubes were cleaned.", default=True)
     flow_curve_csv_path: str | None = setting(
         "Flow-curve path or name; leave empty to select a CSV.")
     wait_before_run_ms: float = setting(
         "Controller pre-trigger wait in milliseconds.", default=0.0)
+    debug_mode: StrictBool = setting(
+        "Enable cough-machine debug mode.", default=False)
+    fan_off_during_experiment: StrictBool = setting(
+        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
 
     @field_validator("nr_runs")
     @classmethod
@@ -153,6 +155,16 @@ class CleanChannel(Settings):
     confirm_clean: StrictBool = setting(
         "After each cleaning in film and PIV runs, show the channel and wait for confirmation "
         "that it is clean; false continues directly.", default=True)
+    auto_approve: StrictBool = setting(
+        "With confirm_clean, compare the channel after cleaning with the previous run's "
+        "cleaned_channel image and continue without asking when they match; otherwise "
+        "ask with a double beep.", default=True)
+    auto_approve_pixel_threshold: NonNegative = setting(
+        "Grey-level difference (0-255 for 8-bit images) above which a pixel counts as "
+        "changed in the automatic cleaning check.", default=20.0)
+    auto_approve_max_changed_fraction: Annotated[float, Field(ge=0, le=1)] = setting(
+        "Largest fraction of changed pixels (0-1) for which the channel is approved "
+        "automatically.", default=0.0001)
     wetting: Wetting = Field(default_factory=Wetting)
     air_bursts: AirBursts = Field(default_factory=AirBursts)
     drying: Drying = Field(default_factory=Drying)
@@ -284,6 +296,9 @@ class CleanTubes(Settings):
 
 
 class Film(Settings):
+    nr_film_images: Annotated[int, Field(ge=1)] = setting(
+        "Number of film pictures taken right after each other; film height and "
+        "contact angle are averaged over them, with their spread as error.", default=5)
     layer: Layer = Field(default_factory=Layer)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
 
@@ -293,7 +308,7 @@ class PIV(Settings):
 
 
 class CameraInputs(Settings):
-    led_brightness: Positive | None = setting(
+    led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
         "Cough machine LED lamp brightness (between 0 and 1), default 1.0.", default=1.0)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
         "Camera exposure in microseconds.", default=4000)

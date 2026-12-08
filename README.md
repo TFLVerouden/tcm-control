@@ -151,7 +151,8 @@ reading is taken at launch (`runtime.time.start`); experiments before 3 December
 
 In film mode, `film_height_contact_angle.pdf` shows the film height (left axis) and
 contact angle (right axis) from `film_measurement.csv` in the same way, with
-`film_height_error_mm` as error bars on the film height. Failed
+`film_height_error_mm` and `contact_angle_error_deg` as error bars (older
+measurements have no contact-angle error). Failed
 measurements are left out; without any successful one, the plot is skipped.
 
 An unavailable sensor value is left empty and a warning is printed; the
@@ -170,13 +171,31 @@ reading in the same CSV format; omit `save_csv` to read without saving.
 Film and PIV runs also contain OPS data when OPS recording is enabled. Both
 contain camera images of the empty channel, after the cough and after cleaning
 (when bursts are configured). Film runs also contain images of the layer and
-`tcm/film_measurement.csv`. The film CSV records paths relative to its run folder
-(not to `tcm`)
-for the background, original film and processed images, the plate and film-level
-standard deviations, the combined film-height error, the contact method, and any
-measurement failure messages. The height error combines plate and film-level
-standard deviations in quadrature; it does not include camera scale uncertainty.
-Contact-angle uncertainty is not calculated. Algorithm settings and detection
+the film measurement. After the layer is made, `[film] nr_film_images` pictures
+(default 5) are taken right after each other with the light kept on, saved as
+`final_film_1.tif` … `final_film_<n>.tif` (`final_film.tif` for one picture).
+Each picture is measured separately and gets its own processed image,
+`liquid_film_measurements_<n>.png` (`liquid_film_measurements.png` for one).
+`tcm/film_measurement_images.csv` has one row per picture: its film level and its
+standard deviation, film height and rim-based error, contact angle, contact
+method, film threshold, and any failure messages. `tcm/film_measurement.csv` has one
+summary row: paths relative to the run folder (not to `tcm`) for the background, original and
+processed images, the plate height and its standard deviation, the background
+threshold, the number of pictures and of successful heights and angles, and the
+burst statistics. The film height and contact angle are means over the pictures
+where they were measured. `contact_angle_error_deg` is the sample standard
+deviation of the angles; `film_height_error_mm` is the root sum square of the
+mean per-picture rim error and the sample standard deviation of the heights
+(`film_height_std_mm`). With fewer than two successful pictures there is no
+spread, so the contact-angle error is empty and the height error is the rim
+error only. Images are binarised at
+their Otsu threshold (`background_threshold` for the empty channel), which
+separates the bright background from everything dark (plate face, plate body and
+film). The film image uses the lower of that and its own Otsu threshold
+(`film_threshold`), so a pixel counts as film only if it is darker in both senses: grey background features that
+are present in the empty channel cancel out, and so does a dimmer background.
+The per-picture height error combines plate and film-level standard deviations
+in quadrature; no height error includes camera scale uncertainty. Algorithm settings and detection
 choices are recorded under `runtime.processing.film_height` in `metadata.json`.
 Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
@@ -212,11 +231,11 @@ y = y_ruler_mm - y_ruler_zero_mm
 z = z_lift_mm - z_lift_zero_mm        (z_lift_mm is the lift height, stored in the metadata)
 ```
 
-After tube cleaning, film mode automatically performs a test cough before the
-experiment starts. When saving is enabled, its data is stored in
-`test_run_after_tube_cleaning`; it does not trigger external instruments or
-record OPS data and is not included in Spraytec run matching. The test is
-skipped if tube cleaning is skipped or no cleaning bursts are configured.
+Film mode performs a test cough before the experiment starts by default, whether
+or not tube cleaning was performed. Control this with `[run].test_run`; the
+default is `true`. When saving is enabled, its data is stored in the legacy
+`test_run_after_tube_cleaning` folder; it does not trigger external instruments
+or record OPS data and is not included in Spraytec run matching.
 
 ### Channel cleaning
 
@@ -234,9 +253,27 @@ cleaning are skipped.In film mode, Set `[run.clean_channel].confirm_clean = fals
 to continue directly after each cleaning, without the snapshot window or the
 question; the `cleaned_channel_after_1_attempt` image is still saved.
 
+With `confirm_clean = true`, the channel is first checked automatically
+(`[run.clean_channel].auto_approve`, default `true`). The new check frame is
+compared with the `cleaned_channel_after_N_attempt(s)` image of the previous
+run (the film test run after tube cleaning counts as a previous run). Both images
+are blurred slightly against camera noise, and a pixel counts as changed when its
+grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
+0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
+pixels changed (default 0.0001, so 0.01 %), the channel is approved without the
+window or the question. Otherwise, and in the first run, which has no reference
+yet, a double beep sounds and you are asked as before. The changed fraction is
+printed each time, so you can tune both thresholds. Each cleaning is recorded in
+`metadata.json` under `runtime.channel_cleaning`, with the `run` (`"test"` for
+the film test run), the number of `attempts`, whether it was `auto_approved`,
+and the last `changed_pixel_fraction` (`null` when no comparison was made).
+
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
-confirmation; close the snapshot window manually in that case. With both the
+confirmation; close the snapshot window manually in that case. Pass
+`reference_image_path` (with `pixel_threshold` and `max_changed_fraction`) to
+enable the automatic check. The function returns a dict with `attempts`,
+`auto_approved` and `changed_pixel_fraction`. With both the
 cycle count and drying duration set to zero, cleaning and inspection are
 skipped. The standalone `scripts/clean_channel.py` uses the camera by default;
 set `USE_CAMERA = False` to disable snapshots.
@@ -314,7 +351,9 @@ asks for an experiment folder and makes these plots; pass `averages_path` to
 `plot_experiment_size_distributions()` for an experiment without the averages in
 its `spraytec` folder. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
-under `devices.ops.OPS<N>`.
+under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
+the data set it also logs to its own memory (for example `TEST_012`), so a file
+saved from the touchscreen to a USB stick can be matched to the experiment.
 The instrument's humidity field is a
 placeholder and is not an ambient humidity measurement. Unit measurements in
 the CSV are read after each bin sample and are not necessarily simultaneous.
@@ -610,6 +649,11 @@ validated again before use.
 
 ### Camera ROI
 
+Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
+film and PIV snapshots, and cleaning checks. The default is `1.0`.
+`camera_exposure_us` sets the exposure in microseconds for both preview frames
+and snapshots; the camera applies it when opened.
+
 Set `[devices.camera].camera_gain_db` to a number to configure gain in
 dB, or omit it to leave the camera's gain unchanged. The configured value is
 included in run metadata. For direct use, pass `gain_db=...` to `Camera` or
@@ -651,7 +695,7 @@ is forming. Preview frames are not saved. A desktop display is required.
 Film height is averaged around the highest contour point. The averaging range
 is shifted at image edges and must contain a contour point in every column.
 `FILM_HEIGHT_AVERAGE_WIDTH_PX` in `src/tcm_control/liquid_film.py` sets the
-width (256 by default) and is saved in run metadata.
+width (128 by default) and is saved in run metadata.
 The processed image shows the standard deviation of both the plate and film
 levels in pixels. The thickness error is their root sum square, scaled to mm;
 it assumes independent level errors and excludes calibration uncertainty.
@@ -659,6 +703,16 @@ If either measurement fails, the other is still recorded; unavailable values
 are left blank in the measurement CSV. Final measurements emit warnings,
 while live preview does not.
 Omit `scale_mm_per_px` to use the camera module's default calibration.
+
+To rerun the film analysis on a finished experiment (with other settings or
+after an algorithm change), set the constants in the `__main__` block of
+`src/tcm_control/liquid_film.py` and run `python src/tcm_control/liquid_film.py`.
+It overwrites each run's film CSVs and processed images (keeping the original
+measurement time; older single-picture runs are read too), updates `runtime.processing.film_height` in
+`metadata.json` (with a `reprocessed` timestamp) and redraws
+`film_height_contact_angle.pdf`. With `MODE = "images"` it instead measures
+bursts of loose test images from `control/test_images/` (`TEST_BURSTS`),
+writing the same CSVs and processed images per burst to `test_images/output/`.
 
 
 ## VS Code workspace settings

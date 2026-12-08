@@ -437,6 +437,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
         # Track run folders and cleaning settings shared by film and PIV modes
         run_dirs: list[Path] = []
+        # The previous run's cleaned_channel image is the reference for the
+        # automatic cleaning check; each cleaning's outcome goes to metadata
+        previous_cleaned_image_path: Optional[Path] = None
+        channel_cleaning: list[dict] = []
 
         # Protocols for each mode
         match experiment_mode:
@@ -524,7 +528,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # PREPARATIONS =================================================
                 # Ask for cleaning protocol
                 layer_inputs = config["film"]["layer"]
-                test_run_after_cleaning = False
                 if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
                     "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
                         default=True) and pump is not None:
@@ -541,14 +544,20 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         cleaning_inputs,
                     )
                     film_tubes_cleaned = True
-                    test_run_after_cleaning = burst_inputs["burst_repetitions"] > 0
 
                 # RUNS =========================================================
                 # Execute repeated runs
-                for run_idx in range(-1 if test_run_after_cleaning else 0, cough_inputs["nr_runs"]):
+                for run_idx in range(-1 if cough_inputs["test_run"] else 0, cough_inputs["nr_runs"]):
                     is_test_run = run_idx == -1
                     if is_test_run:
-                        print("\nSTARTING TEST RUN AFTER TUBE CLEANING")
+                        if not prompt_yes_no(
+                            "Press ENTER to confirm the syringe is filled with > "
+                            f"{layer_inputs['infuse_volume_ml']} mL for the test run...",
+                            default=True,
+                        ):
+                            print("Aborted.")
+                            exit(1)
+                        print("\nSTARTING TEST RUN")
                     else:
                         if run_idx == 0:
                             if not prompt_yes_no(
@@ -580,7 +589,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # Empty channel "background" picture
                     empty_channel_image_path = take_snapshot(
-                        camera, tcm, filename="empty_channel")
+                        camera, tcm, filename="empty_channel",
+                        brightness=camera_inputs["led_brightness"])
                     live_preview = camera_inputs["live_preview"]
                     plate_measurement = None
                     if camera_output_dir is not None or live_preview:
@@ -592,6 +602,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     with layer_preview(
                         camera, tcm, plate_measurement,
                         camera_inputs["scale_mm_per_px"], enabled=live_preview,
+                        brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
                             make_liquid_film(
@@ -602,6 +613,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 withdraw_rate_ml_min=layer_inputs["withdraw_rate_ml_min"],
                                 settling_time_s=layer_inputs["film_settling_time_s"],
                                 preview=preview,
+                                brightness=camera_inputs["led_brightness"],
                             )
                         except BaseException:
                             try:
@@ -611,20 +623,32 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                     f"Warning: Failed to stop syringe pump: {exc}")
                             raise
 
-                    # Take a picture of the layer
-                    final_film_image_path = take_snapshot(
-                        camera, tcm, filename=f"final_film")
+                    # Take a burst of pictures of the layer right after each
+                    # other, keeping the light on in between
+                    nr_film_images = config["film"]["nr_film_images"]
+                    final_film_image_paths = []
+                    for image_number in range(1, nr_film_images + 1):
+                        final_film_image_paths.append(take_snapshot(
+                            camera, tcm,
+                            filename=("final_film" if nr_film_images == 1
+                                      else f"final_film_{image_number}"),
+                            brightness=camera_inputs["led_brightness"],
+                            leave_light_on=image_number < nr_film_images))
+
+                    # Measure the burst: means, with the spread as error
                     if run_dir is not None:
                         assert plate_measurement is not None
-                        film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
-                            run_dir, empty_channel_image_path, final_film_image_path,
-                            plate_measurement, camera_inputs["scale_mm_per_px"],
-                            processed_image_filename="liquid_film_measurements.png")
+                        film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
+                            run_dir, empty_channel_image_path, final_film_image_paths,
+                            plate_measurement, camera_inputs["scale_mm_per_px"])
                         if film_height_mm is None or contact_angle_deg is None:
                             print("Film measurement failed, check images and logs")
                         else:
+                            angle_error = (f"{contact_angle_error_deg:.2f}"
+                                           if contact_angle_error_deg is not None else "-")
                             print(
-                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; contact angle (deg): {contact_angle_deg:.2f}")
+                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; "
+                                f"contact angle (deg): {contact_angle_deg:.2f} ± {angle_error}")
 
                     # Wait between coughs if needed
                     if run_idx == 0:
@@ -700,15 +724,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         )
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Clean the channel
                     # (the fan stays off until the final cleaning, then gets rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
-                    cleaning_attempts = clean_channel(
+                    cleaning = clean_channel(
                         tcm,
                         camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -721,13 +747,23 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
                         redo_on_request=confirm_clean,
+                        reference_image_path=(previous_cleaned_image_path
+                                              if cleaning_inputs["auto_approve"] else None),
+                        pixel_threshold=cleaning_inputs["auto_approve_pixel_threshold"],
+                        max_changed_fraction=cleaning_inputs["auto_approve_max_changed_fraction"],
                     )
+                    cleaning_attempts = cleaning["attempts"]
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
 
                     # Image the channel after cleaning only if cycle count > 0
+                    # (it becomes the reference for the next automatic check)
                     if burst_inputs["burst_repetitions"] > 0:
-                        take_snapshot(camera, tcm, filename=title)
+                        previous_cleaned_image_path = take_snapshot(
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
+                    channel_cleaning.append(
+                        {"run": "test" if is_test_run else run_idx + 1, **cleaning})
 
             case "piv":
                 # ------------------------------------------------------------------
@@ -787,7 +823,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
-                    take_snapshot(camera, tcm, filename="empty_channel")
+                    take_snapshot(camera, tcm, filename="empty_channel",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # FROM SECOND RUN ONWARDS
                     if run_idx > 0:
@@ -899,7 +936,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             tcm.set_nebuliser(False)
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Flush nebuliser chamber before cleaning channel
                     tcm.set_nebuliser_pressure(
@@ -913,9 +951,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # (the fan stays off until the final cleaning, then gets rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
-                    cleaning_attempts = clean_channel(
+                    cleaning = clean_channel(
                         tcm,
                         camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -928,12 +967,21 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
                         redo_on_request=confirm_clean,
+                        reference_image_path=(previous_cleaned_image_path
+                                              if cleaning_inputs["auto_approve"] else None),
+                        pixel_threshold=cleaning_inputs["auto_approve_pixel_threshold"],
+                        max_changed_fraction=cleaning_inputs["auto_approve_max_changed_fraction"],
                     )
+                    cleaning_attempts = cleaning["attempts"]
 
                     # Image the channel after cleaning only if cycle count > 0
+                    # (it becomes the reference for the next automatic check)
                     if burst_inputs["burst_repetitions"] > 0:
                         title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
-                        take_snapshot(camera, tcm, filename=title)
+                        previous_cleaned_image_path = take_snapshot(
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
+                    channel_cleaning.append({"run": run_idx + 1, **cleaning})
 
         # ------------------------------------------------------------------
         # 6) Finalize run and write (meta)data
@@ -1009,6 +1057,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 ops_zero_measurement_this_round=ops_zero_measurement_this_round,
                 film_tubes_cleaned=film_tubes_cleaned,
                 piv_nebuliser_flushed=piv_nebuliser_flushed,
+                channel_cleaning=channel_cleaning,
             )
             # Persist full run metadata snapshot.
             logger.write_run_metadata(

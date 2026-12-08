@@ -1,17 +1,18 @@
 [experiment]
-name = "old_orange_plate"
+name = "new_orange_4-5mL_minus_3-6mL"  # leave empty to prompt
 mode = "film"
 save_data = true
 series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" # optional; see description
 
 [run]
-debug_mode = false  # optional; default: false
-fan_off_during_experiment = true  # optional; default: true
-nr_runs = 5  # optional; default: 1
+nr_runs = 10  # optional; default: 1
 multi_run_interval_s = 0.0  # optional; default: 0.0
 confirm_before_starting_next_run = false  # optional; default: true
+test_run = true
 flow_curve_csv_path = "gupta_71kg_1-94m" # optional; see description
 wait_before_run_ms = 0.0  # optional; default: 0.0
+debug_mode = false  # optional; default: false
+fan_off_during_experiment = true  # optional; default: true
 
     [run.tank]
     pressure_bar = 2.5 # prompted when required
@@ -19,8 +20,15 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     avg_window_s = 5.0  # optional; default: 5.0
     tolerance_bar = 0.05  # optional; default: 0.05
     poll_interval_s = 0.2  # optional; default: 0.2
+    intermediate_diff_bar = -0.1
+    intermediate_time_s   = 5
 
     [run.clean_channel]
+    confirm_clean = true
+    auto_approve = true
+    auto_approve_pixel_threshold      = 20.0
+    auto_approve_max_changed_fraction = 0.0001
+
         [run.clean_channel.wetting]
         wetting_duration_s = 0.0  # optional; default: 0.0
         wetting_pressure_bar = 2.5  # optional; default: 4.0
@@ -29,9 +37,9 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
         nebuliser_pressure_bar = 0.1  # optional; default: 0.1
 
         [run.clean_channel.air_bursts]
-        burst_repetitions = 3  # optional; default: 0
-        burst_duration_s = 3.0  # optional; default: 2.5
-        burst_pressure_bar = 4.0  # optional; default: 4.0
+        burst_repetitions = 5  # optional; default: 0
+        burst_duration_s = 2.5  # optional; default: 2.5
+        burst_pressure_bar = 5.0  # optional; default: 4.0
 
         [run.clean_channel.drying]
         drying_duration_s = 60  # optional; default: 0.0
@@ -41,9 +49,9 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
 [film]
     [film.layer]
     film_settling_time_s = 30 # prompted when required
-    infuse_volume_ml = 3.5 # prompted when required
-    infuse_rate_ml_min = 15 # prompted when required
-    withdraw_volume_ml = 2.5 # prompted when required
+    infuse_volume_ml = 4.5 # prompted when required
+    infuse_rate_ml_min = 20 # prompted when required
+    withdraw_volume_ml = 3.6 # prompted when required
     withdraw_rate_ml_min = 5 # prompted when required
 
     [film.clean_tubes]
@@ -51,7 +59,7 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     rate_ml_min_layer = 15 # prompted when required
     volume_ml_repetition = 0.5 # prompted when required
     rate_ml_min_repetition = 5 # prompted when required
-    repetitions = 5  # optional; default: 0
+    repetitions = 0  # optional; default: 0
 
 [piv]
     [piv.nebuliser]

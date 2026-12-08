@@ -16,10 +16,12 @@ USE_CAMERA = True
 
 if __name__ == "__main__":
     tcm = CoughMachine(debug=False)
-    camera = None
+    camera = Camera(exposure_us=16000, flip="vertical",
+                    output_dir=r"/.temp") if USE_CAMERA else None
     try:
         if USE_CAMERA:
-            camera = Camera(output_dir=r"/.temp", flip="vertical")
+            camera = Camera(output_dir=r"/.temp",
+                            flip="vertical", exposure_us=16000)
             camera.open()
         print("Starting channel cleaning routine...")
         clean_channel(tcm,

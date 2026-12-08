@@ -9,20 +9,22 @@ save_data = true  # optional; default: true
 # series_directory =  # optional; see description
 
 [run]
-# Enable cough-machine debug mode.
-debug_mode = false  # optional; default: false
-# Turn off fan in electronics box during the experiment, until the final cleaning.
-fan_off_during_experiment = true  # optional; default: true
 # Number of coughs in the experiment.
 nr_runs = 1  # optional; default: 1
 # Wait between runs in seconds.
 multi_run_interval_s = 0.0  # optional; default: 0.0
 # Ask for confirmation before each subsequent run.
 confirm_before_starting_next_run = true  # optional; default: true
+# Run a test cough before the film experiment, whether or not tubes were cleaned.
+test_run = true  # optional; default: true
 # Flow-curve path or name; leave empty to select a CSV.
 # flow_curve_csv_path =  # optional; see description
 # Controller pre-trigger wait in milliseconds.
 wait_before_run_ms = 0.0  # optional; default: 0.0
+# Enable cough-machine debug mode.
+debug_mode = false  # optional; default: false
+# Turn off fan in electronics box during the experiment, until the final cleaning.
+fan_off_during_experiment = true  # optional; default: true
 
     [run.tank]
     # Tank pressure in bar.
@@ -43,6 +45,12 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
     [run.clean_channel]
     # After each cleaning in film and PIV runs, show the channel and wait for confirmation that it is clean; false continues directly.
     confirm_clean = true  # optional; default: true
+    # With confirm_clean, compare the channel after cleaning with the previous run's cleaned_channel image and continue without asking when they match; otherwise ask with a double beep.
+    auto_approve = true  # optional; default: true
+    # Grey-level difference (0-255 for 8-bit images) above which a pixel counts as changed in the automatic cleaning check.
+    auto_approve_pixel_threshold = 20.0  # optional; default: 20.0
+    # Largest fraction of changed pixels (0-1) for which the channel is approved automatically.
+    auto_approve_max_changed_fraction = 0.0001  # optional; default: 0.0001
 
         [run.clean_channel.wetting]
         # Wetting duration in seconds.
@@ -74,6 +82,8 @@ wait_before_run_ms = 0.0  # optional; default: 0.0
 
 [film]
 # Settings used in film mode.
+# Number of film pictures taken right after each other; film height and contact angle are averaged over them, with their spread as error.
+nr_film_images = 5  # optional; default: 5
 
     [film.layer]
     # Film settling time in seconds.

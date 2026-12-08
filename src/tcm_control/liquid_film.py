@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from skimage.filters import threshold_minimum
+from skimage.filters import threshold_otsu
 
 from tcm_control import logger
 from tcm_control.devices.camera import Camera, validate_roi
@@ -23,20 +24,24 @@ if TYPE_CHECKING:
     from tcm_control.imaging import LayerPreview
 
 # Film-height detection settings. Adjust these values to match the camera image.
+# Tuned on the improved lighting of test_images/261208_*.tif (December 2026).
 IMAGE_CROP_LEFT = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
-PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 1  # Allowed vertical distance from plate.
+PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3  # Allowed vertical distance from plate.
 FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
 # Image coordinates: y_start, y_end, x_start, x_end.
-CONTACT_POINT_ROI = (256, -64, 12, 640)
+CONTACT_POINT_ROI = (256, -64, 15, 640)
 # Suppress differences near the dark background.
-PLATE_BACKGROUND_EXTENSION_PX = 1
-CONTACT_ANGLE_FIT_WIDTH_PX = 6  # Fit window extends this far right of contact.
+PLATE_BACKGROUND_EXTENSION_PX = 0
+# Fit window extends this far right of contact.
+CONTACT_ANGLE_FIT_WIDTH_PX = 12
 PLATE_STD_WARNING_PX = 2.0
 
+# Plate height and std (px), rim x/y, image shape, binarised background, and
+# the background's binarisation threshold (reused for the film images)
 PlateMeasurement = tuple[
-    float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray
+    float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray, float
 ]
 FilmMeasurement = tuple[float | None, float | None, float | None, float | None]
 
@@ -64,6 +69,7 @@ def make_liquid_film(
     filename_prefix: str = "film",
     save_snapshots: bool = True,
     preview: LayerPreview | None = None,
+    brightness: float = 1.0,
 ) -> None:
     """Infuse, settle and withdraw, saving a snapshot after each step."""
     from tcm_control.imaging import take_snapshot, wait_with_preview
@@ -75,6 +81,7 @@ def make_liquid_film(
         if save_snapshots:
             take_snapshot(
                 camera, tcm, filename=f"{filename_prefix}_after_{step}",
+                brightness=brightness,
                 leave_light_on=preview is not None and preview.active,
             )
 
@@ -133,55 +140,157 @@ def make_liquid_film(
 def record_film_measurement(
     run_dir: Path,
     background_image_path: Path,
-    film_image_path: Path,
+    film_image_paths: list[Path],
     plate_measurement: PlateMeasurement,
     scale_mm_per_px: float | None,
     *,
-    processed_image_filename: str | None = None,
-) -> FilmMeasurement:
-    """Measure a saved film image and record its results and diagnostics."""
-    plate_height_px, plate_std_px, *_ = plate_measurement
-    if processed_image_filename is None:
-        processed_image_filename = f"{film_image_path.stem}_processed.png"
-    details: dict[str, float | str] = {}
-    measurement: dict[str, int | float | str | None] = {
-        "time": timestamp_str(),
-        "background_image": str(background_image_path.relative_to(run_dir)),
-        "original_image": str(film_image_path.relative_to(run_dir)),
-        "processed_image": None,
+    processed_image_stem: str = "liquid_film_measurements",
+    roi: tuple[int, int, int, int] | None = None,
+    time: str | None = None,
+) -> tuple[float | None, float | None, float | None, float | None]:
+    """Measure a burst of film images and record the burst statistics.
+
+    Each image is measured separately and gets its own processed image
+    (``<processed_image_stem>_<n>.png``, or ``<processed_image_stem>.png`` for a
+    single image). Per-image results go to ``film_measurement_images.csv``; the
+    burst summary goes to ``film_measurement.csv``.
+
+    The film height and contact angle are the means over the images where they
+    were measured. The contact-angle error is their sample standard deviation.
+    The film-height error is the root sum square of the mean per-image rim error
+    and the sample standard deviation of the heights. With fewer than two
+    successful images, a spread cannot be determined: the contact-angle error is
+    then None and the height error is the rim error only.
+
+    roi defaults to CONTACT_POINT_ROI. time defaults to now; pass the original
+    measurement time when reprocessing, so the summary plot keeps its time axis.
+
+    Returns:
+        Mean film height and its error in mm, and mean contact angle and its
+        error in degrees. Unavailable values are None.
+    """
+    # ------------------------------------------------------------------
+    # 1. Prepare the per-image and summary rows
+    # ------------------------------------------------------------------
+    plate_height_px, plate_std_px, *_, threshold = plate_measurement
+    if roi is None:
+        roi = CONTACT_POINT_ROI
+    nr_images = len(film_image_paths)
+    if nr_images == 0:
+        raise ValueError("No film images given to measure")
+    processed_names = (
+        [f"{processed_image_stem}.png"] if nr_images == 1 else
+        [f"{processed_image_stem}_{i}.png" for i in range(1, nr_images + 1)])
+
+    # Paths are stored relative to the run folder
+    def relative(path: Path) -> str:
+        return os.path.relpath(path, run_dir)
+
+    summary: dict[str, int | float | str | None] = {
+        "time": time if time is not None else timestamp_str(),
+        "background_image": relative(background_image_path),
+        "original_images": ";".join(relative(path) for path in film_image_paths),
+        "processed_images": ";".join(processed_names),
         "plate_height_px": plate_height_px,
         "plate_height_std_px": plate_std_px,
+        "background_threshold": threshold,
+        "nr_images": nr_images,
+        "nr_film_heights": None,
+        "nr_contact_angles": None,
         "film_level_px": None,
-        "film_level_std_px": None,
         "film_height_mm": None,
         "film_height_error_mm": None,
+        "film_height_std_mm": None,
         "contact_angle_deg": None,
-        "contact_method": None,
-        "film_height_failure": None,
-        "contact_angle_failure": None,
+        "contact_angle_error_deg": None,
         "measurement_failure": None,
     }
-    try:
-        result = measure_film_properties(
-            film_image_path, plate_measurement, scale_mm_per_px, run_dir,
-            processed_image_filename=processed_image_filename,
-            details=details)
-    except (OSError, ValueError, RuntimeError, cv2.error) as exc:
-        measurement.update(details)
-        measurement["measurement_failure"] = str(exc)
-        logger.write_film_measurement(run_dir, measurement)
-        raise
-    film_height_mm, film_error_mm, contact_angle_deg, film_level_px = result
-    measurement.update({
-        "processed_image": processed_image_filename,
-        "film_level_px": film_level_px,
-        "film_height_mm": film_height_mm,
-        "film_height_error_mm": film_error_mm,
-        "contact_angle_deg": contact_angle_deg,
-        **details,
-    })
-    logger.write_film_measurement(run_dir, measurement)
-    return result
+    image_rows: list[dict[str, int | float | str | None]] = []
+
+    # ------------------------------------------------------------------
+    # 2. Measure each image of the burst
+    # ------------------------------------------------------------------
+    for number, (image_path, processed_name) in enumerate(
+            zip(film_image_paths, processed_names), start=1):
+        details: dict[str, float | str] = {}
+        row: dict[str, int | float | str | None] = {
+            "image_number": number,
+            "original_image": relative(image_path),
+            "processed_image": None,
+            "film_threshold": None,
+            "film_level_px": None,
+            "film_level_std_px": None,
+            "film_height_mm": None,
+            "film_height_error_mm": None,
+            "contact_angle_deg": None,
+            "contact_method": None,
+            "film_height_failure": None,
+            "contact_angle_failure": None,
+        }
+        try:
+            film_height_mm, film_error_mm, contact_angle_deg, film_level_px = (
+                measure_film_properties(
+                    image_path, plate_measurement, scale_mm_per_px, run_dir,
+                    processed_image_filename=processed_name,
+                    roi=roi, details=details))
+        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+            # An unreadable image or invalid setting: save what we have and stop
+            row.update(details)
+            image_rows.append(row)
+            summary["measurement_failure"] = f"Image {number}: {exc}"
+            logger.write_film_measurement(
+                run_dir, image_rows, "film_measurement_images.csv")
+            logger.write_film_measurement(run_dir, [summary])
+            raise
+        row.update({
+            "processed_image": processed_name,
+            "film_level_px": film_level_px,
+            "film_height_mm": film_height_mm,
+            "film_height_error_mm": film_error_mm,
+            "contact_angle_deg": contact_angle_deg,
+            **details,
+        })
+        image_rows.append(row)
+
+    # ------------------------------------------------------------------
+    # 3. Combine the successful measurements into burst statistics
+    # ------------------------------------------------------------------
+    height_rows = [row for row in image_rows if row["film_height_mm"] is not None]
+    angles = [row["contact_angle_deg"] for row in image_rows
+              if row["contact_angle_deg"] is not None]
+    summary["nr_film_heights"] = len(height_rows)
+    summary["nr_contact_angles"] = len(angles)
+
+    film_height_mm = film_error_mm = contact_angle_deg = contact_angle_error_deg = None
+    if height_rows:
+        heights = np.array([row["film_height_mm"] for row in height_rows])
+        rim_error_mm = float(np.mean([row["film_height_error_mm"] for row in height_rows]))
+        # The spread between images needs at least two of them (sample std)
+        height_std_mm = float(np.std(heights, ddof=1)) if heights.size > 1 else None
+        film_height_mm = float(np.mean(heights))
+        film_error_mm = float(np.hypot(rim_error_mm, height_std_mm or 0.0))
+        summary.update({
+            "film_level_px": float(np.mean([row["film_level_px"] for row in height_rows])),
+            "film_height_mm": film_height_mm,
+            "film_height_error_mm": film_error_mm,
+            "film_height_std_mm": height_std_mm,
+        })
+    if angles:
+        contact_angle_deg = float(np.mean(angles))
+        contact_angle_error_deg = (
+            float(np.std(angles, ddof=1)) if len(angles) > 1 else None)
+        summary.update({
+            "contact_angle_deg": contact_angle_deg,
+            "contact_angle_error_deg": contact_angle_error_deg,
+        })
+
+    # ------------------------------------------------------------------
+    # 4. Save both CSVs
+    # ------------------------------------------------------------------
+    logger.write_film_measurement(
+        run_dir, image_rows, "film_measurement_images.csv")
+    logger.write_film_measurement(run_dir, [summary])
+    return film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg
 
 
 def measure_plate_height(
@@ -197,7 +306,8 @@ def measure_plate_height(
 
     Returns:
         Mean height and standard deviation in pixels, rim x/y coordinates,
-        image shape, and the binarised background for subtraction.
+        image shape, the binarised background for subtraction, and the
+        binarisation threshold, which is reused for the film images.
     """
     # Retain the source image for its visualization while using a flipped copy
     # to make higher points have larger y-coordinates during detection.
@@ -208,7 +318,12 @@ def measure_plate_height(
         raise RuntimeError(
             f"Failed to read captured image from: {background_path}"
         )
-    binary_background = binarise_image(original_background)
+    # Otsu's threshold separates the bright background from everything dark
+    # (plate face, plate body and film), even when the dark part has several
+    # grey levels. Film images use at most this threshold, so background
+    # features are classified the same in both images and cancel out.
+    threshold = float(threshold_otsu(original_background))
+    binary_background = binarise_image(original_background, threshold)
     background = binary_background[::-1, :]
 
     # Detect edges and reduce them to one upper-rim point per image column.
@@ -242,7 +357,7 @@ def measure_plate_height(
 
     return (
         plate_height, plate_std, top_x, top_y,
-        (image_height, image_width), binary_background,
+        (image_height, image_width), binary_background, threshold,
     )
 
 
@@ -319,8 +434,8 @@ def measure_film_frame(
     ):
         raise ValueError(
             "Camera scale_mm_per_px must be a positive finite value")
-    plate_height, plate_std, plate_x, plate_y, plate_shape, binary_background = (
-        plate_measurement)
+    (plate_height, plate_std, plate_x, plate_y, plate_shape, binary_background,
+     threshold) = plate_measurement
     if original_image.shape != plate_shape:
         raise ValueError(
             f"Film image shape {original_image.shape} does not match "
@@ -341,21 +456,22 @@ def measure_film_frame(
     kernel = np.ones((2 * extension + 1, 2 * extension + 1), dtype=np.uint8)
     extended_background = cv2.erode(binary_background, kernel)
     detection_error = None
-    try:
-        binary_image = binarise_image(original_image)
-    except RuntimeError as exc:
-        detection_error = f"Image thresholding failed: {exc}"
-        subtracted = None
-        rim_x = rim_y = np.array([], dtype=np.int32)
+    # Count a pixel as film only if it is darker than both the empty channel's
+    # and this image's own Otsu threshold. The background one keeps grey
+    # background features (e.g. a ledge) out of the film; the own one keeps a
+    # background that is dimmer than in the empty channel out of the film.
+    film_threshold = min(threshold, float(threshold_otsu(original_image)))
+    if details is not None:
+        details["film_threshold"] = film_threshold
+    binary_image = binarise_image(original_image, film_threshold)
+    subtracted = cv2.subtract(extended_background, binary_image)
+    edge_map = cv2.Canny(subtracted[::-1, :], CANNY_THR1, CANNY_THR2)
+    edge_y, edge_x = np.where(edge_map != 0)
+    if edge_x.size:
+        rim_x, rim_y = detect_film_rim(edge_x, edge_y)
     else:
-        subtracted = cv2.subtract(extended_background, binary_image)
-        edge_map = cv2.Canny(subtracted[::-1, :], CANNY_THR1, CANNY_THR2)
-        edge_y, edge_x = np.where(edge_map != 0)
-        if edge_x.size:
-            rim_x, rim_y = detect_film_rim(edge_x, edge_y)
-        else:
-            detection_error = "No film edge pixels detected"
-            rim_x = rim_y = np.array([], dtype=np.int32)
+        detection_error = "No film edge pixels detected"
+        rim_x = rim_y = np.array([], dtype=np.int32)
 
     # 3. Restrict contact candidates using the unflipped image coordinates.
     original_y = image_height - 1 - rim_y
@@ -474,7 +590,7 @@ def measure_film_frame(
     # Draw annotations on the unflipped source image so the output has the
     # same orientation and pixel dimensions as the camera image.
     visualization = cv2.cvtColor(
-        subtracted if show_binarised and subtracted is not None else original_image,
+        subtracted if show_binarised else original_image,
         cv2.COLOR_GRAY2BGR
     )
 
@@ -601,9 +717,9 @@ def measure_film_frame(
     return (thickness_mm, thickness_error_mm, contact_angle_deg, film_height_px), visualization
 
 
-def binarise_image(image: np.ndarray) -> np.ndarray:
-    """Return a 0/255 image thresholded at the histogram's minimum."""
-    return ((image > threshold_minimum(image)) * 255).astype(np.uint8)
+def binarise_image(image: np.ndarray, threshold: float) -> np.ndarray:
+    """Return a 0/255 image: 255 where brighter than the threshold."""
+    return ((image > threshold) * 255).astype(np.uint8)
 
 
 def detect_film_rim(
@@ -628,41 +744,205 @@ def detect_film_rim(
 
 
 if __name__ == "__main__":
-    from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX
-    from skimage.filters import try_all_threshold
-    # import matplotlib.pyplot as plt
+    # Test the film height and contact angle analysis, for example with other
+    # settings or after a change to the algorithm. Two modes:
+    #   "experiment": rerun a finished experiment and update its run CSVs,
+    #                 processed images, metadata and summary plot
+    #   "images":     measure bursts of loose test images, saving CSVs and
+    #                 processed images per burst in TEST_OUTPUT_DIR
+    # Run this file directly (not with -m) so the settings below are the ones used.
+    import csv
+    import json
+    from pathlib import PureWindowsPath
 
-    output_dir = Path(
-        r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera"
+    from tcm_control.post_processing.metadata_summary_plots import (
+        plot_film_height_contact_angle,
     )
-    img_list = [
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103914_empty_channel.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_103933_film_after_infusion.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104003_film_after_settling.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104037_film_after_withdrawal.tif"),
-        Path(r"/Users/tommieverouden/Developer/twente-cough-machine/control/temp/camera/261125_104138_final_film.tif"),
-    ]
+    from tcm_utils.file_dialogs import pick_folder
 
-    # # Compare different thresholding methods
-    # img = cv2.imread(str(img_list[2]))
-    # fig, ax = try_all_threshold(img, figsize=(10, 8), verbose=True)
-    # plt.show()
+    # --------------------------------------------------------------------------
+    # 0. Settings
+    # --------------------------------------------------------------------------
+    MODE = "images"  # "experiment" or "images"
 
-    plate_measurement = measure_plate_height(img_list[0])
-    plate_height_px, plate_std_px, *_ = plate_measurement
-    print(
-        f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px")
+    # Experiment mode: folder to reprocess; None opens a folder picker
+    EXPERIMENT_DIR: Path | None = None
 
-    scale_mm_per_px = DEFAULT_SCALE_MM_PER_PX
+    # Images mode: the empty channel, and bursts of film images by name. A
+    # burst of one image gives no spread, so no contact-angle error; the glob
+    # also picks up bursts saved as <name>_1.tif ... <name>_5.tif
+    TEST_IMAGE_DIR = Path(__file__).parents[2] / "test_images"  # control/test_images
+    TEST_EMPTY_CHANNEL = TEST_IMAGE_DIR / "261208_102849_empty_channel.tif"
+    TEST_BURSTS = {
+        "final_film": sorted(TEST_IMAGE_DIR.glob("261208_*_final_film_*.tif")),
+        "after_withdrawal": sorted(TEST_IMAGE_DIR.glob("261208_*_film_after_withdrawal.tif")),
+    }
+    TEST_OUTPUT_DIR = TEST_IMAGE_DIR / "output"
 
-    for img_path in img_list[1:]:
+    # Camera scale; None uses the experiment's metadata, or in images mode the
+    # camera module's default calibration
+    SCALE_MM_PER_PX: float | None = None
 
-        film_height_mm, film_error_mm, contact_angle_deg, film_level_px = measure_film_properties(
-            img_path, plate_measurement, scale_mm_per_px, output_dir)
-        if film_level_px is not None:
-            print(f"Determined film level: {film_level_px:.2f} px")
-        if film_height_mm is not None and film_error_mm is not None:
-            print(
-                f"Determined film height: {film_height_mm:.3f} ± {film_error_mm:.3f} mm")
-        if contact_angle_deg is not None:
-            print(f"Determined contact angle: {contact_angle_deg:.2f} deg")
+    # Film-height detection settings. These replace the module defaults at the
+    # top of this file for this rerun only (copy them there to keep them)
+    IMAGE_CROP_LEFT = 120
+    CANNY_THR1 = 0
+    CANNY_THR2 = 255
+    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3
+    FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
+    CONTACT_POINT_ROI = (256, -64, 15, 640)
+    PLATE_BACKGROUND_EXTENSION_PX = 0
+    CONTACT_ANGLE_FIT_WIDTH_PX = 12
+    PLATE_STD_WARNING_PX = 2.0
+
+    if MODE not in ("experiment", "images"):
+        raise ValueError(
+            f'MODE must be "experiment" or "images", not {MODE!r}')
+
+    # --------------------------------------------------------------------------
+    # Images mode: measure the loose test images and stop
+    # --------------------------------------------------------------------------
+    if MODE == "images":
+        from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX
+        # from skimage.filters import try_all_threshold
+        # import matplotlib.pyplot as plt
+
+        # # Compare different thresholding methods
+        # img = cv2.imread(str(TEST_BURSTS["final_film"][0]))
+        # fig, ax = try_all_threshold(img, figsize=(10, 8), verbose=True)
+        # plt.show()
+
+        scale_mm_per_px = SCALE_MM_PER_PX or DEFAULT_SCALE_MM_PER_PX
+
+        # Measure the plate in the empty channel
+        plate_measurement = measure_plate_height(TEST_EMPTY_CHANNEL)
+        plate_height_px, plate_std_px, *_, threshold = plate_measurement
+        print(
+            f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px"
+            f" (background threshold {threshold:.0f})")
+
+        # Measure each burst like a run: CSVs and processed images per burst
+        for burst_name, burst_paths in TEST_BURSTS.items():
+            if not burst_paths:
+                raise FileNotFoundError(
+                    f"No images found for burst {burst_name!r} in {TEST_IMAGE_DIR}")
+            burst_dir = TEST_OUTPUT_DIR / burst_name
+            burst_dir.mkdir(parents=True, exist_ok=True)
+            print(f"\n{burst_name}: {len(burst_paths)} image(s)")
+            film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
+                burst_dir, TEST_EMPTY_CHANNEL, burst_paths, plate_measurement,
+                scale_mm_per_px, roi=CONTACT_POINT_ROI)
+
+            # Show each image's values and the burst result
+            with (burst_dir / logger.TCM_SUBDIR / "film_measurement_images.csv").open(
+                    newline="", encoding="utf-8") as file:
+                for row in csv.DictReader(file):
+                    print(f"  image {row['image_number']}: "
+                          f"height {row['film_height_mm'] or '-'} mm, "
+                          f"angle {row['contact_angle_deg'] or '-'} deg")
+            if film_height_mm is not None:
+                print(f"  film height:   {film_height_mm:.3f} ± {film_error_mm:.3f} mm")
+            if contact_angle_deg is not None:
+                angle_error = (f"{contact_angle_error_deg:.2f}"
+                               if contact_angle_error_deg is not None else "-")
+                print(f"  contact angle: {contact_angle_deg:.2f} ± {angle_error} deg")
+        raise SystemExit
+
+    # --------------------------------------------------------------------------
+    # 1. Load the experiment metadata
+    # --------------------------------------------------------------------------
+    if EXPERIMENT_DIR is None:
+        EXPERIMENT_DIR = pick_folder(
+            "film_reprocessing", title="Select experiment folder to reprocess")
+    experiment_dir = Path(EXPERIMENT_DIR)
+    metadata_path = experiment_dir / "metadata.json"
+    if not metadata_path.is_file():
+        raise FileNotFoundError(
+            f"No metadata.json in {experiment_dir}; select an experiment folder "
+            "(the one that contains run1/, run2/, ...).")
+    with metadata_path.open(encoding="utf-8") as file:
+        metadata = json.load(file)
+
+    # Use the scale the experiment was measured with, unless overridden above
+    scale_mm_per_px = SCALE_MM_PER_PX
+    if scale_mm_per_px is None:
+        scale_mm_per_px = metadata["configuration"]["devices"]["camera"]["scale_mm_per_px"]
+    print(f"Reprocessing films in {experiment_dir} "
+          f"with scale {scale_mm_per_px:.5f} mm/px")
+
+    # --------------------------------------------------------------------------
+    # 2. Remeasure every run (and test run) that has a film measurement
+    # --------------------------------------------------------------------------
+    # The same folders the summary plot reads: run/, run<N>/ and any test run.
+    # The CSV is in the run's tcm subfolder; older experiments have it in the run
+    # folder itself (the new CSVs are then written to the tcm subfolder)
+    csv_paths = sorted(experiment_dir.glob(f"*/{logger.TCM_SUBDIR}/film_measurement.csv"))
+    csv_paths += sorted(experiment_dir.glob("*/film_measurement.csv"))
+    if not csv_paths:
+        raise FileNotFoundError(
+            f"No film_measurement.csv found in the run folders of {experiment_dir} "
+            f"(nor in their {logger.TCM_SUBDIR} subfolders); is this a film-mode "
+            "experiment?")
+
+    for csv_path in csv_paths:
+        run_dir = (csv_path.parent.parent if csv_path.parent.name == logger.TCM_SUBDIR
+                   else csv_path.parent)
+
+        # Read the previous measurement for its image paths and time
+        with csv_path.open(newline="", encoding="utf-8") as file:
+            previous = next(csv.DictReader(file))
+
+        # Image paths may have been written on Windows (camera\image.tif)
+        background_path = run_dir.joinpath(
+            *PureWindowsPath(previous["background_image"]).parts)
+        # Older CSVs have a single original_image instead of a burst
+        film_names = (previous.get("original_images")
+                      or previous["original_image"]).split(";")
+        film_paths = [run_dir.joinpath(*PureWindowsPath(name).parts)
+                      for name in film_names]
+
+        # Measure the plate, then the film; this overwrites the run's CSV and
+        # processed image, keeping the original measurement time
+        print(f"\n{run_dir.name}: {len(film_paths)} image(s), {film_paths[0].name}")
+        plate_measurement = measure_plate_height(background_path)
+        try:
+            film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
+                run_dir, background_path, film_paths, plate_measurement,
+                scale_mm_per_px, roi=CONTACT_POINT_ROI, time=previous["time"])
+        except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+            print(f"Film measurement failed: {exc}")
+            continue
+
+        # Compare with the previous result
+        def show(value: str | float | None, fmt: str) -> str:
+            return "-" if value in (None, "") else format(float(value), fmt)
+        print(f"  film height (mm):     {show(previous['film_height_mm'], '.3f')} "
+              f"-> {show(film_height_mm, '.3f')} ± {show(film_error_mm, '.3f')}")
+        print(f"  contact angle (deg):  {show(previous['contact_angle_deg'], '.2f')} "
+              f"-> {show(contact_angle_deg, '.2f')} ± {show(contact_angle_error_deg, '.2f')}")
+
+    # --------------------------------------------------------------------------
+    # 3. Store the settings used in the metadata
+    # --------------------------------------------------------------------------
+    film_processing = metadata["runtime"].setdefault(
+        "processing", {}).setdefault("film_height", {})
+    film_processing.update({
+        "image_crop_left": IMAGE_CROP_LEFT,
+        "canny_thr1": CANNY_THR1,
+        "canny_thr2": CANNY_THR2,
+        "plate_height_crossing_tolerance_px": PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
+        "film_height_average_width_px": FILM_HEIGHT_AVERAGE_WIDTH_PX,
+        "contact_angle_fit_width_px": CONTACT_ANGLE_FIT_WIDTH_PX,
+        "contact_point_roi": list(CONTACT_POINT_ROI),
+        "plate_background_extension_px": PLATE_BACKGROUND_EXTENSION_PX,
+        "threshold_method":
+            "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
+        "scale_mm_per_px": scale_mm_per_px,
+        "reprocessed": timestamp_str(),
+    })
+    logger.write_run_metadata(experiment_dir, metadata)
+
+    # --------------------------------------------------------------------------
+    # 4. Redraw the summary plot
+    # --------------------------------------------------------------------------
+    plot_film_height_contact_angle(experiment_dir)
