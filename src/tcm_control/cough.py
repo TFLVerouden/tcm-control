@@ -572,7 +572,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # Create the folder for this run and direct its images there
                     if is_test_run:
-                        run_dir = output_dir / "test_run_after_tube_cleaning" if output_dir is not None else None
+                        run_dir = output_dir / "run0_test" if output_dir is not None else None
                         if run_dir is not None:
                             run_dir.mkdir()
                     else:
