@@ -28,14 +28,14 @@ if TYPE_CHECKING:
 IMAGE_CROP_LEFT = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
-PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 6  # Allowed vertical distance from plate.
+PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3  # Allowed vertical distance from plate.
 FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
 # Image coordinates: y_start, y_end, x_start, x_end.
 CONTACT_POINT_ROI = (256, -64, 15, 640)
 # Suppress differences near the dark background.
 PLATE_BACKGROUND_EXTENSION_PX = 0
 # Fit window extends this far right of contact.
-CONTACT_ANGLE_FIT_WIDTH_PX = 10
+CONTACT_ANGLE_FIT_WIDTH_PX = 12
 PLATE_STD_WARNING_PX = 2.0
 
 # Plate height and std (px), rim x/y, image shape, binarised background, and
@@ -788,11 +788,11 @@ if __name__ == "__main__":
     IMAGE_CROP_LEFT = 120
     CANNY_THR1 = 0
     CANNY_THR2 = 255
-    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 10
+    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3
     FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
     CONTACT_POINT_ROI = (256, -64, 15, 640)
     PLATE_BACKGROUND_EXTENSION_PX = 0
-    CONTACT_ANGLE_FIT_WIDTH_PX = 10
+    CONTACT_ANGLE_FIT_WIDTH_PX = 12
     PLATE_STD_WARNING_PX = 2.0
 
     if MODE not in ("experiment", "images"):
