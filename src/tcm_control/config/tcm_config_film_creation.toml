@@ -1,5 +1,5 @@
 [experiment]
-name             = "white_4-0mL_minus_3-0mL"
+name             = "new_orange_4-0mL_minus_3-0mL"
 mode             = "film"
 save_data        = true
 series_directory = "C:\\Data\\Tests\\261202_full_layer_tests"
@@ -47,6 +47,7 @@ fan_off_during_experiment        = true
         drying_valve_current_ma = 13.0
 
 [film]
+nr_film_images = 5 # optional; default: 5
 
     [film.layer]
     film_settling_time_s = 30
@@ -73,7 +74,7 @@ fan_off_during_experiment        = true
 
     [devices.camera]
     led_brightness     = 0.1
-    camera_exposure_us = 7500
+    camera_exposure_us = 16000
     roi                = [512, 0, 0, 0]
     flip               = "vertical"
     scale_mm_per_px    = 0.016089430575096462
