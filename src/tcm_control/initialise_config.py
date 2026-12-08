@@ -296,6 +296,9 @@ class CleanTubes(Settings):
 
 
 class Film(Settings):
+    nr_film_images: Annotated[int, Field(ge=1)] = setting(
+        "Number of film pictures taken right after each other; film height and "
+        "contact angle are averaged over them, with their spread as error.", default=5)
     layer: Layer = Field(default_factory=Layer)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
 
@@ -305,7 +308,7 @@ class PIV(Settings):
 
 
 class CameraInputs(Settings):
-    led_brightness: Positive | None = setting(
+    led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
         "Cough machine LED lamp brightness (between 0 and 1), default 1.0.", default=1.0)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
         "Camera exposure in microseconds.", default=4000)

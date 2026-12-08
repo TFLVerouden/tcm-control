@@ -33,7 +33,8 @@ def _read_run_csvs(
     """Return the (time, *columns) readings of the regular runs and test runs.
 
     Regular runs are in ``run`` or ``run<N>``; a test run is in any folder with
-    "test" in its name. Empty values become NaN, which Matplotlib skips.
+    "test" in its name. Empty values, and columns missing from older CSVs,
+    become NaN, which Matplotlib skips.
     """
     run_readings, test_readings = [], []
     for csv_path in experiment_dir.glob(f"*/{filename}"):
@@ -42,7 +43,7 @@ def _read_run_csvs(
             for row in csv.DictReader(file):
                 (test_readings if is_test else run_readings).append((
                     datetime.strptime(row["time"], TIMESTAMP_FORMAT),
-                    *(float(row[column] or "nan") for column in columns),
+                    *(float(row.get(column) or "nan") for column in columns),
                 ))
 
     # Sort by time, because run10 comes before run2 alphabetically
@@ -64,7 +65,8 @@ def _plot_two_quantities(
     """Plot two quantities in time on a left and a right y-axis and save the figure.
 
     ``series`` contains (legend label, marker style, readings), where a reading is
-    (time, left, right) or (time, left, right, left error). ``axes`` contains the
+    (time, left, right), optionally followed by the left error and the right
+    error. NaN errors are not drawn. ``axes`` contains the
     (label, color, ticks) of the left and right axis. Both axes need equally many
     ticks, so that the gridlines match.
     """
@@ -81,11 +83,12 @@ def _plot_two_quantities(
         for _, style, readings in series:
             ax.plot([reading[0] for reading in readings],
                     [reading[column] for reading in readings], color=color, **style)
-            # Error bars on the left quantity, if the readings contain an error
-            if column == 1 and len(readings[0]) == 4:
+            # Error bars, if the readings contain an error for this quantity
+            error_column = column + 2
+            if len(readings[0]) > error_column:
                 ax.errorbar([reading[0] for reading in readings],
-                            [reading[1] for reading in readings],
-                            yerr=[reading[3] for reading in readings],
+                            [reading[column] for reading in readings],
+                            yerr=[reading[error_column] for reading in readings],
                             fmt="none", ecolor=color, elinewidth=1.5, capsize=4)
         ax.set_ylabel(label, color=color)
         ax.tick_params(axis="y", labelcolor=color)
@@ -223,7 +226,8 @@ def plot_film_height_contact_angle(
     """Plot film height (left axis) and contact angle (right axis) in time.
 
     Uses ``film_measurement.csv`` of each run, and of the test run if there is one.
-    The error bars are the film-height error; the contact angle has no known error.
+    The error bars are the film-height and contact-angle errors over the picture
+    burst; older measurements without a contact-angle error have none.
     Saves ``film_height_contact_angle.pdf`` in ``experiment_dir``, or returns None
     without a figure when there is no successful film measurement.
     """
@@ -234,9 +238,10 @@ def plot_film_height_contact_angle(
     # --------------------------------------------------------------------------
     run_readings, test_readings = _read_run_csvs(
         experiment_dir, "film_measurement.csv",
-        ["film_height_mm", "contact_angle_deg", "film_height_error_mm"])
+        ["film_height_mm", "contact_angle_deg", "film_height_error_mm",
+         "contact_angle_error_deg"])
     if all(math.isnan(height) and math.isnan(angle)
-           for _, height, angle, _ in run_readings + test_readings):
+           for _, height, angle, *_ in run_readings + test_readings):
         print(f"No successful film measurements in {experiment_dir}, "
               "skipping the film height and contact angle plot.")
         return None
@@ -254,11 +259,11 @@ def plot_film_height_contact_angle(
     axis_ranges = []
     for column, min_step in ((1, 0.01), (2, 0.5)):
         values = _available_values(series, column)
-        # Make room for the error bars on the film height
-        if column == 1:
-            values += [height + sign * error
-                       for _, height, _, error in run_readings + test_readings
-                       for sign in (-1, 1) if not math.isnan(height + error)]
+        # Make room for the error bars (errors are in column + 2)
+        values += [reading[column] + sign * reading[column + 2]
+                   for reading in run_readings + test_readings
+                   for sign in (-1, 1)
+                   if not math.isnan(reading[column] + reading[column + 2])]
         for step in TICK_STEPS:
             # Round the range outwards to a whole number of tick steps
             first = math.floor(min(values) / step)

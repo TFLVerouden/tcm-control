@@ -82,6 +82,8 @@ fan_off_during_experiment = true  # optional; default: true
 
 [film]
 # Settings used in film mode.
+# Number of film pictures taken right after each other; film height and contact angle are averaged over them, with their spread as error.
+nr_film_images = 5  # optional; default: 5
 
     [film.layer]
     # Film settling time in seconds.

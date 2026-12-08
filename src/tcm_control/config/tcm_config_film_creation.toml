@@ -1,11 +1,11 @@
 [experiment]
-name             = "white_4-5mL_minus_3-5mL"
+name             = "new_orange_4-5mL_minus_3-6mL"
 mode             = "film"
 save_data        = true
 series_directory = "C:\\Data\\Tests\\261202_full_layer_tests"
 
 [run]
-nr_runs                          = 4
+nr_runs                          = 5
 multi_run_interval_s             = 0.0
 confirm_before_starting_next_run = false
 test_run                         = true
@@ -47,13 +47,14 @@ fan_off_during_experiment        = true
         drying_valve_current_ma = 13.0
 
 [film]
+nr_film_images = 5 # optional; default: 5
 
     [film.layer]
-    film_settling_time_s = 60
-    infuse_volume_ml     = 4.5
-    infuse_rate_ml_min   = 5
-    withdraw_volume_ml   = 3.5
-    withdraw_rate_ml_min = 2.5
+    film_settling_time_s = 30
+    infuse_volume_ml     = 4
+    infuse_rate_ml_min   = 20
+    withdraw_volume_ml   = 3
+    withdraw_rate_ml_min = 5
 
     [film.clean_tubes]
     volume_ml_layer        = ""
@@ -72,8 +73,8 @@ fan_off_during_experiment        = true
     syringe_force_percent = 100
 
     [devices.camera]
-    led_brightness     = 1.0
-    camera_exposure_us = 250
+    led_brightness     = 0.1
+    camera_exposure_us = 16000
     roi                = [512, 0, 0, 0]
     flip               = "vertical"
     scale_mm_per_px    = 0.016089430575096462
