@@ -1,11 +1,11 @@
 [experiment]
-name             = "new_orange_4-0mL_minus_3-0mL"
+name             = "new_orange_4-5mL_minus_3-6mL"
 mode             = "film"
 save_data        = true
 series_directory = "C:\\Data\\Tests\\261202_full_layer_tests"
 
 [run]
-nr_runs                          = 1
+nr_runs                          = 5
 multi_run_interval_s             = 0.0
 confirm_before_starting_next_run = false
 test_run                         = true
