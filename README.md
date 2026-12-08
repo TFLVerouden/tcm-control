@@ -174,9 +174,10 @@ mean per-picture rim error and the sample standard deviation of the heights
 (`film_height_std_mm`). With fewer than two successful pictures there is no
 spread, so the contact-angle error is empty and the height error is the rim
 error only. Images are binarised at
-their histogram minimum (`background_threshold` for the empty channel). The film
-image uses the lower of that and its own minimum (`film_threshold`), so a pixel
-counts as film only if it is darker in both senses: grey background features that
+their Otsu threshold (`background_threshold` for the empty channel), which
+separates the bright background from everything dark (plate face, plate body and
+film). The film image uses the lower of that and its own Otsu threshold
+(`film_threshold`), so a pixel counts as film only if it is darker in both senses: grey background features that
 are present in the empty channel cancel out, and so does a dimmer background.
 The per-picture height error combines plate and film-level standard deviations
 in quadrature; no height error includes camera scale uncertainty. Algorithm settings and detection
@@ -425,7 +426,7 @@ It overwrites each run's film CSVs and processed images (keeping the original
 measurement time; older single-picture runs are read too), updates `runtime.processing.film_height` in
 `metadata.json` (with a `reprocessed` timestamp) and redraws
 `film_height_contact_angle.pdf`. With `MODE = "images"` it instead measures
-bursts of loose test images from `src/tcm_control/test_images/` (`TEST_BURSTS`),
+bursts of loose test images from `control/test_images/` (`TEST_BURSTS`),
 writing the same CSVs and processed images per burst to `test_images/output/`.
 
 

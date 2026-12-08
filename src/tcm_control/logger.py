@@ -418,7 +418,7 @@ def build_run_metadata(
                     "plate_background_extension_px":
                         liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
                     "threshold_method":
-                        "skimage.filters.threshold_minimum; film uses the lower of the empty-channel and film-image thresholds",
+                        "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
                     "edge_detection": "OpenCV Canny on vertically flipped binary images",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",

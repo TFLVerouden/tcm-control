@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from skimage.filters import threshold_minimum
+from skimage.filters import threshold_otsu
 
 from tcm_control import logger
 from tcm_control.devices.camera import Camera, validate_roi
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from tcm_control.imaging import LayerPreview
 
 # Film-height detection settings. Adjust these values to match the camera image.
-# Tuned on the improved lighting of test_images/261207_*.tif (December 2026).
+# Tuned on the improved lighting of test_images/261208_*.tif (December 2026).
 IMAGE_CROP_LEFT = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
@@ -318,10 +318,11 @@ def measure_plate_height(
         raise RuntimeError(
             f"Failed to read captured image from: {background_path}"
         )
-    # Threshold at the histogram minimum of the empty channel. Film images use
-    # this same threshold, so background features (e.g. a grey ledge) are
-    # classified the same in both images and cancel in the subtraction.
-    threshold = float(threshold_minimum(original_background))
+    # Otsu's threshold separates the bright background from everything dark
+    # (plate face, plate body and film), even when the dark part has several
+    # grey levels. Film images use at most this threshold, so background
+    # features are classified the same in both images and cancel out.
+    threshold = float(threshold_otsu(original_background))
     binary_background = binarise_image(original_background, threshold)
     background = binary_background[::-1, :]
 
@@ -456,15 +457,10 @@ def measure_film_frame(
     extended_background = cv2.erode(binary_background, kernel)
     detection_error = None
     # Count a pixel as film only if it is darker than both the empty channel's
-    # and this image's own histogram-minimum threshold. The background one keeps
-    # grey background features (e.g. a ledge) out of the film; the own one keeps
-    # a background that is dimmer than in the empty channel out of the film.
-    # Without a clear histogram minimum, fall back to the background threshold
-    try:
-        film_threshold = min(threshold, float(
-            threshold_minimum(original_image)))
-    except RuntimeError:
-        film_threshold = threshold
+    # and this image's own Otsu threshold. The background one keeps grey
+    # background features (e.g. a ledge) out of the film; the own one keeps a
+    # background that is dimmer than in the empty channel out of the film.
+    film_threshold = min(threshold, float(threshold_otsu(original_image)))
     if details is not None:
         details["film_threshold"] = film_threshold
     binary_image = binarise_image(original_image, film_threshold)
@@ -775,11 +771,11 @@ if __name__ == "__main__":
     # Images mode: the empty channel, and bursts of film images by name. A
     # burst of one image gives no spread, so no contact-angle error; the glob
     # also picks up bursts saved as <name>_1.tif ... <name>_5.tif
-    TEST_IMAGE_DIR = Path(__file__).parent / "test_images"
-    TEST_EMPTY_CHANNEL = TEST_IMAGE_DIR / "261207_161856_empty_channel.tif"
+    TEST_IMAGE_DIR = Path(__file__).parents[2] / "test_images"  # control/test_images
+    TEST_EMPTY_CHANNEL = TEST_IMAGE_DIR / "261208_102849_empty_channel.tif"
     TEST_BURSTS = {
-        "thick_layer": sorted(TEST_IMAGE_DIR.glob("261207_162126_thick_layer*.tif")),
-        "thin_layer": sorted(TEST_IMAGE_DIR.glob("261207_162331_thin_layer*.tif")),
+        "final_film": sorted(TEST_IMAGE_DIR.glob("261208_*_final_film_*.tif")),
+        "after_withdrawal": sorted(TEST_IMAGE_DIR.glob("261208_*_film_after_withdrawal.tif")),
     }
     TEST_OUTPUT_DIR = TEST_IMAGE_DIR / "output"
 
@@ -812,7 +808,7 @@ if __name__ == "__main__":
         # import matplotlib.pyplot as plt
 
         # # Compare different thresholding methods
-        # img = cv2.imread(str(TEST_BURSTS["thin_layer"][0]))
+        # img = cv2.imread(str(TEST_BURSTS["final_film"][0]))
         # fig, ax = try_all_threshold(img, figsize=(10, 8), verbose=True)
         # plt.show()
 
@@ -935,7 +931,7 @@ if __name__ == "__main__":
         "contact_point_roi": list(CONTACT_POINT_ROI),
         "plate_background_extension_px": PLATE_BACKGROUND_EXTENSION_PX,
         "threshold_method":
-            "skimage.filters.threshold_minimum; film uses the lower of the empty-channel and film-image thresholds",
+            "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
         "scale_mm_per_px": scale_mm_per_px,
         "reprocessed": timestamp_str(),
     })
