@@ -27,6 +27,7 @@ from tcm_control.post_processing.spraytec_processing import (
     read_spraytec_averages,
 )
 from tcm_utils.file_dialogs import pick_folder
+from tcm_utils.io_utils import make_minimal_progress_bar
 from tcm_utils.plot_style import plot_binned_area, raise_axis_frame, set_grid, use_tcm_poster_style
 from tcm_utils.scientific_cmaps import get_color
 
@@ -404,12 +405,11 @@ def plot_size_distribution_curves(
     fig.tight_layout(w_pad=1.0)
     center_title_over_axes(ax, ax_over)
 
-    # Save and/or show the figure
+    # Save and/or show the figure (the callers report the saved plots)
     saved_path = None
     if output_path is not None:
         saved_path = Path(output_path)
         fig.savefig(saved_path)
-        print(f"Plot saved to {saved_path}")
     if show:
         plt.show()
     else:
@@ -433,9 +433,12 @@ def plot_size_distributions(
         print(f"No OPS or Spraytec data to compare in {run_dir}.")
         return None
     run_label = re.sub(r"^run(\d+)$", r"run \1", Path(run_dir).name)
-    return plot_size_distribution_curves(
+    saved_path = plot_size_distribution_curves(
         curves, bin_boundaries_um, f"Size distributions, {run_label}",
         output_path=output_path, show=show)
+    if saved_path is not None:
+        print(f"Plot saved to {saved_path}")
+    return saved_path
 
 
 def plot_experiment_size_distributions(
@@ -498,12 +501,20 @@ def plot_experiment_size_distributions(
     # Curves of all runs per instrument (label), for the medians below. Test runs
     # (a folder with "test" in its name) are left out of the medians
     curves_per_label: dict[str, list[dict]] = {}
-    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+    ops_dirs = natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}"))
+    # One progress bar for all plots, instead of a line per plot: one step per run
+    # folder, and one for the experiment folder (median of the runs)
+    progress = make_minimal_progress_bar(
+        total=len(ops_dirs) + 1, label="Saving size distributions",
+        unit_label="folders")
+    for ops_dir in ops_dirs:
         run_dir = ops_dir.parent
         curves = size_distribution_curves(
             run_dir, bin_boundaries_um, spraytec_averages.get(run_dir.name))
         if not curves:
-            print(f"No OPS or Spraytec data to compare in {run_dir}.")
+            # Printed above the bar, so it stays readable
+            progress.write(f"No OPS or Spraytec data to compare in {run_dir}.")
+            progress.update(1)
             continue
         run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
         saved.append(plot_size_distribution_curves(
@@ -512,6 +523,7 @@ def plot_experiment_size_distributions(
         if "test" not in run_dir.name:
             for curve in curves:
                 curves_per_label.setdefault(curve["label"], []).append(curve)
+        progress.update(1)
 
     # ------------------------------------------------------------------
     # 4. Median of each instrument over the runs, in the experiment folder
@@ -533,6 +545,9 @@ def plot_experiment_size_distributions(
             median_curves, bin_boundaries_um, "Size distributions, median of runs",
             output_path=experiment_dir / "size_distributions_all_runs.pdf",
             show=show))
+    progress.update(1)
+    progress.close()
+    print(f"{len(saved)} size distribution plots saved in {experiment_dir}")
     return saved
 
 
