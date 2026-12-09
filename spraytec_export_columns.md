@@ -2,6 +2,13 @@
 
 Ordered as `post_processing/spraytec_processing.py` handles them: first what goes into `metadata.json`, then the per-run background CSV, then the time-dependent variables, then the averages export, and finally the columns we ignore. In every export, `---` in a Value column means no value (stored as missing). Page numbers refer to the [Spraytec manual](https://github.com/TFLVerouden/tcm-hardware/blob/main/docs/peripherals/Malvern_SprayTec_manual.pdf).
 
+> [!WARNING]
+> **The size bins always hold the volume distribution (%).** This is so in every export (run exports and averages alike), also when the SOP reports number-based percentiles (Dn) and `distribution_type` says number. We checked this two ways:
+> - D[4,3] computed from the bins as volume fractions equals the exported `D[4][3](Value)`.
+> - Converting the bins to a number distribution, n_i ~ v_i / d_i³ (d_i the geometric bin centre), reproduces the exported Dn(10), Dn(50) and Dn(90).
+>
+> So only the percentiles follow the SOP's distribution type; for a number distribution, convert the bins yourself.
+
 ## 1. Spraytec settings → `metadata.json`, `runtime.devices.spraytec.software_settings`
 
 Stored once per experiment (from the first run; a warning is printed if the runs differ), in these groups. Also stored there: `distribution_type` (number or volume, from whether the percentile columns say Dn or Dv, see section 4).
