@@ -113,7 +113,8 @@ CV_COLOR = DISTRIBUTION_COLORS[1]
 DISTRIBUTION_KINDS = {"nr": "Number", "vol": "Volume"}
 SUMMARY_WEIGHTING = {"nr": "Number-weighted", "vol": "Cv-weighted"}
 # The same weightings within a sentence ("Cv" keeps its capital)
-WEIGHTING_IN_TEXT = {"Number-weighted": "number-weighted", "Cv-weighted": "Cv-weighted"}
+WEIGHTING_IN_TEXT = {"Number-weighted": "number-weighted",
+                     "Cv-weighted": "Cv-weighted"}
 
 # Pre-cough window (shaded) and arrival of the cough (vertical line) in time plots
 PRE_COUGH_COLOR = "#e8e8e8"
@@ -148,9 +149,12 @@ AVERAGE_AXES_RECT = tuple(np.divide((0.88, 0.75, 6.82, 3.55), FIGURE_SIZE * 2))
 # distribution in time also has its average as a side panel there
 TIME_FIGURE_SIZE = (9.45, 5)
 TIME_AXES_RECT = tuple(np.divide((0.88, 0.5, 5.76, 3.9), TIME_FIGURE_SIZE * 2))
-TIME_COLORBAR_RECT = tuple(np.divide((6.8, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
-TIME_SIDE_AXES_RECT = tuple(np.divide((6.9, 0.5, 1.35, 3.9), TIME_FIGURE_SIZE * 2))
-TIME_SIDE_COLORBAR_RECT = tuple(np.divide((8.4, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_COLORBAR_RECT = tuple(
+    np.divide((6.8, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_SIDE_AXES_RECT = tuple(
+    np.divide((6.9, 0.5, 1.35, 3.9), TIME_FIGURE_SIZE * 2))
+TIME_SIDE_COLORBAR_RECT = tuple(
+    np.divide((8.4, 0.5, 0.2, 3.9), TIME_FIGURE_SIZE * 2))
 
 # Peaks in the average distributions that do not set the y-range: bins above
 # PEAK_CUTOFF_PERCENT, and single-bin peaks (bins more than SINGLE_BIN_PEAK_FACTOR
@@ -453,7 +457,8 @@ def _jsonable(value):
 def _read_settings(row: pd.Series, dist_letter: str) -> dict:
     """Read the Spraytec settings from one row of an export, grouped as in
     SETTINGS_COLUMNS."""
-    settings = {"distribution_type": "number" if dist_letter == "n" else "volume"}
+    settings = {"distribution_type": "number" if dist_letter ==
+                "n" else "volume"}
     for group, columns in SETTINGS_COLUMNS.items():
         settings[group] = {key: convert(row[column])
                            for column, key, convert in columns}
@@ -755,7 +760,8 @@ def _plot_average_distributions(
         # Bins that are cut off at the top: their value in the colour of the curve
         for curve in curves:
             annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
-                                  obstacles=[other["values"] for other in curves],
+                                  obstacles=[other["values"]
+                                             for other in curves],
                                   linewidth=curve.get("linewidth", 2))
         log_path = log_dir / f"{path.stem}_log{path.suffix}"
         saved.append(_save(fig, log_path if log else path, show, tight=False))
@@ -841,7 +847,8 @@ def process_spraytec_experiment(
     # The scatter-data averages, one per run. Each is matched to the run whose
     # samples it was taken from: its time stamp is that of the run's last sample
     if averages_path is None:
-        averages_paths = list((experiment_dir / "spraytec").glob("*_averages.csv"))
+        averages_paths = list(
+            (experiment_dir / "spraytec").glob("*_averages.csv"))
         if len(averages_paths) != 1:
             raise FileNotFoundError(
                 f"Expected one Spraytec averages file (*_averages.csv) in "
@@ -866,7 +873,8 @@ def process_spraytec_experiment(
         # Share of the run's samples that went into the average: the Spraytec
         # software leaves out samples without a concentration (Cv = 0)
         info = run["scatter_average"]["info"]
-        info["nr_samples_percent"] = 100 * info["nr_samples"] / run["info"]["nr_samples"]
+        info["nr_samples_percent"] = 100 * \
+            info["nr_samples"] / run["info"]["nr_samples"]
         if not _same_settings(run["scatter_average"]["settings"], run["settings"]):
             print(f"WARNING: The Spraytec settings of the average of {run['name']} "
                   "differ from those of its export.")
@@ -972,7 +980,8 @@ def process_spraytec_experiment(
     experiment_averages = {kind: {} for kind in DISTRIBUTION_KINDS}
     for kind in DISTRIBUTION_KINDS:
         for tag in selection_texts:
-            tag_runs = [run for run in runs if run["averages"][kind][tag] is not None]
+            tag_runs = [run for run in runs if run["averages"]
+                        [kind][tag] is not None]
             if tag_runs:
                 experiment_averages[kind][tag] = _weighted_average(
                     np.concatenate([run["distributions"][kind][run["selections"][tag]]
@@ -1005,10 +1014,14 @@ def process_spraytec_experiment(
     # lightest (all samples). The Spraytec average is drawn in the colour of the
     # other quantity, so it differs in hue: red-brown among the blue distributions,
     # blue among the red-brown scattering
-    distribution_selection_colors = dict(zip(selection_texts, DISTRIBUTION_COLORS[::-1]))
-    scattering_selection_colors = dict(zip(selection_texts, SCATTERING_COLORS[::-1]))
-    scatter_distribution_style = {"color": SCATTERING_COLORS[1], "linewidth": 2.5}
-    scatter_scattering_style = {"color": DISTRIBUTION_COLORS[1], "linewidth": 2.5}
+    distribution_selection_colors = dict(
+        zip(selection_texts, DISTRIBUTION_COLORS[::-1]))
+    scattering_selection_colors = dict(
+        zip(selection_texts, SCATTERING_COLORS[::-1]))
+    scatter_distribution_style = {
+        "color": SCATTERING_COLORS[1], "linewidth": 2.5}
+    scatter_scattering_style = {
+        "color": DISTRIBUTION_COLORS[1], "linewidth": 2.5}
 
     # --------------------------------------------------------------------------
     # 3. Values per run
@@ -1069,7 +1082,8 @@ def process_spraytec_experiment(
     else:
         with metadata_path.open(encoding="utf-8") as file:
             metadata = json.load(file)
-        spraytec_meta = metadata["runtime"]["devices"].setdefault("spraytec", {})
+        spraytec_meta = metadata["runtime"]["devices"].setdefault(
+            "spraytec", {})
         spraytec_meta["software_settings"] = _jsonable(settings)
         spraytec_meta["processing"] = {
             "transmission_threshold_percent": TRANSMISSION_THRESHOLD_PERCENT,
@@ -1131,7 +1145,8 @@ def process_spraytec_experiment(
                               max(np.nanmax(summed_scattering),
                                   max(run["summed_light_background"] for run in runs))),
         "distribution_max": {
-            kind: float(max(np.nanmax(run["distributions"][kind]) for run in runs))
+            kind: float(
+                max(np.nanmax(run["distributions"][kind]) for run in runs))
             for kind in DISTRIBUTION_KINDS},
         "average_scattering": (np.nanmin(average_scattering[average_scattering > 0]),
                                np.nanmax(average_scattering)),
@@ -1199,7 +1214,8 @@ def process_spraytec_experiment(
             ax.set_xlim(0.5, NR_DETECTORS + 0.5)
             ax.xaxis.set_major_locator(MultipleLocator(5))
             ax.set_xlabel("Detector")
-            ax.set_ylabel(f"{kind.capitalize()} background\n(scattering units)")
+            ax.set_ylabel(
+                f"{kind.capitalize()} background\n(scattering units)")
             _set_title(ax, f"{kind.capitalize()} background ({runs_text})",
                        f"Detector 0: {row['detector_0']:g}, monitor: {row['monitor']:g}")
             set_grid(ax)
@@ -1384,7 +1400,8 @@ def process_spraytec_experiment(
             ax_side = fig.add_axes(TIME_SIDE_AXES_RECT, sharey=ax)
             ax_side.barh(run["bin_edges_um"][:-1], np.nan_to_num(scatter_distribution),
                          height=np.diff(run["bin_edges_um"]), align="edge",
-                         color=DISTRIBUTION_CMAP(distribution_norm(scatter_distribution)),
+                         color=DISTRIBUTION_CMAP(
+                             distribution_norm(scatter_distribution)),
                          linewidth=0, zorder=3)
             ax_side.stairs(scatter_distribution, run["bin_edges_um"],
                            orientation="horizontal", color=DISTRIBUTION_COLORS[-1],
@@ -1395,8 +1412,10 @@ def process_spraytec_experiment(
                 intervals=(2, 3))[0]
             ax_side.set_xlim(side_ticks[0], side_ticks[-1])
             ax_side.xaxis.set_major_locator(FixedLocator(side_ticks))
-            append_unit_to_last_ticklabel(ax_side, axis="x", unit="%", space=False)
-            ax_side.tick_params(axis="y", which="both", left=False, labelleft=False)
+            append_unit_to_last_ticklabel(
+                ax_side, axis="x", unit="%", space=False)
+            ax_side.tick_params(axis="y", which="both",
+                                left=False, labelleft=False)
             set_grid(ax_side, mode="both")
             # Values of cut-off bars: beside the bar in its outline colour, or in
             # the bar in white on the dark bars and dark on the light ones
@@ -1431,9 +1450,12 @@ def process_spraytec_experiment(
                 [{"values": scatter_distribution, "color": "#000000"}],
                 run["bin_edges_um"], ylabel,
                 f"Average {dist_name.lower()} distribution ({run['label']})",
-                scatter_samples_text([run]), limits["average_distribution_max"][kind],
-                [Line2D([], [], color="#000000", linewidth=2, label=scatter_label)],
-                own_dir / f"spraytec_distr_{kind}_avg_scatter.pdf", log_dir, show,
+                scatter_samples_text(
+                    [run]), limits["average_distribution_max"][kind],
+                [Line2D([], [], color="#000000",
+                        linewidth=2, label=scatter_label)],
+                own_dir /
+                f"spraytec_distr_{kind}_avg_scatter.pdf", log_dir, show,
                 log_only=True)
 
             # Comparison of the four ways to average: the scatter-averaged
@@ -1442,15 +1464,18 @@ def process_spraytec_experiment(
             # The Spraytec average is drawn last, on top, but listed first in the
             # legend
             curves = []
-            handles = [Line2D([], [], **scatter_distribution_style, label=scatter_label)]
+            handles = [
+                Line2D([], [], **scatter_distribution_style, label=scatter_label)]
             for tag, averages in run["averages"][kind].items():
                 if averages is None:
                     continue
                 color = distribution_selection_colors[tag]
-                curves.append({"values": averages[SUMMARY_WEIGHTING[kind]], "color": color})
+                curves.append(
+                    {"values": averages[SUMMARY_WEIGHTING[kind]], "color": color})
                 handles.append(Line2D([], [], color=color, linewidth=2,
                                       label=f"{selection_labels[tag]} ({nr_selected[tag]})"))
-            curves.append({"values": scatter_distribution, **scatter_distribution_style})
+            curves.append({"values": scatter_distribution,
+                          **scatter_distribution_style})
             saved += _plot_average_distributions(
                 curves, run["bin_edges_um"], ylabel,
                 f"Average {dist_name.lower()} distributions compared ({run['label']})",
@@ -1579,7 +1604,8 @@ def process_spraytec_experiment(
                 ax.yaxis.set_major_locator(
                     FixedLocator([tick for tick in peak if tick >= bottom]))
             else:
-                ax.plot(middles, quantity["medians"], color=color, **median_style)
+                ax.plot(middles, quantity["medians"],
+                        color=color, **median_style)
                 ax.plot(middles, quantity["scatter"], color=color,
                         **scatter_average_style)
                 _apply_ticks(ax, zoom)
@@ -1593,11 +1619,13 @@ def process_spraytec_experiment(
         Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
         Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
                **median_style),
-        Line2D([], [], color="#444444", label=scatter_label, **scatter_average_style),
+        Line2D([], [], color="#444444", label=scatter_label,
+               **scatter_average_style),
     ], loc="upper left")
 
     # Only the lower panel has the time axis (the upper one has no tick marks either)
-    ax_peak.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
+    ax_peak.tick_params(axis="x", which="both",
+                        bottom=False, labelbottom=False)
     _style_clock_axis(ax_zoom, [run["start"] for run in runs])
     _set_title(ax_peak, "Spraytec obscuration and volume concentration in time")
     # Panels close together, but separate
@@ -1704,8 +1732,10 @@ def process_spraytec_experiment(
 
         # Own averages, per selection
         for tag, experiment_average in experiment_averages[kind].items():
-            tag_runs = [run for run in runs if run["averages"][kind][tag] is not None]
-            nr_samples = sum(int(run["selections"][tag].sum()) for run in tag_runs)
+            tag_runs = [run for run in runs if run["averages"]
+                        [kind][tag] is not None]
+            nr_samples = sum(int(run["selections"][tag].sum())
+                             for run in tag_runs)
             samples_text = (f"All {nr_samples} samples" if tag == "all"
                             else f"{nr_samples} samples, {selection_texts[tag]}")
             colors, area_alpha, run_handles = run_areas(tag_runs)
@@ -1719,7 +1749,8 @@ def process_spraytec_experiment(
                 samples_text, y_max,
                 run_handles + [Line2D([], [], color="#000000", linewidth=2,
                                       label="All (pooled)")],
-                experiment_own_dir / f"spraytec_distr_{kind}_avg_all_runs_{tag}.pdf",
+                experiment_own_dir /
+                f"spraytec_distr_{kind}_avg_all_runs_{tag}.pdf",
                 experiment_log_dir, show)
 
         # The Spraytec averages
@@ -1749,7 +1780,8 @@ def process_spraytec_experiment(
             curves.append({"values": experiment_average, "color": color})
             handles.append(Line2D([], [], color=color, linewidth=2,
                                   label=f"{selection_labels[tag]} ({nr_samples}), pooled"))
-        curves.append({"values": scatter_average_median[kind], **scatter_distribution_style})
+        curves.append(
+            {"values": scatter_average_median[kind], **scatter_distribution_style})
         saved += _plot_average_distributions(
             curves, runs[0]["bin_edges_um"], ylabel,
             f"Average {dist_name.lower()} distributions compared, all runs",
@@ -1775,7 +1807,8 @@ def process_spraytec_experiment(
         for window, style in (("pre_cough", RUN_STYLE), ("post_cough", post_style)):
             means = np.array([run[window][f"{key}_mean"] for run in runs])
             stds = np.array([run[window][f"{key}_std"] for run in runs])
-            ax.errorbar(starts, means, yerr=stds, color=color, capsize=4, **style)
+            ax.errorbar(starts, means, yerr=stds,
+                        color=color, capsize=4, **style)
             lows.append(np.nanmin(means - stds))
             highs.append(np.nanmax(means + stds))
         ax.set_ylabel(label, color=color)
@@ -1810,7 +1843,8 @@ def process_spraytec_experiment(
     _set_title(ax, "Arrival time of the cough",
                f"First sample after {PRE_COUGH_WINDOW_S * 1000:g} ms with summed "
                f"scattering > pre-cough mean + {ARRIVAL_NR_STD:g} std")
-    saved.append(_save(fig, output_dir / "spraytec_cough_arrival_time.pdf", show))
+    saved.append(
+        _save(fig, output_dir / "spraytec_cough_arrival_time.pdf", show))
 
     # ----- 8e. Scatter-averaged values of all runs ---------------------------
     # The value of the averaged scattering with the range (min to max) of the
@@ -1818,7 +1852,8 @@ def process_spraytec_experiment(
     # and fit residual
     fig, axes = plt.subplots(4, 1, figsize=(FIGURE_SIZE[0], FIGURE_SIZE[0]),
                              sharex=True)
-    derived = [run["scatter_average"]["info"]["derived_parameters"] for run in runs]
+    derived = [run["scatter_average"]["info"]["derived_parameters"]
+               for run in runs]
     # Obscuration is 100% minus the transmission, so its range runs from the
     # largest to the smallest transmission
     obscuration = {"value": [100 - d["transmission_percent"]["value"] for d in derived],
@@ -1831,7 +1866,8 @@ def process_spraytec_experiment(
             (axes[3], {stat: [d["residual_percent"][stat] for d in derived]
                        for stat in ("value", "min", "max")}, "Residual (%)",
              FIT_COLORS[1])):
-        values, low, high = (np.array(parameter[stat]) for stat in ("value", "min", "max"))
+        values, low, high = (np.array(parameter[stat])
+                             for stat in ("value", "min", "max"))
         # The range as a bar of its own (centred between min and max), and the
         # value on top: the value of the averaged scattering can lie outside the
         # range of the samples (averaging removes noise, so for example the fit
@@ -1857,7 +1893,6 @@ def process_spraytec_experiment(
     saved.append(
         _save(fig, output_dir / "spraytec_scatter_averages_in_time.pdf", show))
 
-
     return saved
 
 
@@ -1865,6 +1900,7 @@ if __name__ == "__main__":
     # While developing, write everything to a separate (git-ignored) folder so the
     # example data stays clean. Set to None to write into the experiment folder
     TEST_OUTPUT_ROOT = Path(__file__).resolve().parents[3] / "test_output"
+    TEST_OUTPUT_ROOT = None
 
     experiment_dir = pick_folder(key="spraytec_experiment_dir",
                                  title="Select experiment folder")

@@ -365,7 +365,8 @@ def plot_size_distribution_curves(
                              label=curve["label"]))
     style_diameter_axis(ax, list(edges))
     # Headroom above the highest bin, so the legend never covers the data
-    ax.set_ylim(0, LEGEND_HEADROOM * max(curve["density"].max() for curve in curves))
+    ax.set_ylim(0, LEGEND_HEADROOM *
+                max(curve["density"].max() for curve in curves))
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
     # Title above the left subplot, centred over both after the layout (below)
     ax.set_title(title)
@@ -384,7 +385,8 @@ def plot_size_distribution_curves(
     top = 10.0 ** (math.floor(math.log10(positive.max())) + 1)
     ax_over.set_yscale("log")
     ax_over.set_ylim(bottom, top)
-    ax_over.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax_over.yaxis.set_major_formatter(
+        FuncFormatter(lambda value, _: f"{value:g}"))
     ax_over.yaxis.set_minor_formatter(NullFormatter())
     bar_edges = np.linspace(0.1, 0.9, len(curves) + 1)
     for i, curve in enumerate(curves):
@@ -428,7 +430,8 @@ def plot_size_distributions(
     """Compare the number size distributions of all OPS units of a run with each
     other, and with the Spraytec when ``spraytec_average`` is given; see
     ``size_distribution_curves``."""
-    curves = size_distribution_curves(run_dir, bin_boundaries_um, spraytec_average)
+    curves = size_distribution_curves(
+        run_dir, bin_boundaries_um, spraytec_average)
     if not curves:
         print(f"No OPS or Spraytec data to compare in {run_dir}.")
         return None
@@ -544,4 +547,4 @@ if __name__ == "__main__":
                                  title="Select experiment folder")
     if experiment_dir is None:
         raise SystemExit("No experiment folder selected.")
-    plot_experiment_size_distributions(experiment_dir, show=True)
+    plot_experiment_size_distributions(experiment_dir, show=False)
