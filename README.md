@@ -349,7 +349,10 @@ OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Sprayte
 has the blue of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
 `plot_experiment_size_distributions()` for an experiment without the averages in
-its `spraytec` folder. Device identity, settings,
+its `spraytec` folder. If the run folders have Spraytec exports but `metadata.json`
+has no Spraytec runs (the Spraytec processing failed or was not run), a warning is
+printed and the plots are made without the Spraytec; run `spraytec_processing.py`
+and then `ops_processing.py` again. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
 the data set it also logs to its own memory (for example `TEST_012`), so a file
@@ -374,7 +377,9 @@ After the Spraytec exports are saved in the run folders, `cough.py` runs
 directly to select an experiment folder and process it again; while it is being
 developed, its `__main__` block writes into `test_output/<experiment>` (git-ignored)
 instead of the experiment folder. If processing fails at the end of an experiment, a
-warning is printed and the experiment still finishes.
+warning is printed and the experiment still finishes. The run information is written
+to `metadata.json` before any plot is made, so a failing plot does not keep the
+Spraytec out of the OPS comparison (see below).
 
 Each run export (`run<N>/spraytec/spraytec_<timestamp>.csv`) has one row per sample
 (1 ms). A warning is printed if a file holds more than one `Lot Value` or `Event`,
@@ -494,7 +499,9 @@ they need not add up to 100%), and `averaged_distributions/spraytec_distr_<nr|vo
 compares that median with the pooled own averages of the three selections.
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering, the share of samples used, the Cv and the fit residual,
-with the range (min to max) of the samples used as error bars. The value and (Average) columns of the export
+with the range (min to max) of the samples used as a separate bar. The value can lie
+outside that range: averaging removes noise, so the fit residual of the averaged
+scattering, for example, can be lower than that of every sample. The value and (Average) columns of the export
 are those of the averaged scattering; (Std), (Min) and (Max) are over the samples
 used. The averaged transmission is that of the averaged detector-0 signal, not the
 mean transmission of the samples.

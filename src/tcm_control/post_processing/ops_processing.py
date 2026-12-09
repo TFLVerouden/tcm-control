@@ -469,6 +469,13 @@ def plot_experiment_size_distributions(
     # 2. The Spraytec's scatter-data average of each run
     # ------------------------------------------------------------------
     spraytec_averages = {}
+    if not spraytec_runs and list(experiment_dir.glob("*/spraytec/*.csv")):
+        # Spraytec exports in the run folders, but not processed into the metadata
+        # (for example because the Spraytec processing failed)
+        print("WARNING: This experiment has Spraytec exports, but metadata.json has "
+              "no Spraytec runs, so the size distributions are plotted without the "
+              "Spraytec. Run post_processing/spraytec_processing.py on this "
+              "experiment folder first, then this again.")
     if spraytec_runs:
         if averages_path is None:
             found = list((experiment_dir / "spraytec").glob("*_averages.csv"))

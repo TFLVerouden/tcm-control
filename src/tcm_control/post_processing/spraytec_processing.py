@@ -1011,7 +1011,80 @@ def process_spraytec_experiment(
     scatter_scattering_style = {"color": DISTRIBUTION_COLORS[1], "linewidth": 2.5}
 
     # --------------------------------------------------------------------------
-    # 3. Ranges shared by all runs
+    # 3. Values per run
+    # --------------------------------------------------------------------------
+    for run in runs:
+        i_min_t = int(np.nanargmin(run["transmission"]))
+        i_max_cv = int(np.nanargmax(run["cv_ppm"]))
+        selected = run["selections"][threshold_tag]
+        run["info"].update({
+            "min_transmission_percent": run["transmission"][i_min_t],
+            "time_of_min_transmission_s": run["time_s"][i_min_t],
+            "max_cv_ppm": run["cv_ppm"][i_max_cv],
+            "time_of_max_cv_s": run["time_s"][i_max_cv],
+            "nr_samples_below_transmission_threshold": int(selected.sum()),
+            "nr_samples_above_light_background":
+                int(run["selections"]["filter_bg"].sum()),
+            "summed_light_background": run["summed_light_background"],
+            # Arrival of the cough (NaN when the spray is not seen) and the values
+            # before it
+            "arrival_time_s": run["arrival_s"],
+            "pre_cough": run["pre_cough"],
+            "post_cough": run["post_cough"],
+            # Medians of the samples that see the spray (NaN without such samples)
+            "median_obscuration_percent":
+                np.median(100 - run["transmission"][selected]
+                          ) if selected.any() else np.nan,
+            "median_cv_ppm":
+                np.median(run["cv_ppm"][selected]
+                          ) if selected.any() else np.nan,
+            # The scatter-data average of the Spraytec software: the samples used
+            # and the derived parameters (value of the averaged scattering; std,
+            # min and max over the samples used)
+            "scatter_average": run["scatter_average"]["info"],
+        })
+
+    # --------------------------------------------------------------------------
+    # 4. Settings and run information in metadata.json
+    # --------------------------------------------------------------------------
+    # Written before the plots, so that a failing plot does not lose the values
+    # that the OPS comparison (ops_processing.py) reads from the metadata.
+    # The settings should be equal for all runs; report any that differ
+    settings = runs[0]["settings"]
+    for run in runs[1:]:
+        different = [group for group in settings if run["settings"]
+                     [group] != settings[group]]
+        if different:
+            print(f"WARNING: Spraytec settings in {run['name']} differ from "
+                  f"{runs[0]['name']} ({', '.join(different)}); the settings of "
+                  f"{runs[0]['name']} are stored in metadata.json.")
+
+    metadata_path = output_dir / "metadata.json"
+    if output_dir != experiment_dir and (experiment_dir / "metadata.json").exists():
+        shutil.copy2(experiment_dir / "metadata.json", metadata_path)
+    if not metadata_path.exists():
+        # Without metadata.json the plots are still made
+        print(f"WARNING: No metadata.json in {output_dir}, so the Spraytec settings "
+              "are not stored.")
+    else:
+        with metadata_path.open(encoding="utf-8") as file:
+            metadata = json.load(file)
+        spraytec_meta = metadata["runtime"]["devices"].setdefault("spraytec", {})
+        spraytec_meta["software_settings"] = _jsonable(settings)
+        spraytec_meta["processing"] = {
+            "transmission_threshold_percent": TRANSMISSION_THRESHOLD_PERCENT,
+            "pre_cough_window_s": PRE_COUGH_WINDOW_S,
+            "post_cough_window_s": POST_COUGH_WINDOW_S,
+            "arrival_nr_std": ARRIVAL_NR_STD,
+            "scatter_averages_csv": averages_path.name,
+            "scatter_averaging": SCATTER_AVERAGING_METHOD}
+        spraytec_meta["runs"] = _jsonable(
+            {run["name"]: run["info"] for run in runs})
+        write_run_metadata(output_dir, metadata,
+                           title="Metadata with Spraytec settings")
+
+    # --------------------------------------------------------------------------
+    # 5. Ranges shared by all runs
     # --------------------------------------------------------------------------
     def span(key: str) -> tuple[float, float]:
         return (float(min(np.nanmin(run[key]) for run in runs)),
@@ -1092,7 +1165,7 @@ def process_spraytec_experiment(
     use_tcm_poster_style()
 
     # --------------------------------------------------------------------------
-    # 4. Backgrounds, in the experiment's spraytec folder
+    # 6. Backgrounds, in the experiment's spraytec folder
     # --------------------------------------------------------------------------
     # One table with the backgrounds of all runs
     background_table = pd.concat([run["background"] for run in runs],
@@ -1137,7 +1210,7 @@ def process_spraytec_experiment(
                 show))
 
     # --------------------------------------------------------------------------
-    # 5. Plots per run
+    # 7. Plots per run
     # --------------------------------------------------------------------------
     for run in runs:
         out_dir = run["out_dir"]
@@ -1148,7 +1221,7 @@ def process_spraytec_experiment(
         time_edges = np.concatenate(
             [[time_s[0] - run["duration_s"][0]], time_s])
 
-        # ----- 5a. Transmission and Cv (run folder) ---------------------------
+        # ----- 7a. Transmission and Cv (run folder) ---------------------------
         fig, ax_t, ax_cv = _two_axis_time_figure(
             run, limits,
             ("Transmission (%)", TRANSMISSION_COLOR, ticks["transmission"]),
@@ -1172,7 +1245,7 @@ def process_spraytec_experiment(
         saved.append(
             _save(fig, out_dir / "spraytec_transmission_cv.pdf", show, tight=False))
 
-        # ----- 5b. Residual and detector range --------------------------------
+        # ----- 7b. Residual and detector range --------------------------------
         fig, ax_r, ax_d = _two_axis_time_figure(
             run, limits,
             ("Residual (%)", FIT_COLORS[1], ticks["residual"]),
@@ -1187,7 +1260,7 @@ def process_spraytec_experiment(
         saved.append(
             _save(fig, out_dir / "spraytec_residual_detectors.pdf", show, tight=False))
 
-        # ----- 5c. Percentiles and moments ------------------------------------
+        # ----- 7c. Percentiles and moments ------------------------------------
         fig, ax = _time_figure()
         for (label, values), color in zip(run["percentiles"].items(),
                                           DISTRIBUTION_COLORS):
@@ -1208,7 +1281,7 @@ def process_spraytec_experiment(
         saved.append(
             _save(fig, meta_dir / "spraytec_percentiles_moments.pdf", show, tight=False))
 
-        # ----- 5d. Fraction below 10 µm and span ------------------------------
+        # ----- 7d. Fraction below 10 µm and span ------------------------------
         fig, ax_b, ax_s = _two_axis_time_figure(
             run, limits,
             (f"{run['below_10_label']} (%)",
@@ -1222,7 +1295,7 @@ def process_spraytec_experiment(
         saved.append(
             _save(fig, meta_dir / "spraytec_below_10um_span.pdf", show, tight=False))
 
-        # ----- 5e. Scattering in time -----------------------------------------
+        # ----- 7e. Scattering in time -----------------------------------------
         # One column per sample; detectors or size bins upwards. The colour bar
         # sits in its own axes, so the plot area keeps its place, and runs up to
         # a round value: the next power of ten for the scattering
@@ -1270,7 +1343,7 @@ def process_spraytec_experiment(
             _save(fig, meta_dir / "spraytec_summed_scattering_in_time.pdf", show,
                   tight=False))
 
-        # ----- 5f. Distributions in time and their averages -------------------
+        # ----- 7f. Distributions in time and their averages -------------------
         # The number and the volume distribution, each in time (run folder) with
         # the Spraytec average beside it, and averaged per selection of samples.
         # The averages and their comparison go in a subfolder of the run's spraytec
@@ -1385,7 +1458,7 @@ def process_spraytec_experiment(
                 "brackets", limits["average_distribution_max"][kind], handles,
                 own_dir / f"spraytec_distr_{kind}_avg.pdf", log_dir, show)
 
-        # ----- 5g. Average scattering, one plot per selection of samples ------
+        # ----- 7g. Average scattering, one plot per selection of samples ------
         detector_edges = np.arange(0.5, NR_DETECTORS + 1)
         for tag, averages in run["average_scattering"].items():
             if averages is None:
@@ -1441,43 +1514,9 @@ def process_spraytec_experiment(
             fig, own_dir / "spraytec_average_scattering.pdf", show))
 
     # --------------------------------------------------------------------------
-    # 6. Values per run
+    # 8. Plots of all runs together, in the experiment folder
     # --------------------------------------------------------------------------
-    for run in runs:
-        i_min_t = int(np.nanargmin(run["transmission"]))
-        i_max_cv = int(np.nanargmax(run["cv_ppm"]))
-        selected = run["selections"][threshold_tag]
-        run["info"].update({
-            "min_transmission_percent": run["transmission"][i_min_t],
-            "time_of_min_transmission_s": run["time_s"][i_min_t],
-            "max_cv_ppm": run["cv_ppm"][i_max_cv],
-            "time_of_max_cv_s": run["time_s"][i_max_cv],
-            "nr_samples_below_transmission_threshold": int(selected.sum()),
-            "nr_samples_above_light_background":
-                int(run["selections"]["filter_bg"].sum()),
-            "summed_light_background": run["summed_light_background"],
-            # Arrival of the cough (NaN when the spray is not seen) and the values
-            # before it
-            "arrival_time_s": run["arrival_s"],
-            "pre_cough": run["pre_cough"],
-            "post_cough": run["post_cough"],
-            # Medians of the samples that see the spray (NaN without such samples)
-            "median_obscuration_percent":
-                np.median(100 - run["transmission"][selected]
-                          ) if selected.any() else np.nan,
-            "median_cv_ppm":
-                np.median(run["cv_ppm"][selected]
-                          ) if selected.any() else np.nan,
-            # The scatter-data average of the Spraytec software: the samples used
-            # and the derived parameters (value of the averaged scattering; std,
-            # min and max over the samples used)
-            "scatter_average": run["scatter_average"]["info"],
-        })
-
-    # --------------------------------------------------------------------------
-    # 7. Plots of all runs together, in the experiment folder
-    # --------------------------------------------------------------------------
-    # ----- 7a. Obscuration and Cv of each run, in experiment time ------------
+    # ----- 8a. Obscuration and Cv of each run, in experiment time ------------
     # Peaks (connected), medians and scatter-averaged values per run, in two
     # panels: the upper one covers the peaks, the lower one zooms in on the medians
     # and scatter-averaged values. Obscuration is 100% minus the transmission
@@ -1574,7 +1613,7 @@ def process_spraytec_experiment(
     saved.append(
         _save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show, tight=False))
 
-    # ----- 7b. Obscuration in time of all runs ------------------------------
+    # ----- 8b. Obscuration in time of all runs ------------------------------
     threshold_obscuration = 100 - TRANSMISSION_THRESHOLD_PERCENT
     run_colors = _run_shades(SCATTERING_CMAP, len(runs))
     # With many runs, they are overlaid in one colour and share one legend entry
@@ -1635,7 +1674,7 @@ def process_spraytec_experiment(
     saved.append(
         _save(fig, output_dir / "spraytec_obscuration_all_runs.pdf", show))
 
-    # ----- 7c. Average distributions of all runs ----------------------------
+    # ----- 8c. Average distributions of all runs ----------------------------
     # For the number and the volume distribution. Per selection: each run as a
     # transparent area, and the pooled average of all selected samples of all runs
     # (not the mean of the run averages) as a black line. The Spraytec averages: each
@@ -1719,7 +1758,7 @@ def process_spraytec_experiment(
             experiment_own_dir / f"spraytec_distr_{kind}_avg_all_runs.pdf",
             experiment_log_dir, show)
 
-    # ----- 7d. Pre- and post-cough values of all runs ------------------------
+    # ----- 8d. Pre- and post-cough values of all runs ------------------------
     # Mean and standard deviation (error bars) of the first (pre-cough) and last
     # (post-cough) samples of each run, to see drift of the laser, background or
     # windows during the experiment, and what the cough leaves behind
@@ -1773,10 +1812,10 @@ def process_spraytec_experiment(
                f"scattering > pre-cough mean + {ARRIVAL_NR_STD:g} std")
     saved.append(_save(fig, output_dir / "spraytec_cough_arrival_time.pdf", show))
 
-    # ----- 7e. Scatter-averaged values of all runs ---------------------------
+    # ----- 8e. Scatter-averaged values of all runs ---------------------------
     # The value of the averaged scattering with the range (min to max) of the
-    # samples used as error bars: obscuration, share of the samples used, Cv and
-    # fit residual
+    # samples used as a separate bar: obscuration, share of the samples used, Cv
+    # and fit residual
     fig, axes = plt.subplots(4, 1, figsize=(FIGURE_SIZE[0], FIGURE_SIZE[0]),
                              sharex=True)
     derived = [run["scatter_average"]["info"]["derived_parameters"] for run in runs]
@@ -1793,10 +1832,16 @@ def process_spraytec_experiment(
                        for stat in ("value", "min", "max")}, "Residual (%)",
              FIT_COLORS[1])):
         values, low, high = (np.array(parameter[stat]) for stat in ("value", "min", "max"))
-        ax.errorbar(starts, values, yerr=[values - low, high - values], color=color,
-                    capsize=4, **RUN_STYLE)
+        # The range as a bar of its own (centred between min and max), and the
+        # value on top: the value of the averaged scattering can lie outside the
+        # range of the samples (averaging removes noise, so for example the fit
+        # residual of the average can be lower than that of every sample)
+        ax.errorbar(starts, (low + high) / 2, yerr=(high - low) / 2, fmt="none",
+                    ecolor=color, elinewidth=1.5, capsize=4)
+        ax.plot(starts, values, color=color, **RUN_STYLE)
         ax.set_ylabel(label, color=color)
-        _round_out_to_ticks(ax, np.nanmin(low), np.nanmax(high))
+        _round_out_to_ticks(ax, np.nanmin(np.fmin(low, values)),
+                            np.nanmax(np.fmax(high, values)))
         set_grid(ax)
     samples_percent = [run["scatter_average"]["info"]["nr_samples_percent"]
                        for run in runs]
@@ -1808,45 +1853,10 @@ def process_spraytec_experiment(
     _style_clock_axis(axes[3], starts)
     fig.align_ylabels(axes)
     _set_title(axes[0], "Spraytec scatter-averaged values per run",
-               "Error bars: range (min to max) of the samples used")
+               "Bars: range (min to max) of the samples used")
     saved.append(
         _save(fig, output_dir / "spraytec_scatter_averages_in_time.pdf", show))
 
-    # --------------------------------------------------------------------------
-    # 8. Settings and run information in metadata.json
-    # --------------------------------------------------------------------------
-    # The settings should be equal for all runs; report any that differ
-    settings = runs[0]["settings"]
-    for run in runs[1:]:
-        different = [group for group in settings if run["settings"]
-                     [group] != settings[group]]
-        if different:
-            print(f"WARNING: Spraytec settings in {run['name']} differ from "
-                  f"{runs[0]['name']} ({', '.join(different)}); the settings of "
-                  f"{runs[0]['name']} are stored in metadata.json.")
-
-    metadata_path = output_dir / "metadata.json"
-    if output_dir != experiment_dir and (experiment_dir / "metadata.json").exists():
-        shutil.copy2(experiment_dir / "metadata.json", metadata_path)
-    if not metadata_path.exists():
-        print(f"WARNING: No metadata.json in {output_dir}, so the Spraytec settings "
-              "are not stored.")
-        return saved
-    with metadata_path.open(encoding="utf-8") as file:
-        metadata = json.load(file)
-    spraytec_meta = metadata["runtime"]["devices"].setdefault("spraytec", {})
-    spraytec_meta["software_settings"] = _jsonable(settings)
-    spraytec_meta["processing"] = {
-        "transmission_threshold_percent": TRANSMISSION_THRESHOLD_PERCENT,
-        "pre_cough_window_s": PRE_COUGH_WINDOW_S,
-        "post_cough_window_s": POST_COUGH_WINDOW_S,
-        "arrival_nr_std": ARRIVAL_NR_STD,
-        "scatter_averages_csv": averages_path.name,
-        "scatter_averaging": SCATTER_AVERAGING_METHOD}
-    spraytec_meta["runs"] = _jsonable(
-        {run["name"]: run["info"] for run in runs})
-    write_run_metadata(output_dir, metadata,
-                       title="Metadata with Spraytec settings")
 
     return saved
 
