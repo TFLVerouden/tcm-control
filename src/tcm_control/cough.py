@@ -148,10 +148,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
         latest_experiment_name = logger.latest_experiment_display_name(
             series_directory)
-        experiment_prompt = "Enter experiment name"
+        experiment_prompt = "Type an experiment name"
         if latest_experiment_name is not None:
             experiment_prompt = (
-                "Enter experiment name "
+                "Type an experiment name "
                 f"(latest in series: {latest_experiment_name})"
             )
     else:
@@ -163,11 +163,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     if save_data:
         experiment_name = config["experiment"]["name"]
         if experiment_name is None:
-            prompt = experiment_prompt or "Enter experiment name"
+            prompt = experiment_prompt or "Type an experiment name"
             experiment_name = prompt_input(
-                f"{prompt} (optional; press ENTER to skip): ",
+                f"{prompt} and press ENTER, or press ENTER to skip...",
                 value_type="string",
-            ).strip() or None
+                allow_empty=True,
+            )
     else:
         experiment_name = None
     config["experiment"]["name"] = experiment_name
@@ -281,7 +282,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 ))
                 # Ask for the position when the config leaves it empty
                 ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
-                    f"Describe the {ops_name} position and press ENTER: ", value_type="string"
+                    f"Type a description of the {ops_name} position and press ENTER...",
+                    value_type="string"
                 )
 
         # Set up Spraytec and position if enabled
@@ -333,8 +335,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 'or type "n" if this was not checked...',
                 default=True)
 
-            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter Spraytec laser intensity (%): ",
-                                                    value_type="float", min_value=0, max_value=100)
+            spraytec_laser_intensity = prompt_input(
+                f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, then type "
+                "the Spraytec laser intensity in % and press ENTER...",
+                value_type="float", min_value=0, max_value=100)
             log_laser_intensity(time_start, spraytec_laser_intensity)
 
             wait_for_enter(

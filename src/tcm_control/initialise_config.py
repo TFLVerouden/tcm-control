@@ -248,7 +248,7 @@ def _prompt_syringe_profile(syringe: Syringe, contexts: set[str]) -> None:
             f"gang {profile['gang']}, force {profile['force_percent']:g}%"
         )
     selection = prompt_input(
-        "Profile number (fills only unspecified syringe settings): ",
+        "Type the profile number (fills only unspecified syringe settings) and press ENTER...",
         value_type="int", min_value=1, max_value=len(profile_items),
     )
     profile = profile_items[selection - 1][1]
@@ -484,7 +484,7 @@ def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> N
             if description:
                 description = description[0].lower() + description[1:]
             text = prompt_input(
-                f'Specify {description} ("config.{path}"): ',
+                f'Type {description} ("config.{path}") and press ENTER...',
                 value_type="string")
             candidate: Any = text
             if name == "bin_boundaries_um":

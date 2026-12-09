@@ -81,7 +81,7 @@ def resolve_ip_address(name: str) -> str:
     # Use the stored address, or ask until a valid one is entered and save it
     while True:
         address = (stored or prompt_input(
-            f"Enter the IP address of {name} and press ENTER: ",
+            f"Type the IP address of {name} and press ENTER...",
             value_type="string")).strip()
         try:
             ipaddress.ip_address(address)

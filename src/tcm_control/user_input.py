@@ -86,23 +86,23 @@ def set_spraytec_pos(
         print("Set the cough machine stage to the desired position and read off the x/y values")
         if x_ruler_mm is None:
             x_ruler_mm = prompt_input(
-                "  x: from cough machine stage ruler (along-airflow) [mm]: ",
+                "Type x from the cough machine stage ruler (along-airflow) in mm and press ENTER...",
                 value_type="float",
                 min_value=0.0,
                 max_value=1000.0,
             )
         if y_ruler_mm is None:
             y_ruler_mm = prompt_input(
-                "  y: from cough machine stage ruler (cross-airflow) [mm]: ",
+                "Type y from the cough machine stage ruler (cross-airflow) in mm and press ENTER...",
                 value_type="float",
                 min_value=2.0,
                 max_value=200.0,
             )
 
     if spraytec_target_z_mm is None:
-        print("Enter the desired measurement height z in mm; the lift will be moved automatically")
+        print("Choose the Spraytec measurement height z; the lift will be moved automatically")
         spraytec_target_z_mm = prompt_input(
-            "  z: target Spraytec height [mm]: ",
+            "Type the target Spraytec height z in mm and press ENTER...",
             value_type="float",
         )
 
