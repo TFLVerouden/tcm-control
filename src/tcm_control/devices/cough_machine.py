@@ -694,7 +694,7 @@ class CoughMachine(PoFSerialDevice):
     ) -> None:
         """Wait for the MCU `FINISHED` event that marks end of dataset execution."""
         self._wait_for_line("FINISHED", timeout=timeout_s, echo=echo)
-        print("Cough completed")
+        print("Cough completed. Gezondheid!")
 
     def receive_run_log(
         self,
@@ -875,7 +875,7 @@ class CoughMachine(PoFSerialDevice):
             on_detected=handle_detection,
         )
 
-        print("Cough completed")
+        print("Cough completed. Gezondheid!")
         if not save_logs:
             return []
         saved_paths = self._save_run_logs(
