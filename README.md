@@ -211,7 +211,8 @@ trigger marks, average scatter data, concentration-weighted) and to export the
 averages as text into the `averages` folder beside the append file. The newest
 `.txt` file saved there after the experiment started is copied to
 `spraytec/<experiment>_averages.csv` (converted to UTF-8); if none is found you can
-look again or skip, but the Spraytec processing needs this file. Only then is the
+look again or skip (the Spraytec processing then leaves out the scatter-averaged
+results, see below). Only then is the
 SMEA copied, so it contains the export and the averages. Before the SOP is started, you are asked to
 confirm that the Spraytec windows are clean or indicate that this has not been
 checked. Source and copied paths are recorded in metadata. SMEA files larger than 100 MB
@@ -400,11 +401,28 @@ distribution in time at a round tick (100% if the data come close), the scatteri
 at a power of ten. Percentages are written with the % sign against the number
 (0.5%), unlike other units.
 
-The scatter-data averages (`spraytec/<experiment>_averages.csv`, see above) are
-required: without them, processing stops with an error. To process an experiment
-without them in the experiment folder, the `__main__` block asks for the export (the
-original `.txt` also works), or pass `averages_path` to
-`process_spraytec_experiment`. The file has the same columns as the run exports,
+The scatter-data averages are read from `spraytec/<experiment>_averages.csv` (see
+above). For an experiment without them in the experiment folder, the `__main__`
+block asks for the export (the original `.txt` also works), or pass `averages_path`
+to `process_spraytec_experiment`. Without any averages export (when the Spraytec
+software failed to make it, or you cancel the file dialog), a warning is printed and
+everything else is processed:
+- the plots that show only the scatter-averaged results are left out
+  (`spraytec_distr_<nr|vol>_avg_scatter_log.pdf`,
+  `spraytec_average_scattering_scatter.pdf`,
+  `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf` and
+  `spraytec_scatter_averages_in_time.pdf`);
+- the side panel of `spraytec_distr_<nr|vol>_in_time.pdf` shows the run's own
+  average of the `filter_obsc` samples instead, with the summary weighting (empty
+  when the run has no such samples), as its subtitle says;
+- the comparisons show only the own averages, with "no Spraytec average" in their
+  subtitle, and `spraytec_obscuration_cv_in_time.pdf` has no open circles;
+- `scatter_average` of each run and `scatter_averages_csv` in the metadata are
+  `null`.
+
+To add the averages later, copy the export into the experiment's `spraytec` folder
+as `<experiment>_averages.csv` and process the experiment again. More than one
+`*_averages.csv` there is an error. The file has the same columns as the run exports,
 with one row per run. Each row is matched to the run whose first and last sample
 enclose its time stamp (it carries the time of the run's last sample); a run without
 exactly one average is an error. The settings in the averages are compared with those

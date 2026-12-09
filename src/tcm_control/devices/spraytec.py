@@ -200,7 +200,8 @@ class Spraytec:
                   "started.")
             if not prompt_yes_no(
                     "Look again? (press ENTER for yes, or type 'n' to skip the "
-                    "averages; the Spraytec processing then fails)", default=True):
+                    "averages; the Spraytec processing then leaves out the "
+                    "scatter-averaged results)", default=True):
                 return None
         source = new_files[-1]
         if len(new_files) > 1:
