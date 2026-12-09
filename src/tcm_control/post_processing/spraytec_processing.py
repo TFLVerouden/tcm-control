@@ -45,6 +45,7 @@ from natsort import natsorted
 from tcm_control.logger import write_run_metadata
 from tcm_control.post_processing.metadata_summary_plots import RUN_STYLE
 from tcm_utils.file_dialogs import pick_file, pick_folder
+from tcm_utils.io_utils import make_minimal_progress_bar
 from tcm_utils.plot_style import (
     annotate_cut_off_bins,
     append_unit_to_last_ticklabel,
@@ -420,7 +421,6 @@ def _save(fig, path: Path, show: bool, tight: bool = True) -> Path:
     if tight:
         fig.tight_layout()
     fig.savefig(path)
-    print(f"Plot saved to {path}")
     if show:
         plt.show()
     else:
@@ -1189,6 +1189,11 @@ def process_spraytec_experiment(
     background_table.to_csv(background_path)
     print(f"Backgrounds saved to {background_path}")
 
+    # One progress bar for all plots, instead of a line per plot: one step per run
+    # folder, and one for the experiment folder (backgrounds and all runs together)
+    progress = make_minimal_progress_bar(
+        total=len(runs) + 1, label="Saving Spraytec plots", unit_label="folders")
+
     # The Spraytec measures the background once at the start of the SOP, so all
     # runs usually share it: then plot it once, otherwise once per run
     same_background = all(run["background"].equals(runs[0]["background"])
@@ -1537,6 +1542,7 @@ def process_spraytec_experiment(
             "Own averages unweighted, number of samples in brackets")
         saved.append(_save(
             fig, own_dir / "spraytec_average_scattering.pdf", show))
+        progress.update(1)
 
     # --------------------------------------------------------------------------
     # 8. Plots of all runs together, in the experiment folder
@@ -1892,6 +1898,10 @@ def process_spraytec_experiment(
                "Bars: range (min to max) of the samples used")
     saved.append(
         _save(fig, output_dir / "spraytec_scatter_averages_in_time.pdf", show))
+
+    progress.update(1)
+    progress.close()
+    print(f"{len(saved)} Spraytec plots saved in {output_dir}")
 
     return saved
 

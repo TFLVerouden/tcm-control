@@ -3,7 +3,8 @@
 Each run folder holds the OPS data in its ``ops`` subfolder (``ops<N>.csv`` and
 ``ops<N>_accumulated.pdf``). After the experiment, ``plot_experiment_size_distributions``
 compares all OPS units with the Spraytec in ``size_distributions.pdf`` in each
-run folder.
+run folder, and ``plot_experiment_ops_counts`` plots the counts in time of all runs
+in ``ops_counts_all_runs.pdf`` in the experiment folder.
 """
 
 import csv
@@ -24,10 +25,15 @@ from natsort import natsorted
 from tcm_control.devices.ops import DO_NOT_TRUST_ABOVE_UM
 from tcm_control.post_processing.spraytec_processing import (
     DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
+    MAX_RUNS_IN_COLOUR,
+    OVERLAY_LINE_ALPHA,
     read_spraytec_averages,
 )
 from tcm_utils.file_dialogs import pick_folder
-from tcm_utils.plot_style import plot_binned_area, raise_axis_frame, set_grid, use_tcm_poster_style
+from tcm_utils.io_utils import make_minimal_progress_bar
+from tcm_utils.plot_style import (
+    plot_binned_area, raise_axis_frame, set_grid, set_title_with_subtitle,
+    use_tcm_poster_style)
 from tcm_utils.scientific_cmaps import get_color
 
 BIN_COLUMNS = [f"bin_{i}_count" for i in range(1, 17)]
@@ -213,6 +219,24 @@ def plot_accumulated_ops_size_distribution(
     return saved_path
 
 
+def read_counts_in_time(ops_csv: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Return the time since the trigger and the total count over all bins of
+    every sample in an ``ops<N>.csv`` file from the ops folder of a run."""
+    with Path(ops_csv).open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    if not rows:
+        raise ValueError(f"No OPS samples in {ops_csv}")
+    if "time_since_trigger_s" not in rows[0]:
+        raise ValueError(
+            f"No 'time_since_trigger_s' column in {ops_csv}. "
+            "Use an ops<N>.csv file from the ops folder of a run.")
+    # Sum the counts of all bins for every sample
+    time_s = np.array([float(row["time_since_trigger_s"]) for row in rows])
+    total_counts = np.array([sum(float(row[column]) for column in BIN_COLUMNS)
+                             for row in rows])
+    return time_s, total_counts
+
+
 def plot_ops_counts_in_time(
     ops_csvs: Path | list[Path],
     *,
@@ -235,19 +259,7 @@ def plot_ops_counts_in_time(
 
     # Plot one line per OPS file, in the colour of that OPS
     for i, ops_csv in enumerate(map(Path, ops_csvs)):
-        with ops_csv.open(newline="") as file:
-            rows = list(csv.DictReader(file))
-        if not rows:
-            raise ValueError(f"No OPS samples in {ops_csv}")
-        if "time_since_trigger_s" not in rows[0]:
-            raise ValueError(
-                f"No 'time_since_trigger_s' column in {ops_csv}. "
-                "Use an ops<N>.csv file from the ops folder of a run.")
-
-        # Sum the counts of all bins for every sample
-        time_s = [float(row["time_since_trigger_s"]) for row in rows]
-        total_counts = [sum(float(row[column]) for column in BIN_COLUMNS)
-                        for row in rows]
+        time_s, total_counts = read_counts_in_time(ops_csv)
         ax.plot(time_s, total_counts, linestyle="-", marker="o", linewidth=2,
                 color=ops_color(ops_csv.stem), label=format_ops_name(ops_csv.stem))
 
@@ -406,12 +418,11 @@ def plot_size_distribution_curves(
     fig.tight_layout(w_pad=1.0)
     center_title_over_axes(ax, ax_over)
 
-    # Save and/or show the figure
+    # Save and/or show the figure (the callers report the saved plots)
     saved_path = None
     if output_path is not None:
         saved_path = Path(output_path)
         fig.savefig(saved_path)
-        print(f"Plot saved to {saved_path}")
     if show:
         plt.show()
     else:
@@ -436,9 +447,12 @@ def plot_size_distributions(
         print(f"No OPS or Spraytec data to compare in {run_dir}.")
         return None
     run_label = re.sub(r"^run(\d+)$", r"run \1", Path(run_dir).name)
-    return plot_size_distribution_curves(
+    saved_path = plot_size_distribution_curves(
         curves, bin_boundaries_um, f"Size distributions, {run_label}",
         output_path=output_path, show=show)
+    if saved_path is not None:
+        print(f"Plot saved to {saved_path}")
+    return saved_path
 
 
 def plot_experiment_size_distributions(
@@ -501,12 +515,20 @@ def plot_experiment_size_distributions(
     # Curves of all runs per instrument (label), for the medians below. Test runs
     # (a folder with "test" in its name) are left out of the medians
     curves_per_label: dict[str, list[dict]] = {}
-    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+    ops_dirs = natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}"))
+    # One progress bar for all plots, instead of a line per plot: one step per run
+    # folder, and one for the experiment folder (median of the runs)
+    progress = make_minimal_progress_bar(
+        total=len(ops_dirs) + 1, label="Saving size distributions",
+        unit_label="folders")
+    for ops_dir in ops_dirs:
         run_dir = ops_dir.parent
         curves = size_distribution_curves(
             run_dir, bin_boundaries_um, spraytec_averages.get(run_dir.name))
         if not curves:
-            print(f"No OPS or Spraytec data to compare in {run_dir}.")
+            # Printed above the bar, so it stays readable
+            progress.write(f"No OPS or Spraytec data to compare in {run_dir}.")
+            progress.update(1)
             continue
         run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
         saved.append(plot_size_distribution_curves(
@@ -515,6 +537,7 @@ def plot_experiment_size_distributions(
         if "test" not in run_dir.name:
             for curve in curves:
                 curves_per_label.setdefault(curve["label"], []).append(curve)
+        progress.update(1)
 
     # ------------------------------------------------------------------
     # 4. Median of each instrument over the runs, in the experiment folder
@@ -536,7 +559,114 @@ def plot_experiment_size_distributions(
             median_curves, bin_boundaries_um, "Size distributions, median of runs",
             output_path=experiment_dir / "size_distributions_all_runs.pdf",
             show=show))
+    progress.update(1)
+    progress.close()
+    print(f"{len(saved)} size distribution plots saved in {experiment_dir}")
     return saved
+
+
+def plot_experiment_ops_counts(experiment_dir: Path, *, show: bool = False) -> Path | None:
+    """Plot the total count per sample in time of all runs in
+    ``ops_counts_all_runs.pdf`` in the experiment folder, one panel per OPS unit,
+    with the median of the runs per time step.
+
+    Like the Spraytec obscuration of all runs: with more than MAX_RUNS_IN_COLOUR
+    runs, the runs are overlaid in one colour. Test runs (a folder with "test" in
+    its name) are drawn but left out of the median.
+    """
+    experiment_dir = Path(experiment_dir)
+
+    # ------------------------------------------------------------------
+    # 1. Total counts in time of every run, per OPS unit
+    # ------------------------------------------------------------------
+    runs_per_ops: dict[str, list[dict]] = {}
+    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+        run_dir = ops_dir.parent
+        # Only the ops<N>.csv files, not other CSVs in the folder
+        for ops_csv in natsorted(ops_dir.glob("ops*.csv")):
+            if not re.fullmatch(r"ops\d+", ops_csv.stem):
+                continue
+            time_s, total_counts = read_counts_in_time(ops_csv)
+            runs_per_ops.setdefault(ops_csv.stem, []).append(
+                {"name": run_dir.name, "time_s": time_s, "counts": total_counts})
+    if not runs_per_ops:
+        print(f"No OPS data in the run folders of {experiment_dir}.")
+        return None
+
+    # ------------------------------------------------------------------
+    # 2. One panel per OPS unit, sharing the time axis
+    # ------------------------------------------------------------------
+    use_tcm_poster_style()
+    fig, axes = plt.subplots(len(runs_per_ops), 1, sharex=True, squeeze=False,
+                             figsize=(8, 1.5 + 3.5 * len(runs_per_ops)))
+    axes = axes[:, 0]
+    for ax, (ops_name, runs) in zip(axes, runs_per_ops.items()):
+        color = ops_color(ops_name)
+
+        # Runs: with many runs overlaid in one colour with one legend entry,
+        # otherwise from light (first run) to the full OPS colour (last run)
+        overlay = len(runs) > MAX_RUNS_IN_COLOUR
+        if overlay:
+            run_colors = [color] * len(runs)
+        else:
+            run_colors = [np.array(to_rgb(color)) * (1 - f) + f
+                          for f in np.linspace(0.6, 0, len(runs))]
+        for i, (run, run_color) in enumerate(zip(runs, run_colors)):
+            label = re.sub(r"^run(\d+)$", r"Run \1", run["name"])
+            if overlay:
+                label = f"Individual runs ({len(runs)})" if i == 0 else "_nolegend_"
+            ax.plot(run["time_s"], run["counts"], color=run_color, linewidth=1.5,
+                    alpha=OVERLAY_LINE_ALPHA if overlay else 1, label=label)
+
+        # Median per time step. The OPS samples once per second, at a different
+        # fraction of a second in each run, so the samples are grouped by the
+        # whole second in which they end; the median is drawn at their mean time
+        median_runs = [run for run in runs if "test" not in run["name"]]
+        if median_runs:
+            times = np.concatenate([run["time_s"] for run in median_runs])
+            counts = np.concatenate([run["counts"] for run in median_runs])
+            steps = np.ceil(times)
+            median_time = [times[steps == step].mean()
+                           for step in np.unique(steps)]
+            median_counts = [np.median(counts[steps == step])
+                             for step in np.unique(steps)]
+            # On top of the runs
+            ax.plot(median_time, median_counts, color="#444444", linewidth=2.5,
+                    zorder=3, label=f"Median ({len(median_runs)} run"
+                    f"{'s' if len(median_runs) > 1 else ''})")
+
+        # Valve opening: t = 0 is the trigger, as in ops_counts_in_time.pdf
+        ax.axvline(0, color="#000000", linestyle="--", linewidth=2)
+
+        # Start at zero counts, as in ops_counts_in_time.pdf, with room for the
+        # legend at the top
+        highest = max(np.nanmax(run["counts"]) for run in runs)
+        ax.set_ylim(0, LEGEND_HEADROOM * highest if highest > 0 else 5)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.set_ylabel(f"{format_ops_name(ops_name)}\ncounts per sample")
+        set_grid(ax)
+        legend = ax.legend(loc="upper center", ncol=3)
+        if overlay:
+            for line in legend.get_lines():
+                line.set_alpha(1)
+
+    axes[-1].set_xlabel("Time since trigger (s)")
+    set_title_with_subtitle(axes[0], "OPS counts of all runs",
+                            "Total over all bins; median of the runs per second")
+    fig.align_ylabels(axes)
+    fig.tight_layout()
+
+    # ------------------------------------------------------------------
+    # 3. Save and/or show the figure
+    # ------------------------------------------------------------------
+    saved_path = experiment_dir / "ops_counts_all_runs.pdf"
+    fig.savefig(saved_path)
+    print(f"Plot saved to {saved_path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return saved_path
 
 
 if __name__ == "__main__":
@@ -548,3 +678,4 @@ if __name__ == "__main__":
     if experiment_dir is None:
         raise SystemExit("No experiment folder selected.")
     plot_experiment_size_distributions(experiment_dir, show=False)
+    plot_experiment_ops_counts(experiment_dir, show=False)

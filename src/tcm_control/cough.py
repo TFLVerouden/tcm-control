@@ -24,6 +24,7 @@ from tcm_control.post_processing.run_log_processing import plot_run_log, plot_co
 from tcm_control.post_processing.ops_processing import (
     format_ops_name,
     plot_accumulated_ops_size_distribution,
+    plot_experiment_ops_counts,
     plot_experiment_size_distributions,
 )
 from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
@@ -1087,6 +1088,13 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     plot_experiment_size_distributions(output_dir)
                 except Exception as exc:
                     print(f"WARNING: Size distribution comparison failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
+                # The OPS counts in time of all runs together
+                try:
+                    plot_experiment_ops_counts(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: OPS counts plot of all runs failed: {exc}. "
                           "Run post_processing/ops_processing.py on this "
                           "experiment folder to try again.")
 
