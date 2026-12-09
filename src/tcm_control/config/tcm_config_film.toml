@@ -5,7 +5,7 @@ save_data = true
 series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" 
 
 [run]
-nr_runs = 10  
+nr_runs = 12
 multi_run_interval_s = 0.0  
 confirm_before_starting_next_run = false  
 test_run = true
