@@ -5,7 +5,7 @@ from typing import Optional, TYPE_CHECKING
 
 from tcm_control import logger
 from tcm_control.devices.vertical_stage import DEFAULT_POLL_INTERVAL_S, DEFAULT_TIMEOUT_S, DEFAULT_TOLERANCE_MM
-from tcm_utils.io_utils import prompt_input, prompt_yes_no, wait_with_progress
+from tcm_utils.io_utils import prompt_input, wait_for_enter, wait_with_progress
 
 if TYPE_CHECKING:
     from tcm_control.devices.vertical_stage import VerticalStage
@@ -13,20 +13,15 @@ if TYPE_CHECKING:
 
 def ask_start_confirmation(experiment_name: Optional[str],
                            confirm_before_starting_run: bool = True) -> None:
-    """Ask the user to confirm experiment start."""
+    """Ask the user to confirm experiment start (only Ctrl+C cancels)."""
     if not confirm_before_starting_run:
         return
     if experiment_name:
-        prompt = f"Press ENTER to start experiment \"{experiment_name}\"..."
+        prompt = (f"Press ENTER to start experiment \"{experiment_name}\" "
+                  "or press Ctrl+C to cancel...")
     else:
-        prompt = "Press ENTER to start experiment..."
-    result = prompt_yes_no(
-        prompt, default=True
-    )
-
-    if not result:
-        print("Aborted.")
-        raise SystemExit(1)
+        prompt = "Press ENTER to start the experiment or press Ctrl+C to cancel..."
+    wait_for_enter(prompt)
 
 
 def wait_or_confirm_next_run(
@@ -44,9 +39,9 @@ def wait_or_confirm_next_run(
         )
 
     if confirm_before_starting_next_run:
-        prompt_yes_no(
-            f"Press ENTER to continue with run {next_run_number}/{nr_runs}...",
-            default=True,
+        wait_for_enter(
+            f"Press ENTER to continue with run {next_run_number}/{nr_runs} "
+            "or press Ctrl+C to cancel..."
         )
 
 

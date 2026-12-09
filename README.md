@@ -262,7 +262,7 @@ grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
 0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
 pixels changed (default 0.0001, so 0.01 %), the channel is approved without the
 window or the question. Otherwise, and in the first run, which has no reference
-yet, a double beep sounds and you are asked as before. The changed fraction is
+yet, a two-tone beep sounds and you are asked as before. The changed fraction is
 printed each time, so you can tune both thresholds. Each cleaning is recorded in
 `metadata.json` under `runtime.channel_cleaning`, with the `run` (`"test"` for
 the film test run), the number of `attempts`, whether it was `auto_approved`,

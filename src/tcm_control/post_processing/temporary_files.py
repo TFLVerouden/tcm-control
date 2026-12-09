@@ -26,7 +26,7 @@ def remove_temporary_files(temp_dirs: list[Path]) -> None:
 
     # Deleting cannot be undone, so pressing ENTER keeps the files
     if not prompt_yes_no(
-        "Delete all these temporary files? (press ENTER to keep, type 'y' to delete)",
+        'Press ENTER to keep these temporary files or type "y" to delete them...',
         default=False,
     ):
         print("Temporary files kept.")

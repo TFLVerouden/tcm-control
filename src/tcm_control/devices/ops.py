@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from tcm_utils.file_dialogs import read_repo_config_value, write_repo_config_value
-from tcm_utils.io_utils import prompt_input
+from tcm_utils.io_utils import prompt_input, wait_for_enter
 from tcm_utils.time_utils import timestamp_str
 
 from tcm_control.devices.base_serial import CONNECTIONS_FILENAME
@@ -144,13 +144,13 @@ class OpticalParticleSizer:
                     (self.ip, port), timeout_s)
                 break
             except OSError as exc:
-                answer = input(
+                answer = wait_for_enter(
                     f"{name} not reachable at {self.ip}:{port} ({exc}). Check "
                     "that it is turned on and connected to the network, and "
                     "that no other programme (e.g. TSI software) is connected "
-                    "to it.\nPress ENTER to retry, type a new IP address, or "
-                    "press Ctrl+C to abort: "
-                ).strip()
+                    "to it.\nPress ENTER to retry, type a new IP address "
+                    "or press Ctrl+C to cancel..."
+                )
                 if not answer:
                     continue
 

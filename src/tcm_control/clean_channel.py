@@ -17,7 +17,7 @@ from tcm_control.devices.cough_machine import (
     DEFAULT_SETTLE_TOLERANCE_BAR, DEFAULT_SETTLE_POLL_INTERVAL_S,
 )
 from tcm_utils.io_utils import (
-    beep, countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
+    countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
 )
 
 if TYPE_CHECKING:
@@ -62,8 +62,8 @@ def clean_channel(
     compared with the reference. Pixels whose blurred grey level differs by
     more than `pixel_threshold` count as changed; if at most
     `max_changed_fraction` of the pixels changed, the channel is approved
-    without asking. Otherwise the operator is asked as usual, after a double
-    beep.
+    without asking. Otherwise the operator is asked as usual, after the
+    two-tone prompt beep.
 
     Returns a dict with the number of cleaning `attempts`, whether the last
     one was `auto_approved`, and the last `changed_pixel_fraction` (None
@@ -130,11 +130,10 @@ def clean_channel(
                 cv2.resizeWindow(window, width, height)
                 cv2.waitKey(1)
             if redo_on_request:
-                # Double beep to call the operator for a manual check
-                beep(500, 100)
-                beep(500, 100)
+                # Ask the operator for a manual check (the prompt beeps)
                 clean = prompt_yes_no(
-                    "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
+                    'Press ENTER to confirm the channel is clean '
+                    'or type "n" to clean it again...',
                     default=True,
                 )
             else:

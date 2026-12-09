@@ -91,9 +91,8 @@ def cleanup_on_interrupt(*, ask_before_delete_output_dir: bool = False) -> None:
         output_dir_full = _ACTIVE_OUTPUT_DIR.resolve()
         if ask_before_delete_output_dir:
             delete_output_dir = prompt_yes_no(
-                "Remove created experiment directory? "
-                f"{output_dir_full} "
-                "(press ENTER to cancel, type 'y' to delete)",
+                f'Press ENTER to keep the experiment directory {output_dir_full} '
+                'or type "y" to delete it...',
                 default=False,
             )
         else:

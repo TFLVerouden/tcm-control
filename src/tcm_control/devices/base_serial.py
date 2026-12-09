@@ -9,6 +9,7 @@ from tcm_utils.file_dialogs import (
     read_repo_config_value,
     write_repo_config_value,
 )
+from tcm_utils.io_utils import wait_for_enter
 
 CONNECTIONS_FILENAME = "connections.ini"
 COM_PORTS_SECTION = "com_ports"
@@ -72,11 +73,11 @@ class PoFSerialDevice(SerialDevice):
                 break
 
             # Device not found: ask the user to fix the cause, then retry
-            input(
+            wait_for_enter(
                 f"Serial device {self.name} ({self.long_name}) not found. "
                 "Check that it is plugged in and turned on, and that no other "
                 "programme (e.g. a serial monitor) is using its port.\n"
-                "Press ENTER to retry, or Ctrl+C to abort..."
+                "Press ENTER to retry or press Ctrl+C to cancel..."
             )
 
         # Drain any boot/session leftovers before issuing new commands.

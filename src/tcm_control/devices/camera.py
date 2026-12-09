@@ -9,6 +9,7 @@ import tifffile
 from ximea import xiapi
 from tcm_control.devices import CoughMachine
 from tcm_utils.file_dialogs import pick_folder
+from tcm_utils.io_utils import wait_for_enter
 from tcm_utils.time_utils import timestamp_str
 
 
@@ -119,10 +120,10 @@ class Camera:
                 self._cam.open_device()
                 break
             except xiapi.Xi_error as exc:
-                input(
+                wait_for_enter(
                     f"Camera not found ({exc}). Check that it is plugged in, "
                     "and that no other programme (e.g. XIMEA CamTool) is "
-                    "using it.\nPress ENTER to retry, or Ctrl+C to abort..."
+                    "using it.\nPress ENTER to retry or press Ctrl+C to cancel..."
                 )
         self._is_open = True
         name = self._cam.get_device_name().decode()

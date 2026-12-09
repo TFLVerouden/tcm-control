@@ -5,7 +5,7 @@ from typing import Any
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_control.clean_channel import clean_channel
-from tcm_utils.io_utils import prompt_yes_no
+from tcm_utils.io_utils import wait_for_enter
 
 
 def clean_tubes(
@@ -39,45 +39,44 @@ def clean_tubes(
 
         required_volume_ml = max(
             volume_ml_layer, volume_ml_repetition or 0)
-        if prompt_yes_no(
+        wait_for_enter(
             "Press ENTER to confirm the syringe is filled with > "
-            f"{required_volume_ml} mL...",
-            default=True,
-        ):
-            print(
-                f"Started cleaning procedure by creating a liquid film")
-            pump.infuse(
-                volume_ml=volume_ml_layer,
-                rate_ml_min=rate_ml_min_layer,
-                log_info=False,
-            )
+            f"{required_volume_ml} mL or press Ctrl+C to cancel..."
+        )
+        print(
+            f"Started cleaning procedure by creating a liquid film")
+        pump.infuse(
+            volume_ml=volume_ml_layer,
+            rate_ml_min=rate_ml_min_layer,
+            log_info=False,
+        )
 
-            if repetitions > 0:
-                assert volume_ml_repetition is not None
-                assert rate_ml_min_repetition is not None
-                try:
-                    for i in range(repetitions):
-                        print(
-                            f"{'\r' if i else ''}Infuse/withdraw at {volume_ml_repetition} mL and "
-                            f"{rate_ml_min_repetition} mL/min, repetition "
-                            f"{i + 1}/{repetitions}",
-                            end="",
-                            flush=True,
-                        )
-                        pump.withdraw(
-                            volume_ml=volume_ml_repetition,
-                            rate_ml_min=rate_ml_min_repetition,
-                            log_info=False,
-                        )
-                        pump.infuse(
-                            volume_ml=volume_ml_repetition,
-                            rate_ml_min=rate_ml_min_repetition,
-                            log_info=False,
-                        )
-                finally:
-                    print()
-            else:
-                print("SyringePump config has no clean_tubes steps")
+        if repetitions > 0:
+            assert volume_ml_repetition is not None
+            assert rate_ml_min_repetition is not None
+            try:
+                for i in range(repetitions):
+                    print(
+                        f"{'\r' if i else ''}Infuse/withdraw at {volume_ml_repetition} mL and "
+                        f"{rate_ml_min_repetition} mL/min, repetition "
+                        f"{i + 1}/{repetitions}",
+                        end="",
+                        flush=True,
+                    )
+                    pump.withdraw(
+                        volume_ml=volume_ml_repetition,
+                        rate_ml_min=rate_ml_min_repetition,
+                        log_info=False,
+                    )
+                    pump.infuse(
+                        volume_ml=volume_ml_repetition,
+                        rate_ml_min=rate_ml_min_repetition,
+                        log_info=False,
+                    )
+            finally:
+                print()
+        else:
+            print("SyringePump config has no clean_tubes steps")
     except Exception as exc:
         print(f"SyringePump ERROR: {exc}")
         raise
