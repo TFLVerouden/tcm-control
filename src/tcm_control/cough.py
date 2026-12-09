@@ -183,6 +183,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     output_dir: Optional[Path] = None
     console_log_path: Optional[Path] = None
+    comments_path: Optional[Path] = None
     if save_data:
         assert series_directory is not None
         assert console_log is not None
@@ -203,6 +204,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         console_log_path = console_log.relocate(
             logger.create_console_log_path(output_dir))
         print(f"Session console log file: {console_log_path}")
+
+        # Create the comments file now, so comments can be typed into it
+        # during the measurement (they are shown and added to at the end)
+        comments_path = logger.create_comments_file(output_dir)
 
     else:
         # No output directory exists in non-saving mode
@@ -329,24 +334,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
-            # The SOP measures its background at the start, so the windows must be clean
-            spraytec_windows_clean = prompt_yes_no(
-                'Press ENTER to confirm the Spraytec windows are clean '
-                'or type "n" if this was not checked...',
-                default=True)
-
-            spraytec_laser_intensity = prompt_input(
-                f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, then type "
-                "the Spraytec laser intensity in % and press ENTER...",
-                value_type="float", min_value=0, max_value=100)
-            log_laser_intensity(time_start, spraytec_laser_intensity)
-
-            wait_for_enter(
-                "Press ENTER to confirm the Spraytec SOP is waiting for a trigger "
-                "or press Ctrl+C to cancel...")
-
         # Record every OPS continuously from here on, then zero-measure each
-        # one in turn (a single zero filter is moved between devices)
+        # one in turn (a single zero filter is moved between devices).
+        # This is done before the Spraytec SOP is started, so the SOP does
+        # not sit waiting for a trigger during the zero measurements.
         ops_dir: Optional[Path] = None
         if ops_devices:
             assert output_dir is not None and ops_inputs is not None
@@ -388,6 +379,24 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 ops_zero_measurement_this_round[ops.name] = True
                 wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
                                f"from {ops.name} or press Ctrl+C to cancel...")
+
+        # Start the Spraytec SOP once the OPS zero measurements are done
+        if record_droplet_size_spraytec:
+            # The SOP measures its background at the start, so the windows must be clean
+            spraytec_windows_clean = prompt_yes_no(
+                'Press ENTER to confirm the Spraytec windows are clean '
+                'or type "n" if this was not checked...',
+                default=True)
+
+            spraytec_laser_intensity = prompt_input(
+                f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, then type "
+                "the Spraytec laser intensity in % and press ENTER...",
+                value_type="float", min_value=0, max_value=100)
+            log_laser_intensity(time_start, spraytec_laser_intensity)
+
+            wait_for_enter(
+                "Press ENTER to confirm the Spraytec SOP is waiting for a trigger "
+                "or press Ctrl+C to cancel...")
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
@@ -1008,8 +1017,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
             time_finish = timestamp_str()
 
-            # Collect comments
-            comments = ask_user_for_comments(output_dir=output_dir)
+            # Show the comments typed during the experiment and ask for more
+            assert comments_path is not None
+            comments = ask_user_for_comments(comments_path)
 
             # Optional Spraytec post-processing.
             spraytec_audit_path = None

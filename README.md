@@ -133,7 +133,12 @@ experiment_dir/
 ```
 
 Experiment-wide files such as the config copy, flow curve, comments, and
-console log remain in `experiment_dir`. The example filenames are timestamped;
+console log remain in `experiment_dir`. `comments.txt` is created empty as soon
+as the experiment folder exists, and its path is printed, so you can type
+comments into it during the measurement. At the end, its contents are shown and
+you are asked for further comments, which are appended to the file; save the
+file in your editor before answering, because saving it afterwards would
+overwrite the appended text. The full file contents also go into the metadata. The example filenames are timestamped;
 the exact run-log names can vary. When calling device methods directly,
 `run()` and `receive_run_log()` save into the `output_dir` you provide.
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
@@ -302,8 +307,8 @@ PC, an OPS may need a power cycle.
 the 16 size channels, the number-concentration alarm threshold, and the pre-
 and post-run times around the cough trigger. The alarm threshold is optional;
 without it, `DEFAULT_ALARM_THRESHOLD` in `devices/ops.py` (4000 particles/cm3)
-is used. After all devices are connected,
-every OPS starts recording continuously to `ops/ops<N>_full.csv` in
+is used. After all devices are connected (and the Spraytec is positioned, but
+before its SOP is started), every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
 for each OPS it asks whether a zero measurement has already been done, and if

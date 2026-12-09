@@ -147,15 +147,13 @@ def write_run_log(
     print(f"Run log #{run_nr} saved to {file_path}")
 
 
-def write_comments(
-        experiment_dir: Path,
-        comments: str):
-    """Persist optional user comments for the run."""
+def create_comments_file(experiment_dir: Path) -> Path:
+    """Create an empty comments file that can be edited during the experiment."""
     file_path = experiment_dir / "comments.txt"
-    with open(file_path, "w") as f:
-        f.write(comments)
+    file_path.touch()
 
-    print(f"Comments saved to {file_path}")
+    print(f"Comments file (type comments here during the experiment): {file_path}")
+    return file_path
 
 
 def copy_flow_curve(

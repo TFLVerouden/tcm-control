@@ -3,7 +3,6 @@
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
-from tcm_control import logger
 from tcm_control.devices.vertical_stage import DEFAULT_POLL_INTERVAL_S, DEFAULT_TIMEOUT_S, DEFAULT_TOLERANCE_MM
 from tcm_utils.io_utils import prompt_input, wait_for_enter, wait_with_progress
 
@@ -45,18 +44,37 @@ def wait_or_confirm_next_run(
         )
 
 
-def ask_user_for_comments(output_dir: Path) -> str:
-    """Prompt user comments and store them in the experiment directory."""
+def ask_user_for_comments(comments_path: Path) -> str:
+    """Show the comments typed so far, ask for more and append them.
 
-    print(
-        "Enter comments for this run "
-        "(press ENTER to confirm, leave empty to skip): "
-    )
-    comments = input(">> ")
-    if comments:
-        logger.write_comments(output_dir, comments)
+    The comments file is created at the start of the experiment, so it can be
+    edited in a text editor during the measurement. The new comments are
+    appended to the file as it is on disk when ENTER is pressed. Returns the
+    full contents of the file.
+    """
+    # Show what was already typed into the file during the experiment
+    # ("utf-8-sig" also reads files that Windows Notepad saved with a BOM)
+    existing = comments_path.read_text(encoding="utf-8-sig").strip()
+    if existing:
+        print(f"\nComments so far in {comments_path.name}:")
+        print(existing)
 
-    return comments
+    # Ask for further comments. An editor that saves the file after this
+    # would overwrite the appended text, so ask to save it before answering.
+    extra = wait_for_enter(
+        f"Save {comments_path.name} if you edited it, then type any further "
+        "comments and press ENTER, or press ENTER to skip...")
+
+    # Append on a new line, after whatever the file holds now
+    if extra:
+        current = comments_path.read_text(encoding="utf-8-sig")
+        with open(comments_path, "a", encoding="utf-8") as f:
+            if current and not current.endswith("\n"):
+                f.write("\n")
+            f.write(extra + "\n")
+        print(f"Comments saved to {comments_path}")
+
+    return comments_path.read_text(encoding="utf-8-sig").strip()
 
 
 def set_spraytec_pos(
