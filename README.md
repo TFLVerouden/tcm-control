@@ -108,6 +108,7 @@ experiment_dir/
 |-- film_height_contact_angle.pdf  (film mode)
 |-- temperature_humidity.pdf
 |-- size_distributions_all_runs.pdf (OPS, with the Spraytec when recorded)
+|-- ops_counts_all_runs.pdf        (OPS)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
 |   |-- ops<N>_zero.csv
@@ -352,7 +353,15 @@ asks for an experiment folder and makes these plots; pass `averages_path` to
 its `spraytec` folder. If the run folders have Spraytec exports but `metadata.json`
 has no Spraytec runs (the Spraytec processing failed or was not run), a warning is
 printed and the plots are made without the Spraytec; run `spraytec_processing.py`
-and then `ops_processing.py` again. Device identity, settings,
+and then `ops_processing.py` again. After that, `plot_experiment_ops_counts()` makes
+`ops_counts_all_runs.pdf` in the experiment folder: the total count per sample in
+time of every run, one panel per OPS unit, like `spraytec_obscuration_all_runs.pdf`
+(with more than five runs they are overlaid in one colour), with the trigger as a
+dashed line at t = 0 and the median of the runs per time step. The OPS samples once
+per second at a different fraction of a second in each run, so the median groups
+the samples by the whole second in which they end and is drawn at their mean time;
+test runs are drawn but left out of the median. Running `ops_processing.py` directly
+makes this plot as well. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
 the data set it also logs to its own memory (for example `TEST_012`), so a file
