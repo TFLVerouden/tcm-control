@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from skimage.filters import threshold_otsu
 
 from tcm_control import logger
-from tcm_control.devices.camera import Camera, validate_roi
+from tcm_control.devices.camera import Camera, resolve_roi, validate_roi
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_utils.io_utils import wait_with_progress
@@ -435,13 +435,8 @@ def measure_film_frame(
             f"plate image shape {plate_shape}"
         )
     image_height, image_width = original_image.shape
-    roi = detection["contact_point_roi"]
-    y_start, y_end, x_start, x_end = validate_roi(roi)
-    y_end = image_height if y_end == 0 else image_height + y_end if y_end < 0 else y_end
-    x_end = image_width if x_end == 0 else image_width + x_end if x_end < 0 else x_end
-    if not (0 <= y_start < y_end <= image_height and 0 <= x_start < x_end <= image_width):
-        raise ValueError(
-            f"ROI {roi} is empty or out of bounds for image size {image_height}x{image_width}.")
+    y_start, y_end, x_start, x_end = resolve_roi(
+        validate_roi(detection["contact_point_roi"]), image_height, image_width)
 
     # The film lies on one side of the contact point (see film_side); steps 4
     # to 6 search from the contact point towards it.

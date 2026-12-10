@@ -26,8 +26,9 @@ Keys (with the live view window selected):
     q/Esc  quit (also prints the settings)
 
 The ROI and flip are applied after capture, like in the experiments: the frame
-is flipped first and then cropped. ROI ends of 0 mean the full extent. The
-contact ROI is relative to the cropped image.
+is flipped first and then cropped. ROI ends of 0 mean the full extent and
+negative values count from the far edge (an x end of -15 leaves out the last
+15 columns), as in the TOML. The contact ROI is relative to the cropped image.
 """
 
 import sys
@@ -43,7 +44,7 @@ import tifffile
 from PIL import Image, ImageTk
 
 from tcm_control.devices import Camera, CoughMachine
-from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi
+from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
 from tcm_control.initialise_config import FilmDetection
 from tcm_control.liquid_film import measure_film_frame, measure_plate_height
 from tcm_utils.file_dialogs import find_repo_root
@@ -172,17 +173,10 @@ if __name__ == "__main__":
             gain_db = float(camera._cam.get_gain())
         tcm.set_light(led)
 
-        # The frame size sets the ROI slider ranges. ROI values counted from
-        # the edge (negative) are converted to plain pixel positions; the
-        # contact ROI is relative to the cropped image
+        # The frame size sets the ROI slider ranges; negative values count
+        # from the far edge, as in the TOML
         height, width = camera.capture_frame().shape[:2]
-        roi = tuple(value + (height if i < 2 else width) if value < 0 else value
-                    for i, value in enumerate(roi))
-        cropped_height = (roi[1] or height) - roi[0]
-        cropped_width = (roi[3] or width) - roi[2]
-        contact_roi = tuple(
-            value + (cropped_height if i < 2 else cropped_width) if value < 0 else value
-            for i, value in enumerate(detection["contact_point_roi"]))
+        contact_roi = detection["contact_point_roi"]
 
         # Everything the callbacks change while the program runs
         state = {
@@ -227,10 +221,10 @@ if __name__ == "__main__":
                                   gain_db, "dB")
         led_slider = SliderEntry(controls, 2, "LED brightness", 0, 1, 0.01, led)
         roi_sliders = [
-            SliderEntry(controls, 3, "ROI y start", 0, height - 1, 1, roi[0], "px"),
-            SliderEntry(controls, 4, "ROI y end (0 = full)", 0, height, 1, roi[1], "px"),
-            SliderEntry(controls, 5, "ROI x start", 0, width - 1, 1, roi[2], "px"),
-            SliderEntry(controls, 6, "ROI x end (0 = full)", 0, width, 1, roi[3], "px"),
+            SliderEntry(controls, 3, "ROI y start", 1 - height, height - 1, 1, roi[0], "px"),
+            SliderEntry(controls, 4, "ROI y end (0 = full)", 1 - height, height, 1, roi[1], "px"),
+            SliderEntry(controls, 5, "ROI x start", 1 - width, width - 1, 1, roi[2], "px"),
+            SliderEntry(controls, 6, "ROI x end (0 = full)", 1 - width, width, 1, roi[3], "px"),
         ]
         # Flip as a row of radio buttons
         flip_var = tk.StringVar(value=flip or "none")
@@ -285,13 +279,12 @@ if __name__ == "__main__":
         side_frame.grid(row=0, column=1, columnspan=3, sticky="w", pady=(8, 2))
 
         def mirror_contact_roi() -> None:
-            # Mirror the x range within the cropped image width
-            if state["cropped"] is None:
-                return
-            image_width = state["cropped"].shape[1]
-            x_start, x_end = contact_sliders[2].get(), contact_sliders[3].get() or image_width
-            contact_sliders[2].set(image_width - x_end)
-            contact_sliders[3].set(image_width - x_start)
+            # A distance from the left edge becomes the same distance from the
+            # right edge, which is its negative: (640, -15) becomes (15, -640).
+            # An x start of 0 stays a full-extent end of 0
+            x_start, x_end = contact_sliders[2].get(), contact_sliders[3].get()
+            contact_sliders[2].set(-x_end)
+            contact_sliders[3].set(-x_start)
 
         def change_side() -> None:
             if film_side_var.get() != state["film_side"]:
@@ -318,10 +311,10 @@ if __name__ == "__main__":
         }
         row = len(film_settings) + 1
         contact_sliders = [
-            SliderEntry(film, row, "Contact ROI y start", 0, height - 1, 1, contact_roi[0], "px"),
-            SliderEntry(film, row + 1, "Contact ROI y end (0 = full)", 0, height, 1, contact_roi[1], "px"),
-            SliderEntry(film, row + 2, "Contact ROI x start", 0, width - 1, 1, contact_roi[2], "px"),
-            SliderEntry(film, row + 3, "Contact ROI x end (0 = full)", 0, width, 1, contact_roi[3], "px"),
+            SliderEntry(film, row, "Contact ROI y start", 1 - height, height - 1, 1, contact_roi[0], "px"),
+            SliderEntry(film, row + 1, "Contact ROI y end (0 = full)", 1 - height, height, 1, contact_roi[1], "px"),
+            SliderEntry(film, row + 2, "Contact ROI x start", 1 - width, width - 1, 1, contact_roi[2], "px"),
+            SliderEntry(film, row + 3, "Contact ROI x end (0 = full)", 1 - width, width, 1, contact_roi[3], "px"),
         ]
         row += 4
 
@@ -474,11 +467,9 @@ if __name__ == "__main__":
             else:
                 display = cv2.cvtColor(full, cv2.COLOR_GRAY2BGR)
                 if message is None:
-                    # Draw the ROI with the same rules as crop_to_roi
-                    y0, y1, x0, x1 = roi_now
-                    cv2.rectangle(display, (x0, y0),
-                                  ((x1 or width) - 1, (y1 or height) - 1),
-                                  (0, 255, 255), 2)
+                    # Draw the ROI in plain pixel positions
+                    y0, y1, x0, x1 = resolve_roi(roi_now, height, width)
+                    cv2.rectangle(display, (x0, y0), (x1 - 1, y1 - 1), (0, 255, 255), 2)
 
             # Zoom: whole pixels stay square (nearest neighbour when enlarging)
             zoom = state["zoom"]

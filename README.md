@@ -708,8 +708,10 @@ Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
 picture and measurement on or off, `m` binarised view with the contact ROI,
 `s` snapshot, `p` print settings, `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
-experiment TOML; changes are not saved anywhere else. The contact ROI is
-printed in plain pixel positions. Set `CONFIG_PATH` at the top of the script
+experiment TOML; changes are not saved anywhere else. Both ROIs take
+negative values, counted from the far edge as in the TOML; switching the film
+side mirrors the contact ROI's x range by swapping and negating it
+(`[256, -64, 640, -15]` becomes `[256, -64, 15, -640]`). Set `CONFIG_PATH` at the top of the script
 to start from the camera and detection settings of an experiment TOML;
 snapshots and empty-channel pictures go to `.temp/camera_live_view`.
 

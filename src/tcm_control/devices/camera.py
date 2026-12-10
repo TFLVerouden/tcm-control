@@ -25,13 +25,13 @@ def validate_roi(roi: object) -> tuple[int, int, int, int]:
     return roi[0], roi[1], roi[2], roi[3]
 
 
-def crop_to_roi(frame: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray:
-    """Return a copy of the frame cropped to roi (y_start, y_end, x_start, x_end).
+def resolve_roi(roi: tuple[int, int, int, int], height: int,
+                width: int) -> tuple[int, int, int, int]:
+    """Return roi (y_start, y_end, x_start, x_end) as plain pixel positions.
 
-    A negative value counts from the image edge; an end of zero means the full
-    extent in that direction.
+    A negative value counts from the far image edge (an end of -10 leaves out
+    the last 10 pixels); an end of zero means the full extent.
     """
-    height, width = frame.shape[:2]
     y_start, y_end, x_start, x_end = roi
     y_start = height + y_start if y_start < 0 else y_start
     x_start = width + x_start if x_start < 0 else x_start
@@ -40,6 +40,12 @@ def crop_to_roi(frame: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray
     if not (0 <= y_start < y_end <= height and 0 <= x_start < x_end <= width):
         raise ValueError(
             f"ROI {roi} is empty or out of bounds for image size {height}x{width}.")
+    return y_start, y_end, x_start, x_end
+
+
+def crop_to_roi(frame: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray:
+    """Return a copy of the frame cropped to roi; see resolve_roi."""
+    y_start, y_end, x_start, x_end = resolve_roi(roi, *frame.shape[:2])
     return frame[y_start:y_end, x_start:x_end].copy()
 
 
