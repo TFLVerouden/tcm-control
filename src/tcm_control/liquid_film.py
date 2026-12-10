@@ -23,27 +23,10 @@ from tcm_utils.time_utils import timestamp_str
 if TYPE_CHECKING:
     from tcm_control.imaging import LayerPreview
 
-# Film-height detection settings. Adjust these values to match the camera image.
-# Tuned on the improved lighting of test_images/261208_*.tif (December 2026).
-# Side of the image the film is on; the contact point is on the other side.
-# "left" since the camera moved to the other side of the film (10 December
-# 2026); earlier images have the film on the "right". When you change it,
-# mirror CONTACT_POINT_ROI as well.
-FILM_SIDE = "left"
-# Columns left out of the plate height at the contact-side image edge.
-IMAGE_CROP_PX = 120
-CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
-CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
-PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2  # Allowed vertical distance from plate.
-FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
-# Image coordinates: y_start, y_end, x_start, x_end. With the film on the
-# right this was (256, -64, 15, 640).
-CONTACT_POINT_ROI = (256, -64, 640, -15)
-# Suppress differences near the dark background.
-PLATE_BACKGROUND_EXTENSION_PX = 1
-# Fit window extends this far from the contact point into the film.
-CONTACT_ANGLE_FIT_WIDTH_PX = 12
-PLATE_STD_WARNING_PX = 2.0
+# The detection settings (film side, Canny thresholds, contact ROI, ...) are in
+# the experiment TOML under [film.detection]; every measurement function takes
+# them as the dict `detection`. FilmDetection().model_dump() from
+# initialise_config gives the defaults.
 
 # Plate height and std (px), rim x/y, image shape, binarised background, and
 # the background's binarisation threshold (reused for the film images)
@@ -51,15 +34,6 @@ PlateMeasurement = tuple[
     float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray, float
 ]
 FilmMeasurement = tuple[float | None, float | None, float | None, float | None]
-
-
-def _film_on_left() -> bool:
-    """Return True when FILM_SIDE puts the film on the left of the image."""
-    if FILM_SIDE not in ("left", "right"):
-        raise ValueError(
-            f'FILM_SIDE must be "left" or "right", not {FILM_SIDE!r}; set it at '
-            "the top of liquid_film.py")
-    return FILM_SIDE == "left"
 
 
 @lru_cache(maxsize=2)
@@ -159,9 +133,9 @@ def record_film_measurement(
     film_image_paths: list[Path],
     plate_measurement: PlateMeasurement,
     scale_mm_per_px: float | None,
+    detection: dict,
     *,
     processed_image_stem: str = "liquid_film_measurements",
-    roi: tuple[int, int, int, int] | None = None,
     time: str | None = None,
 ) -> tuple[float | None, float | None, float | None, float | None]:
     """Measure a burst of film images and record the burst statistics.
@@ -178,8 +152,9 @@ def record_film_measurement(
     successful images, a spread cannot be determined: the contact-angle error is
     then None and the height error is the rim error only.
 
-    roi defaults to CONTACT_POINT_ROI. time defaults to now; pass the original
-    measurement time when reprocessing, so the summary plot keeps its time axis.
+    detection holds the [film.detection] settings. time defaults to now; pass
+    the original measurement time when reprocessing, so the summary plot keeps
+    its time axis.
 
     Returns:
         Mean film height and its error in mm, and mean contact angle and its
@@ -189,8 +164,6 @@ def record_film_measurement(
     # 1. Prepare the per-image and summary rows
     # ------------------------------------------------------------------
     plate_height_px, plate_std_px, *_, threshold = plate_measurement
-    if roi is None:
-        roi = CONTACT_POINT_ROI
     nr_images = len(film_image_paths)
     if nr_images == 0:
         raise ValueError("No film images given to measure")
@@ -247,8 +220,8 @@ def record_film_measurement(
             film_height_mm, film_error_mm, contact_angle_deg, film_level_px = (
                 measure_film_properties(
                     image_path, plate_measurement, scale_mm_per_px, run_dir,
-                    processed_image_filename=processed_name,
-                    roi=roi, details=details))
+                    detection, processed_image_filename=processed_name,
+                    details=details))
         except (OSError, ValueError, RuntimeError, cv2.error) as exc:
             # An unreadable image or invalid setting: save what we have and stop
             row.update(details)
@@ -311,6 +284,7 @@ def record_film_measurement(
 
 def measure_plate_height(
     background_path: Path,
+    detection: dict,
 ) -> PlateMeasurement:
     """Determine the plate height in pixels from a background image.
 
@@ -319,6 +293,7 @@ def measure_plate_height(
 
     Args:
         background_path: Path to the background image file.
+        detection: The [film.detection] settings.
 
     Returns:
         Mean height and standard deviation in pixels, rim x/y coordinates,
@@ -343,7 +318,7 @@ def measure_plate_height(
     background = binary_background[::-1, :]
 
     # Detect edges and reduce them to one upper-rim point per image column.
-    edge_map = cv2.Canny(background, CANNY_THR1, CANNY_THR2)
+    edge_map = cv2.Canny(background, detection["canny_thr1"], detection["canny_thr2"])
     edge_y, edge_x = np.where(edge_map != 0)
 
     if edge_x.size == 0:
@@ -354,10 +329,10 @@ def measure_plate_height(
     # Exclude only the configured artifact region at the contact-side image
     # edge; use the rest of the image width to calculate the plate height.
     image_height, image_width = background.shape
-    if _film_on_left():
-        included = top_x < image_width - IMAGE_CROP_PX
+    if detection["film_side"] == "left":
+        included = top_x < image_width - detection["image_crop_px"]
     else:
-        included = top_x >= IMAGE_CROP_PX
+        included = top_x >= detection["image_crop_px"]
     included_y = top_y[included]
     if included_y.size == 0:
         raise ValueError("No valid plate height values found")
@@ -368,7 +343,7 @@ def measure_plate_height(
     plate_std = float(np.std(included_y))
 
     # Warn if the standard deviation is large, which may indicate a dirty plate
-    if plate_std > PLATE_STD_WARNING_PX:
+    if plate_std > detection["plate_std_warning_px"]:
         print(
             f"Warning: Detected plate height has a large standard deviation "
             f"of {plate_std:.2f} px, which may indicate a dirty or uneven plate."
@@ -385,9 +360,9 @@ def measure_film_properties(
     plate_measurement: PlateMeasurement,
     scale_mm_per_px: float | None,
     output_dir: Path,
+    detection: dict,
     *,
     processed_image_filename: str | None = None,
-    roi: tuple[int, int, int, int] = CONTACT_POINT_ROI,
     details: dict[str, float | str] | None = None,
 ) -> FilmMeasurement:
     """Determine film thickness, its combined error, and contact angle.
@@ -398,11 +373,9 @@ def measure_film_properties(
             and image dimensions returned by measure_plate_height.
         scale_mm_per_px: Camera calibration in millimetres per pixel.
         output_dir: Directory to save visualization.
+        detection: The [film.detection] settings.
         processed_image_filename: Optional visualization filename. Defaults
             to the source image stem with a ``_processed.png`` suffix.
-        roi: Contact search area (y_start, y_end, x_start, x_end), in
-            unflipped image coordinates. An end of zero means the image extent;
-            a negative end is an offset from that extent.
         details: Optional destination for measurement diagnostics.
 
     Returns:
@@ -414,7 +387,7 @@ def measure_film_properties(
     if original_image is None:
         raise FileNotFoundError(f"Image not found at path: {image_path}")
     measurement, visualization = measure_film_frame(
-        original_image, plate_measurement, scale_mm_per_px, roi=roi,
+        original_image, plate_measurement, scale_mm_per_px, detection,
         warn_on_failure=True, details=details)
     if processed_image_filename is None:
         processed_image_filename = f"{image_path.stem}_processed.png"
@@ -428,17 +401,18 @@ def measure_film_frame(
     original_image: np.ndarray,
     plate_measurement: PlateMeasurement,
     scale_mm_per_px: float | None,
+    detection: dict,
     *,
     show_binarised: bool = True,
-    roi: tuple[int, int, int, int] = CONTACT_POINT_ROI,
     warn_on_failure: bool = False,
     details: dict[str, float | str] | None = None,
 ) -> tuple[FilmMeasurement, np.ndarray]:
     """Measure and annotate an 8-bit grayscale frame without saving it.
 
-    The measurement uses the background-subtracted binary frame. The ROI uses
-    unflipped image coordinates (y_start, y_end, x_start, x_end); zero ends
-    mean the image extent and negative ends are offsets from it. Annotations
+    The measurement uses the background-subtracted binary frame, with the
+    [film.detection] settings in detection. The contact ROI uses unflipped
+    image coordinates (y_start, y_end, x_start, x_end); zero ends mean the
+    image extent and negative ends are offsets from it. Annotations
     are drawn on the subtracted frame, or on the original for the live preview.
     Detection failures return None for the affected values; set warn_on_failure
     to report them for a saved measurement.
@@ -461,6 +435,7 @@ def measure_film_frame(
             f"plate image shape {plate_shape}"
         )
     image_height, image_width = original_image.shape
+    roi = detection["contact_point_roi"]
     y_start, y_end, x_start, x_end = validate_roi(roi)
     y_end = image_height if y_end == 0 else image_height + y_end if y_end < 0 else y_end
     x_end = image_width if x_end == 0 else image_width + x_end if x_end < 0 else x_end
@@ -468,12 +443,13 @@ def measure_film_frame(
         raise ValueError(
             f"ROI {roi} is empty or out of bounds for image size {image_height}x{image_width}.")
 
-    # The film lies on one side of the contact point (see FILM_SIDE); steps 4
+    # The film lies on one side of the contact point (see film_side); steps 4
     # to 6 search from the contact point towards it.
-    film_on_left = _film_on_left()
+    film_on_left = detection["film_side"] == "left"
+    fit_width = detection["contact_angle_fit_width_px"]
 
     # 2. Extend dark plate features, subtract the background and detect the rim.
-    extension = PLATE_BACKGROUND_EXTENSION_PX
+    extension = detection["plate_background_extension_px"]
     if extension < 0:
         raise ValueError("Plate background extension must not be negative")
     kernel = np.ones((2 * extension + 1, 2 * extension + 1), dtype=np.uint8)
@@ -488,7 +464,7 @@ def measure_film_frame(
         details["film_threshold"] = film_threshold
     binary_image = binarise_image(original_image, film_threshold)
     subtracted = cv2.subtract(extended_background, binary_image)
-    edge_map = cv2.Canny(subtracted[::-1, :], CANNY_THR1, CANNY_THR2)
+    edge_map = cv2.Canny(subtracted[::-1, :], detection["canny_thr1"], detection["canny_thr2"])
     edge_y, edge_x = np.where(edge_map != 0)
     if edge_x.size:
         rim_x, rim_y = detect_film_rim(edge_x, edge_y)
@@ -508,7 +484,7 @@ def measure_film_frame(
             raise ValueError(detection_error)
         # 4. Average the complete window around the highest rim point; if
         # several are equally high, take the one furthest into the film.
-        average_width = FILM_HEIGHT_AVERAGE_WIDTH_PX
+        average_width = detection["film_height_average_width_px"]
         if not 1 <= average_width <= image_width:
             raise ValueError(
                 "Film-height averaging width must fit in the image")
@@ -551,7 +527,7 @@ def measure_film_frame(
         contact_rim_x, contact_rim_y = rim_x[in_roi], rim_y[in_roi]
         if contact_rim_x.size == 0:
             raise ValueError("No contour points in the contact search range")
-        tolerance = PLATE_HEIGHT_CROSSING_TOLERANCE_PX
+        tolerance = detection["plate_height_crossing_tolerance_px"]
         hits = np.flatnonzero(
             np.abs(contact_rim_y - plate_height) <= tolerance)
         extrapolated_fit = None
@@ -577,11 +553,11 @@ def measure_film_frame(
                 # The intersection is deliberately not constrained to the ROI.
                 start_x = contact_rim_x[int(np.argmin(contact_rim_y))]
                 if film_on_left:
-                    window = (contact_rim_x >= start_x - CONTACT_ANGLE_FIT_WIDTH_PX) & (
+                    window = (contact_rim_x >= start_x - fit_width) & (
                         contact_rim_x <= start_x)
                 else:
                     window = (contact_rim_x >= start_x) & (
-                        contact_rim_x <= start_x + CONTACT_ANGLE_FIT_WIDTH_PX)
+                        contact_rim_x <= start_x + fit_width)
                 if np.count_nonzero(window) < 2:
                     raise ValueError(
                         "Not enough contour points to extrapolate contact")
@@ -606,13 +582,13 @@ def measure_film_frame(
             # Fit the contour from the contact point into the film
             if film_on_left:
                 fit_mask = (
-                    (rim_x >= contact_x - CONTACT_ANGLE_FIT_WIDTH_PX)
+                    (rim_x >= contact_x - fit_width)
                     & (rim_x <= contact_x)
                 )
             else:
                 fit_mask = (
                     (rim_x >= contact_x)
-                    & (rim_x <= contact_x + CONTACT_ANGLE_FIT_WIDTH_PX)
+                    & (rim_x <= contact_x + fit_width)
                 )
             fit_x = rim_x[fit_mask]
             fit_y = rim_y[fit_mask]
@@ -800,6 +776,7 @@ if __name__ == "__main__":
     import json
     from pathlib import PureWindowsPath
 
+    from tcm_control.initialise_config import FilmDetection
     from tcm_control.post_processing.metadata_summary_plots import (
         plot_film_height_contact_angle,
     )
@@ -823,25 +800,18 @@ if __name__ == "__main__":
         "after_withdrawal": sorted(TEST_IMAGE_DIR.glob("261208_*_film_after_withdrawal.tif")),
     }
     TEST_OUTPUT_DIR = TEST_IMAGE_DIR / "output"
+    # Detection settings of the test images (taken with the film on the right);
+    # the [film.detection] defaults fill in the rest
+    TEST_IMAGE_DETECTION = {"film_side": "right", "contact_point_roi": (256, -64, 15, 640)}
 
     # Camera scale; None uses the experiment's metadata, or in images mode the
     # camera module's default calibration
     SCALE_MM_PER_PX: float | None = None
 
-    # Film-height detection settings. These replace the module defaults at the
-    # top of this file for this rerun only (copy them there to keep them).
-    # Experiments from before 10 December 2026 have the film on the right:
-    # use FILM_SIDE = "right" and CONTACT_POINT_ROI = (256, -64, 15, 640)
-    FILM_SIDE = "left"
-    IMAGE_CROP_PX = 120
-    CANNY_THR1 = 0
-    CANNY_THR2 = 255
-    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2
-    FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
-    CONTACT_POINT_ROI = (256, -64, 640, -15)
-    PLATE_BACKGROUND_EXTENSION_PX = 1
-    CONTACT_ANGLE_FIT_WIDTH_PX = 12
-    PLATE_STD_WARNING_PX = 2.0
+    # Detection settings to change for this rerun, by [film.detection] key, e.g.
+    # {"contact_angle_fit_width_px": 20}. Experiment mode starts from the
+    # experiment's own settings, images mode from TEST_IMAGE_DETECTION
+    DETECTION_CHANGES: dict = {}
 
     if MODE not in ("experiment", "images"):
         raise ValueError(
@@ -861,9 +831,12 @@ if __name__ == "__main__":
         # plt.show()
 
         scale_mm_per_px = SCALE_MM_PER_PX or DEFAULT_SCALE_MM_PER_PX
+        # Validate the settings like an experiment TOML
+        detection = FilmDetection.model_validate(
+            {**TEST_IMAGE_DETECTION, **DETECTION_CHANGES}).model_dump()
 
         # Measure the plate in the empty channel
-        plate_measurement = measure_plate_height(TEST_EMPTY_CHANNEL)
+        plate_measurement = measure_plate_height(TEST_EMPTY_CHANNEL, detection)
         plate_height_px, plate_std_px, *_, threshold = plate_measurement
         print(
             f"Determined plate height: {plate_height_px:.1f} ± {plate_std_px:.1f} px"
@@ -879,7 +852,7 @@ if __name__ == "__main__":
             print(f"\n{burst_name}: {len(burst_paths)} image(s)")
             film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
                 burst_dir, TEST_EMPTY_CHANNEL, burst_paths, plate_measurement,
-                scale_mm_per_px, roi=CONTACT_POINT_ROI)
+                scale_mm_per_px, detection)
 
             # Show each image's values and the burst result
             with (burst_dir / logger.TCM_SUBDIR / "film_measurement_images.csv").open(
@@ -911,15 +884,18 @@ if __name__ == "__main__":
     with metadata_path.open(encoding="utf-8") as file:
         metadata = json.load(file)
 
-    # The film side is a property of the images, so it must match the
-    # experiment. Experiments without a stored side have the film on the right
-    stored_side = metadata["runtime"].get("processing", {}).get(
-        "film_height", {}).get("film_side", "right")
-    if stored_side != FILM_SIDE:
-        raise ValueError(
-            f'This experiment has the film on the {stored_side}, but FILM_SIDE is '
-            f'"{FILM_SIDE}". Set FILM_SIDE = "{stored_side}" in the settings above '
-            "and mirror CONTACT_POINT_ROI to match.")
+    # Start from the experiment's own detection settings. Experiments from
+    # before these were in the TOML have them in runtime.processing.film_height,
+    # and were all taken with the film on the right
+    stored = metadata["configuration"]["film"].get("detection")
+    if stored is None:
+        old = dict(metadata["runtime"].get("processing", {}).get("film_height", {}))
+        if "image_crop_left" in old:
+            old["image_crop_px"] = old.pop("image_crop_left")
+        stored = {"film_side": "right", "contact_point_roi": (256, -64, 15, 640),
+                  **{key: old[key] for key in FilmDetection.model_fields if key in old}}
+    detection = FilmDetection.model_validate({**stored, **DETECTION_CHANGES}).model_dump()
+    print(f"Detection settings: {detection}")
 
     # Use the scale the experiment was measured with, unless overridden above
     scale_mm_per_px = SCALE_MM_PER_PX
@@ -962,11 +938,11 @@ if __name__ == "__main__":
         # Measure the plate, then the film; this overwrites the run's CSV and
         # processed image, keeping the original measurement time
         print(f"\n{run_dir.name}: {len(film_paths)} image(s), {film_paths[0].name}")
-        plate_measurement = measure_plate_height(background_path)
+        plate_measurement = measure_plate_height(background_path, detection)
         try:
             film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
                 run_dir, background_path, film_paths, plate_measurement,
-                scale_mm_per_px, roi=CONTACT_POINT_ROI, time=previous["time"])
+                scale_mm_per_px, detection, time=previous["time"])
         except (OSError, ValueError, RuntimeError, cv2.error) as exc:
             print(f"Film measurement failed: {exc}")
             continue
@@ -982,18 +958,12 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 3. Store the settings used in the metadata
     # --------------------------------------------------------------------------
+    # The experiment's configuration stays as it was run; the settings of this
+    # rerun go with the processing description
     film_processing = metadata["runtime"].setdefault(
         "processing", {}).setdefault("film_height", {})
     film_processing.update({
-        "film_side": FILM_SIDE,
-        "image_crop_px": IMAGE_CROP_PX,
-        "canny_thr1": CANNY_THR1,
-        "canny_thr2": CANNY_THR2,
-        "plate_height_crossing_tolerance_px": PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
-        "film_height_average_width_px": FILM_HEIGHT_AVERAGE_WIDTH_PX,
-        "contact_angle_fit_width_px": CONTACT_ANGLE_FIT_WIDTH_PX,
-        "contact_point_roi": list(CONTACT_POINT_ROI),
-        "plate_background_extension_px": PLATE_BACKGROUND_EXTENSION_PX,
+        "detection": detection,
         "threshold_method":
             "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
         "scale_mm_per_px": scale_mm_per_px,

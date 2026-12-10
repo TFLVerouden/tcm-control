@@ -596,13 +596,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     plate_measurement = None
                     if camera_output_dir is not None or live_preview:
                         plate_measurement = measure_plate_height(
-                            empty_channel_image_path)
+                            empty_channel_image_path, config["film"]["detection"])
 
                     # Make a layer, optionally showing a live preview
                     print("Making a liquid film layer...")
                     with layer_preview(
                         camera, tcm, plate_measurement,
-                        camera_inputs["scale_mm_per_px"], enabled=live_preview,
+                        camera_inputs["scale_mm_per_px"], config["film"]["detection"],
+                        enabled=live_preview,
                         brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
@@ -641,7 +642,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         assert plate_measurement is not None
                         film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
                             run_dir, empty_channel_image_path, final_film_image_paths,
-                            plate_measurement, camera_inputs["scale_mm_per_px"])
+                            plate_measurement, camera_inputs["scale_mm_per_px"],
+                            config["film"]["detection"])
                         if film_height_mm is None or contact_angle_deg is None:
                             print("Film measurement failed, check images and logs")
                         else:

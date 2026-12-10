@@ -59,11 +59,14 @@ class LayerPreview:
 
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
-                 scale_mm_per_px: float | None, *, brightness: float = 1.0):
+                 scale_mm_per_px: float | None, detection: dict, *,
+                 brightness: float = 1.0):
         self.camera = camera
         self.tcm = tcm
         self.plate_measurement = plate_measurement
         self.scale_mm_per_px = scale_mm_per_px
+        # The [film.detection] settings
+        self.detection = detection
         self.brightness = brightness
         self.active = False
         self._initial_size_pending = False
@@ -109,7 +112,7 @@ class LayerPreview:
         try:
             _, display = measure_film_frame(
                 frame, self.plate_measurement, self.scale_mm_per_px,
-                show_binarised=False)
+                self.detection, show_binarised=False)
         except ValueError as exc:
             display = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
             cv2.putText(display, f"Measurement unavailable: {exc}", (10, 25),
@@ -138,7 +141,7 @@ class LayerPreview:
 @contextmanager
 def layer_preview(camera: Camera, tcm: CoughMachine,
                   plate_measurement: PlateMeasurement | None,
-                  scale_mm_per_px: float | None, *,
+                  scale_mm_per_px: float | None, detection: dict, *,
                   enabled: bool = True,
                   brightness: float = 1.0) -> Iterator[LayerPreview | None]:
     if not enabled:
@@ -147,7 +150,8 @@ def layer_preview(camera: Camera, tcm: CoughMachine,
     if plate_measurement is None:
         raise ValueError("A plate measurement is required for live preview.")
     preview = LayerPreview(
-        camera, tcm, plate_measurement, scale_mm_per_px, brightness=brightness)
+        camera, tcm, plate_measurement, scale_mm_per_px, detection,
+        brightness=brightness)
     try:
         preview.open()
         yield preview

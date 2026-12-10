@@ -9,8 +9,8 @@ Three windows open:
 - "Camera controls": exposure, gain, LED light, ROI and flip. Drag a slider,
   or type a value and press Enter.
 - "Film measurement": take an empty-channel picture to switch on the live film
-  measurement, and set the detection settings from liquid_film.py. Changing
-  the film side mirrors the contact ROI.
+  measurement, and set the [film.detection] settings. Changing the film side
+  mirrors the contact ROI.
 
 Keys (with the live view window selected):
     + / -  zoom in or out
@@ -21,8 +21,8 @@ Keys (with the live view window selected):
     m      show the measurement on the binarised image (with the contact ROI)
            or on the camera image
     s      save the cropped frame as TIFF in SNAPSHOT_DIR
-    p      print the settings: a [devices.camera] block for the experiment
-           TOML and the detection constants for liquid_film.py
+    p      print the settings as [devices.camera] and [film.detection]
+           blocks for the experiment TOML
     q/Esc  quit (also prints the settings)
 
 The ROI and flip are applied after capture, like in the experiments: the frame
@@ -42,9 +42,9 @@ import numpy as np
 import tifffile
 from PIL import Image, ImageTk
 
-from tcm_control import liquid_film
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi
+from tcm_control.initialise_config import FilmDetection
 from tcm_control.liquid_film import measure_film_frame, measure_plate_height
 from tcm_utils.file_dialogs import find_repo_root
 from tcm_utils.time_utils import timestamp_str
@@ -53,11 +53,11 @@ from tcm_utils.time_utils import timestamp_str
 # Settings
 # ------------------------------------------------------------------------------
 
-# Start from the [devices.camera] section of this experiment TOML; None uses
-# the values below
+# Start from the [devices.camera] and [film.detection] sections of this
+# experiment TOML; None uses the values below and the [film.detection] defaults
 CONFIG_PATH: str | None = None
 
-# Starting values (used when CONFIG_PATH is None or the TOML leaves them out)
+# Starting camera values (used when CONFIG_PATH is None or the TOML leaves them out)
 EXPOSURE_US = 16000
 GAIN_DB: float | None = None  # None starts from the camera's current gain
 LED_BRIGHTNESS = 0.1
@@ -135,9 +135,12 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     exposure_us, gain_db, led = EXPOSURE_US, GAIN_DB, LED_BRIGHTNESS
     roi, flip, scale_mm_per_px = ROI, FLIP, SCALE_MM_PER_PX
+    detection_config = {}
     if CONFIG_PATH is not None:
         with open(CONFIG_PATH, "rb") as file:
-            camera_config = tomllib.load(file)["devices"]["camera"]
+            config = tomllib.load(file)
+        camera_config = config.get("devices", {}).get("camera", {})
+        detection_config = config.get("film", {}).get("detection", {})
         exposure_us = camera_config.get("camera_exposure_us", exposure_us)
         gain_db = camera_config.get("camera_gain_db", gain_db)
         led = camera_config.get("led_brightness", led)
@@ -145,6 +148,8 @@ if __name__ == "__main__":
         # An empty string means no flip in the TOML
         flip = camera_config.get("flip", flip) or None
         scale_mm_per_px = camera_config.get("scale_mm_per_px") or scale_mm_per_px
+    # Missing detection settings get their defaults, checked like in an experiment
+    detection = FilmDetection.model_validate(detection_config).model_dump()
 
     snapshot_dir = (Path(SNAPSHOT_DIR) if SNAPSHOT_DIR is not None
                     else find_repo_root() / ".temp" / "camera_live_view")
@@ -177,7 +182,7 @@ if __name__ == "__main__":
         cropped_width = (roi[3] or width) - roi[2]
         contact_roi = tuple(
             value + (cropped_height if i < 2 else cropped_width) if value < 0 else value
-            for i, value in enumerate(liquid_film.CONTACT_POINT_ROI))
+            for i, value in enumerate(detection["contact_point_roi"]))
 
         # Everything the callbacks change while the program runs
         state = {
@@ -185,6 +190,7 @@ if __name__ == "__main__":
             "empty_path": None, "plate_measurement": None,
             # ROI, flip and plate settings the plate measurement was made with
             "plate_view": None, "plate_settings": None,
+            "film_side": detection["film_side"],
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
             "raw": None, "cropped": None,
@@ -272,7 +278,7 @@ if __name__ == "__main__":
         film.resizable(False, False)
 
         # Film side as radio buttons; switching mirrors the contact ROI
-        film_side_var = tk.StringVar(value=liquid_film.FILM_SIDE)
+        film_side_var = tk.StringVar(value=detection["film_side"])
         tk.Label(film, text="Film side", anchor="w").grid(
             row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
         side_frame = tk.Frame(film)
@@ -288,26 +294,26 @@ if __name__ == "__main__":
             contact_sliders[3].set(image_width - x_start)
 
         def change_side() -> None:
-            if film_side_var.get() != liquid_film.FILM_SIDE:
+            if film_side_var.get() != state["film_side"]:
                 mirror_contact_roi()
+                state["film_side"] = film_side_var.get()
 
         for side in ("left", "right"):
             tk.Radiobutton(side_frame, text=side, value=side, variable=film_side_var,
                            command=change_side).pack(side="left")
 
-        # Detection settings: (constant in liquid_film.py, label, from, to, step, unit)
+        # Detection settings: ([film.detection] key, label, from, to, step, unit)
         film_settings = [
-            ("IMAGE_CROP_PX", "Plate crop at contact-side edge", 0, 640, 1, "px"),
-            ("CANNY_THR1", "Canny lower threshold", 0, 255, 1, ""),
-            ("CANNY_THR2", "Canny upper threshold", 0, 255, 1, ""),
-            ("PLATE_HEIGHT_CROSSING_TOLERANCE_PX", "Plate crossing tolerance", 0, 20, 1, "px"),
-            ("FILM_HEIGHT_AVERAGE_WIDTH_PX", "Film height averaging width", 1, 640, 1, "px"),
-            ("PLATE_BACKGROUND_EXTENSION_PX", "Plate background extension", 0, 10, 1, "px"),
-            ("CONTACT_ANGLE_FIT_WIDTH_PX", "Contact angle fit width", 2, 100, 1, "px"),
+            ("image_crop_px", "Plate crop at contact-side edge", 0, 640, 1, "px"),
+            ("canny_thr1", "Canny lower threshold", 0, 255, 1, ""),
+            ("canny_thr2", "Canny upper threshold", 0, 255, 1, ""),
+            ("plate_height_crossing_tolerance_px", "Plate crossing tolerance", 0, 20, 1, "px"),
+            ("film_height_average_width_px", "Film height averaging width", 1, 640, 1, "px"),
+            ("plate_background_extension_px", "Plate background extension", 0, 10, 1, "px"),
+            ("contact_angle_fit_width_px", "Contact angle fit width", 1, 100, 1, "px"),
         ]
         film_sliders = {
-            name: SliderEntry(film, row, label, from_, to, step,
-                              getattr(liquid_film, name), unit)
+            name: SliderEntry(film, row, label, from_, to, step, detection[name], unit)
             for row, (name, label, from_, to, step, unit) in enumerate(film_settings, start=1)
         }
         row = len(film_settings) + 1
@@ -353,7 +359,7 @@ if __name__ == "__main__":
             state["show_binarised"] = not state["show_binarised"]
 
         def print_settings() -> None:
-            print("\nCamera settings for the experiment TOML:")
+            print("\nSettings for the experiment TOML:")
             print("[devices.camera]")
             print(f"led_brightness = {state['led']:.2f}")
             print(f"camera_exposure_us = {state['exposure_us']}")
@@ -362,11 +368,12 @@ if __name__ == "__main__":
             flip_value = flip_var.get()
             print(f'flip = "{"" if flip_value == "none" else flip_value}"')
             print(f"scale_mm_per_px = {scale_var.get()}")
-            print("\nFilm detection settings for the top of liquid_film.py:")
-            print(f'FILM_SIDE = "{film_side_var.get()}"')
+            print("\n[film.detection]")
+            print(f'film_side = "{film_side_var.get()}"')
             for name, slider in film_sliders.items():
                 print(f"{name} = {slider.get()}")
-            print(f"CONTACT_POINT_ROI = ({', '.join(str(s.get()) for s in contact_sliders)})")
+            print(f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
+            print(f"plate_std_warning_px = {detection['plate_std_warning_px']}")
 
         button_frame = tk.Frame(film)
         button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
@@ -395,12 +402,13 @@ if __name__ == "__main__":
             camera.flip = None if flip_value == "none" else flip_value
             roi_now = current_roi()
 
-            # Detection settings go straight into liquid_film; they are read
-            # there on every measurement
-            liquid_film.FILM_SIDE = film_side_var.get()
-            for name, slider in film_sliders.items():
-                setattr(liquid_film, name, slider.get())
-            contact_roi_now = tuple(slider.get() for slider in contact_sliders)
+            # Detection settings from the film measurement window
+            detection_now = {
+                **detection,
+                "film_side": film_side_var.get(),
+                **{name: slider.get() for name, slider in film_sliders.items()},
+                "contact_point_roi": tuple(slider.get() for slider in contact_sliders),
+            }
             try:
                 scale_now = float(scale_var.get())
             except ValueError:
@@ -432,11 +440,12 @@ if __name__ == "__main__":
                     film_result.set("ROI or flip changed: take a new empty-channel picture")
                     print("ROI or flip changed: film measurement switched off")
                 else:
-                    plate_settings = (liquid_film.FILM_SIDE, liquid_film.IMAGE_CROP_PX,
-                                      liquid_film.CANNY_THR1, liquid_film.CANNY_THR2)
+                    plate_settings = tuple(detection_now[key] for key in (
+                        "film_side", "image_crop_px", "canny_thr1", "canny_thr2"))
                     if plate_settings != state["plate_settings"]:
                         try:
-                            state["plate_measurement"] = measure_plate_height(state["empty_path"])
+                            state["plate_measurement"] = measure_plate_height(
+                                state["empty_path"], detection_now)
                         except ValueError as exc:
                             state["plate_measurement"] = None
                             film_result.set(f"No plate found: {exc}")
@@ -447,9 +456,8 @@ if __name__ == "__main__":
                 details: dict[str, float | str] = {}
                 try:
                     measurement, display = measure_film_frame(
-                        cropped, state["plate_measurement"], scale_now,
-                        show_binarised=state["show_binarised"], roi=contact_roi_now,
-                        details=details)
+                        cropped, state["plate_measurement"], scale_now, detection_now,
+                        show_binarised=state["show_binarised"], details=details)
                     height_mm, height_error_mm, angle_deg, _ = measurement
                     film_result.set(
                         f"Film height:   {'-' if height_mm is None else f'{height_mm:.3f} ± {height_error_mm:.3f} mm'}\n"

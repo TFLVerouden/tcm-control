@@ -196,22 +196,30 @@ film). The film image uses the lower of that and its own Otsu threshold
 (`film_threshold`), so a pixel counts as film only if it is darker in both senses: grey background features that
 are present in the empty channel cancel out, and so does a dimmer background.
 The per-picture height error combines plate and film-level standard deviations
-in quadrature; no height error includes camera scale uncertainty. Algorithm settings and detection
-choices are recorded under `runtime.processing.film_height` in `metadata.json`.
+in quadrature; no height error includes camera scale uncertainty.
+
+The detection settings are in the experiment TOML under `[film.detection]`
+(see the template for each key and its default): `film_side`, `image_crop_px`,
+the Canny thresholds, `plate_height_crossing_tolerance_px`,
+`film_height_average_width_px`, `contact_point_roi`,
+`plate_background_extension_px`, `contact_angle_fit_width_px` and
+`plate_std_warning_px`. Like the rest of the configuration they are saved in
+`metadata.json` under `configuration.film.detection`; the detection methods are
+described under `runtime.processing.film_height`. Experiments from before
+these settings moved to the TOML have them in `runtime.processing.film_height`
+instead (with `image_crop_left` for `image_crop_px`).
 
 Since 10 December 2026 the camera is on the other side of the film: the film is
-on the left of the image and the contact point on the right. `FILM_SIDE` at the
-top of `src/tcm_control/liquid_film.py` (`"left"`) sets this. The detection
-searches from the contact point towards the film: the contact point is the
-plate crossing nearest the film, the contact angle is fitted over
-`CONTACT_ANGLE_FIT_WIDTH_PX` columns into the film, the film height is averaged
-around the highest rim point (the one furthest into the film if several are
-equally high), and `IMAGE_CROP_PX` columns at the contact-side image edge are
-left out of the plate height. `CONTACT_POINT_ROI` is in image coordinates, so
-mirror it when you change `FILM_SIDE`: `(256, -64, 640, -15)` for the film on
-the left, `(256, -64, 15, 640)` for the film on the right (earlier experiments).
-`film_side` and `image_crop_px` are stored in the metadata; experiments from
-before have no `film_side` (film on the right) and `image_crop_left` instead.
+on the left of the image and the contact point on the right, set by
+`film_side = "left"` (the default). The detection searches from the contact
+point towards the film: the contact point is the plate crossing nearest the
+film, the contact angle is fitted over `contact_angle_fit_width_px` columns
+into the film, the film height is averaged around the highest rim point (the
+one furthest into the film if several are equally high), and `image_crop_px`
+columns at the contact-side image edge are left out of the plate height.
+`contact_point_roi` is in image coordinates, so mirror it when you change
+`film_side`: `[256, -64, 640, -15]` for the film on the left (the default),
+`[256, -64, 15, 640]` for the film on the right (earlier experiments).
 Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
 run folders only if the counts agree and the timestamps are unambiguous.
@@ -689,9 +697,9 @@ To set up the camera, light and film detection, run
 - **Camera controls**: exposure, gain, LED brightness, ROI and flip. Drag a
   slider, or type a value and press Enter. Buttons for zoom, full frame or
   cropped ROI, and saving a snapshot.
-- **Film measurement**: the detection settings from the top of
-  `liquid_film.py` (film side, plate crop, Canny thresholds, crossing tolerance,
-  averaging and fit widths, background extension, contact ROI) and the scale.
+- **Film measurement**: the `[film.detection]` settings (film side, plate
+  crop, Canny thresholds, crossing tolerance, averaging and fit widths,
+  background extension, contact ROI) and the scale.
   Take an empty-channel picture to measure the film live, with the height and
   angle (or why they failed) shown in the window. Switching the film side
   mirrors the contact ROI.
@@ -699,11 +707,11 @@ To set up the camera, light and film detection, run
 Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
 picture and measurement on or off, `m` binarised view with the contact ROI,
 `s` snapshot, `p` print settings, `q` or `Esc` quit. Printing (and quitting)
-gives a `[devices.camera]` block for the experiment TOML and the detection
-constants to copy to the top of `liquid_film.py`; these changes are not saved
-anywhere else. Set `CONFIG_PATH` at the top of the script to start from an
-experiment TOML; snapshots and empty-channel pictures go to
-`.temp/camera_live_view`.
+gives `[devices.camera]` and `[film.detection]` blocks to copy into the
+experiment TOML; changes are not saved anywhere else. The contact ROI is
+printed in plain pixel positions. Set `CONFIG_PATH` at the top of the script
+to start from the camera and detection settings of an experiment TOML;
+snapshots and empty-channel pictures go to `.temp/camera_live_view`.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
 film and PIV snapshots, and cleaning checks. The default is `1.0`.
@@ -750,8 +758,8 @@ is forming. Preview frames are not saved. A desktop display is required.
 
 Film height is averaged around the highest contour point. The averaging range
 is shifted at image edges and must contain a contour point in every column.
-`FILM_HEIGHT_AVERAGE_WIDTH_PX` in `src/tcm_control/liquid_film.py` sets the
-width (128 by default) and is saved in run metadata.
+`[film.detection].film_height_average_width_px` sets the width (128 by
+default).
 The processed image shows the standard deviation of both the plate and film
 levels in pixels. The thickness error is their root sum square, scaled to mm;
 it assumes independent level errors and excludes calibration uncertainty.
@@ -763,15 +771,19 @@ Omit `scale_mm_per_px` to use the camera module's default calibration.
 To rerun the film analysis on a finished experiment (with other settings or
 after an algorithm change), set the constants in the `__main__` block of
 `src/tcm_control/liquid_film.py` and run `python src/tcm_control/liquid_film.py`.
-Experiments from before 10 December 2026 need `FILM_SIDE = "right"` and
-`CONTACT_POINT_ROI = (256, -64, 15, 640)`; the script stops with a message
-if `FILM_SIDE` does not match the experiment.
+It starts from the experiment's own detection settings (older experiments:
+film on the right, with the settings stored in `runtime.processing.film_height`);
+`DETECTION_CHANGES` changes some of them for this rerun, for example
+`{"contact_angle_fit_width_px": 20}`.
 It overwrites each run's film CSVs and processed images (keeping the original
-measurement time; older single-picture runs are read too), updates `runtime.processing.film_height` in
-`metadata.json` (with a `reprocessed` timestamp) and redraws
+measurement time; older single-picture runs are read too), stores the settings
+used under `runtime.processing.film_height.detection` in `metadata.json` (with
+a `reprocessed` timestamp; `configuration` keeps the settings the experiment
+was run with) and redraws
 `film_height_contact_angle.pdf`. With `MODE = "images"` it instead measures
-bursts of loose test images from `control/test_images/` (`TEST_BURSTS`),
-writing the same CSVs and processed images per burst to `test_images/output/`.
+bursts of loose test images from `control/test_images/` (`TEST_BURSTS`, with
+their detection settings in `TEST_IMAGE_DETECTION`), writing the same CSVs and
+processed images per burst to `test_images/output/`.
 
 
 ## VS Code workspace settings

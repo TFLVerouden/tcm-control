@@ -109,6 +109,29 @@ nr_film_images = 5  # optional; default: 5
     # Number of tube-cleaning repetitions.
     repetitions = 0  # optional; default: 0
 
+    [film.detection]
+    # Film height and contact angle detection; tuned on the camera images of December 2026. scripts/camera_live_view.py shows the effect live.
+    # Side of the camera image the film is on; the contact point is on the other side. "left" since the camera moved to the other side of the film (10 December 2026), "right" before.
+    film_side = "left"  # optional; default: "left"
+    # Columns at the contact-side image edge left out of the plate height, in pixels.
+    image_crop_px = 120  # optional; default: 120
+    # Lower threshold for Canny edge detection.
+    canny_thr1 = 0  # optional; default: 0
+    # Upper threshold for Canny edge detection.
+    canny_thr2 = 255  # optional; default: 255
+    # Largest vertical distance between film rim and plate for the contact point, in pixels.
+    plate_height_crossing_tolerance_px = 2  # optional; default: 2
+    # Number of columns around the highest rim point averaged for the film height.
+    film_height_average_width_px = 128  # optional; default: 128
+    # Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means full extent, negative values count from the edge. Mirror it when changing film_side: [256, -64, 15, 640] for the film on the right.
+    contact_point_roi = [256, -64, 640, -15]  # optional; default: [256, -64, 640, -15]
+    # Pixels by which dark plate features of the empty channel are extended before subtracting it from the film image.
+    plate_background_extension_px = 1  # optional; default: 1
+    # Columns from the contact point into the film used for the contact angle fit.
+    contact_angle_fit_width_px = 12  # optional; default: 12
+    # Plate height standard deviation (pixels) above which a dirty or uneven plate is reported.
+    plate_std_warning_px = 2.0  # optional; default: 2.0
+
 [piv]
 # Settings used in PIV mode.
 

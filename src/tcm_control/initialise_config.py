@@ -295,12 +295,54 @@ class CleanTubes(Settings):
         "Number of tube-cleaning repetitions.", default=0)
 
 
+class FilmDetection(Settings):
+    film_side: Literal["left", "right"] = setting(
+        "Side of the camera image the film is on; the contact point is on the other side. "
+        "\"left\" since the camera moved to the other side of the film (10 December 2026), "
+        "\"right\" before.", default="left")
+    image_crop_px: Annotated[int, Field(ge=0)] = setting(
+        "Columns at the contact-side image edge left out of the plate height, in pixels.",
+        default=120)
+    canny_thr1: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Lower threshold for Canny edge detection.", default=0)
+    canny_thr2: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Upper threshold for Canny edge detection.", default=255)
+    plate_height_crossing_tolerance_px: Annotated[int, Field(ge=0)] = setting(
+        "Largest vertical distance between film rim and plate for the contact point, in pixels.",
+        default=2)
+    film_height_average_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Number of columns around the highest rim point averaged for the film height.",
+        default=128)
+    contact_point_roi: tuple[int, int, int, int] = setting(
+        "Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means "
+        "full extent, negative values count from the edge. Mirror it when changing film_side: "
+        "[256, -64, 15, 640] for the film on the right.", default=(256, -64, 640, -15))
+    plate_background_extension_px: Annotated[int, Field(ge=0)] = setting(
+        "Pixels by which dark plate features of the empty channel are extended before "
+        "subtracting it from the film image.", default=1)
+    contact_angle_fit_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Columns from the contact point into the film used for the contact angle fit.",
+        default=12)
+    plate_std_warning_px: NonNegative = setting(
+        "Plate height standard deviation (pixels) above which a dirty or uneven plate "
+        "is reported.", default=2.0)
+
+    @field_validator("contact_point_roi", mode="before")
+    @classmethod
+    def check_contact_roi(cls, value: object) -> tuple[int, int, int, int]:
+        return validate_roi(value)
+
+
 class Film(Settings):
     nr_film_images: Annotated[int, Field(ge=1)] = setting(
         "Number of film pictures taken right after each other; film height and "
         "contact angle are averaged over them, with their spread as error.", default=5)
     layer: Layer = Field(default_factory=Layer)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
+    detection: FilmDetection = Field(
+        default_factory=FilmDetection,
+        description="Film height and contact angle detection; tuned on the camera images of "
+                    "December 2026. scripts/camera_live_view.py shows the effect live.")
 
 
 class PIV(Settings):

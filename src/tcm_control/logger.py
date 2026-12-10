@@ -393,9 +393,6 @@ def build_run_metadata(
     channel_cleaning: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
-    # Device modules import logger, so defer this device-dependent module.
-    from tcm_control import liquid_film
-
     return {
         "schema_version": 1,
         "configuration": config,
@@ -416,20 +413,8 @@ def build_run_metadata(
             # One entry per channel cleaning in film and PIV runs
             "channel_cleaning": list(channel_cleaning),
             "processing": {
+                # The detection settings are in configuration.film.detection
                 "film_height": {
-                    "film_side": liquid_film.FILM_SIDE,
-                    "image_crop_px": liquid_film.IMAGE_CROP_PX,
-                    "canny_thr1": liquid_film.CANNY_THR1,
-                    "canny_thr2": liquid_film.CANNY_THR2,
-                    "plate_height_crossing_tolerance_px":
-                        liquid_film.PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
-                    "film_height_average_width_px":
-                        liquid_film.FILM_HEIGHT_AVERAGE_WIDTH_PX,
-                    "contact_angle_fit_width_px":
-                        liquid_film.CONTACT_ANGLE_FIT_WIDTH_PX,
-                    "contact_point_roi": liquid_film.CONTACT_POINT_ROI,
-                    "plate_background_extension_px":
-                        liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
                     "threshold_method":
                         "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
                     "edge_detection": "OpenCV Canny on vertically flipped binary images",
