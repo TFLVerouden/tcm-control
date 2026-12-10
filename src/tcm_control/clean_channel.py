@@ -9,6 +9,7 @@ from tcm_utils.io_utils import wait_with_progress
 import cv2
 import numpy as np
 
+from tcm_control.camera_window import CameraWindow
 from tcm_control.devices.cough_machine import (
     CoughMachine, MAX_PRESSURE_BAR, DEFAULT_CLEAN_PRESSURE_BAR,
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S, DEFAULT_CLEAN_CYCLE_COUNT,
@@ -122,43 +123,37 @@ def clean_channel(
                             "changed_pixel_fraction": changed_fraction}
                 print(f"Automatic cleaning check failed: {comparison}.")
 
-            cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+            # Show the picture in the shared camera window, with zoom and a
+            # snapshot button (to the snapshots subfolder of the camera folder)
+            check_window = CameraWindow(
+                window, camera.output_dir / "snapshots", snapshot_name="channel_check")
+            check_window.show(frame, status=(
+                "Answer in the terminal" if redo_on_request
+                else "Close this window or press Esc to continue"))
+            check_window.process_events()
         try:
-            if camera is not None:
-                cv2.imshow(window, frame)
-                height, width = frame.shape[:2]
-                cv2.resizeWindow(window, width, height)
-                cv2.waitKey(1)
             if redo_on_request:
                 # Double beep to call the operator for a manual check
                 beep(500, 100)
                 beep(500, 100)
-                clean = prompt_yes_no(
-                    "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
-                    default=True,
-                )
+
+                def ask() -> bool:
+                    return prompt_yes_no(
+                        "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
+                        default=True,
+                    )
+                # The window keeps reacting (zoom, snapshot) while the terminal asks
+                clean = check_window.run_while(ask) if camera is not None else ask()
             else:
                 clean = True
                 if camera is not None:
-                    print(
-                        "Close the channel cleaning check window or press a key to continue.")
-                    while True:
-                        try:
-                            visible = cv2.getWindowProperty(
-                                window, cv2.WND_PROP_VISIBLE) >= 1
-                        except cv2.error as exc:
-                            print(f"Preview window is unavailable: {exc}")
-                            break
-                        if not visible:
-                            break
-                        if cv2.waitKey(100) >= 0:
-                            break
+                    print("Close the channel cleaning check window or press Esc to continue.")
+                    while check_window.open:
+                        check_window.process_events()
+                        time.sleep(0.05)
         finally:
             if camera is not None:
-                try:
-                    cv2.destroyWindow(window)
-                except cv2.error as exc:
-                    print(f"Warning: Could not close preview window: {exc}")
+                check_window.close()
         if clean:
             return {"attempts": attempt, "auto_approved": False,
                     "changed_pixel_fraction": changed_fraction}

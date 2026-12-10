@@ -3,9 +3,11 @@
 Use it to set up the camera, lighting and film detection before an experiment.
 Three windows open:
 
-- "Camera live view": the image at its true pixel size (zoom with + and -),
-  with the mean grey level, the share of saturated (255) and black (0) pixels,
-  a focus measure (higher is sharper) and the frame rate below it.
+- "Camera live view": the image at its true pixel size, with the mean grey
+  level, the share of saturated (255) and black (0) pixels, a focus measure
+  (higher is sharper) and the frame rate below it, and buttons to zoom and save
+  a snapshot. The other camera views (layer preview, cleaning check) use the
+  same window, from tcm_control.camera_window.
 - "Camera controls": exposure, gain, LED light, flip and ROI. Drag a slider,
   or type a value and press Enter. Reset goes back to the starting values.
 - "Film measurement": take an empty-channel picture to switch on the live film
@@ -59,10 +61,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 import tifffile
-from PIL import Image, ImageTk
 
 import tcm_control.devices.camera as camera_module
 from tcm_control import initialise_config
+from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
 from tcm_control.initialise_config import CameraInputs, FilmDetection
@@ -85,7 +87,6 @@ ZOOM = 1.0
 # Snapshots and the empty-channel picture go here; None uses .temp/camera_live_view
 SNAPSHOT_DIR: str | None = None
 
-ZOOM_LEVELS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0]
 FLIP_OPTIONS = ["none", "vertical", "horizontal", "both"]
 SLIDER_LENGTH_PX = 320
 
@@ -209,13 +210,6 @@ def write_defaults(path: Path, values: dict, class_name: str | None = None) -> N
     path.write_bytes(source)
 
 
-def to_uint8(frame: np.ndarray) -> np.ndarray:
-    """Convert a 16-bit frame to 8-bit for display and measurement."""
-    if frame.dtype == np.uint16:
-        return (frame >> 8).astype(np.uint8)
-    return frame
-
-
 if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 1. Collect the starting values
@@ -269,7 +263,7 @@ if __name__ == "__main__":
 
         # Everything the callbacks change while the program runs
         state = {
-            "zoom": ZOOM, "show_cropped": False, "show_binarised": False,
+            "show_cropped": False, "show_binarised": False,
             "empty_path": None, "plate_measurement": None,
             # ROI, flip and plate settings the plate measurement was made with
             "plate_view": None, "plate_settings": None,
@@ -278,7 +272,7 @@ if __name__ == "__main__":
             "film_controls_on": True,
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
-            "raw": None, "cropped": None,
+            "cropped": None,
             # Camera crop (plain pixel positions) the contact and edge ROIs belong to
             "crop": None,
         }
@@ -288,23 +282,16 @@ if __name__ == "__main__":
             pass  # shown as an error in the live view
 
         # ----------------------------------------------------------------------
-        # 3. Live view window: the image and a status line below it
+        # 3. Live view window: the image, with a status line and zoom and
+        # snapshot buttons below it (the same window as the other camera views)
         # ----------------------------------------------------------------------
-        # With display scaling on Windows (e.g. 150 %), Windows would stretch
-        # the window unless the program asks for real screen pixels
-        if sys.platform == "win32":
-            import ctypes
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
-        root = tk.Tk()
-        root.title("Camera live view")
-        # The window follows the image size; it cannot be resized by hand, so
-        # the pixels stay square and at the chosen zoom
-        root.resizable(False, False)
-        image_label = tk.Label(root, borderwidth=0)
-        image_label.pack()
-        status_text = tk.StringVar()
-        tk.Label(root, textvariable=status_text, anchor="w", justify="left",
-                 font=("Courier", 10)).pack(fill="x", padx=6, pady=4)
+        # Closing it (or Esc or q) ends the program, see quit_app below
+        window = CameraWindow("Camera live view", snapshot_dir, snapshot_name="live_view",
+                              zoom=ZOOM, on_close=lambda: quit_app())
+        root = window.root
+        # Every button has a key, shown in its label; buttons[key] presses it.
+        # The window already has - and + (zoom) and s (snapshot)
+        buttons = window.buttons
 
         def update_defaults(window_name: str, groups: list) -> None:
             """Write new config defaults after confirmation in the terminal.
@@ -362,34 +349,15 @@ if __name__ == "__main__":
                            variable=flip_var).pack(side="left")
         camera_roi_sliders = roi_sliders(controls, 4, "ROI", roi, height, width)
 
-        # Zoom and view buttons
-        zoom_text = tk.StringVar()
+        # View buttons
         view_frame = tk.Frame(controls)
         view_frame.grid(row=9, column=0, columnspan=4, sticky="w", padx=10, pady=(10, 10))
-
-        def change_zoom(step: int) -> None:
-            index = ZOOM_LEVELS.index(state["zoom"]) + step
-            state["zoom"] = ZOOM_LEVELS[min(max(index, 0), len(ZOOM_LEVELS) - 1)]
 
         def toggle_cropped() -> None:
             state["show_cropped"] = not state["show_cropped"]
 
-        def save_snapshot() -> None:
-            path = snapshot_dir / f"{timestamp_str()}_live_view.tif"
-            tifffile.imwrite(path, crop_to_roi(state["raw"], current_roi()))
-            print(f"Saved {path}")
-
-        # Every button has a key, shown in its label; buttons[key] presses it
-        buttons: dict[str, tk.Button] = {}
-        buttons["-"] = tk.Button(view_frame, text="Zoom - (-)", command=lambda: change_zoom(-1))
-        buttons["-"].pack(side="left")
-        tk.Label(view_frame, textvariable=zoom_text, width=6).pack(side="left")
-        buttons["+"] = tk.Button(view_frame, text="Zoom + (+)", command=lambda: change_zoom(1))
-        buttons["+"].pack(side="left")
         buttons["r"] = tk.Button(view_frame, text="Full frame / ROI (r)", command=toggle_cropped)
-        buttons["r"].pack(side="left", padx=(12, 0))
-        buttons["s"] = tk.Button(view_frame, text="Save snapshot (s)", command=save_snapshot)
-        buttons["s"].pack(side="left", padx=(6, 0))
+        buttons["r"].pack(side="left")
 
         def reset_camera() -> None:
             # Back to the values the program started with
@@ -399,7 +367,6 @@ if __name__ == "__main__":
             for slider, value in zip(camera_roi_sliders, roi):
                 slider.set(value)
             flip_var.set(flip or "none")
-            state["zoom"] = ZOOM
 
         def update_camera_defaults() -> None:
             flip_value = flip_var.get()
@@ -636,15 +603,16 @@ if __name__ == "__main__":
 
             # Grab a frame and crop it; an invalid ROI shows the full frame
             raw = camera.capture_frame()
-            state["raw"] = raw
             full = to_uint8(raw)
             message = None
             try:
                 crop_now = resolve_roi(roi_now, height, width)
-                cropped = to_uint8(crop_to_roi(raw, roi_now))
+                # The snapshot button saves this cropped frame, at full bit depth
+                cropped_raw = crop_to_roi(raw, roi_now)
+                cropped = to_uint8(cropped_raw)
             except ValueError as exc:
                 crop_now = None
-                cropped = full
+                cropped_raw, cropped = raw, full
                 message = str(exc)
             state["cropped"] = cropped
 
@@ -750,19 +718,6 @@ if __name__ == "__main__":
                     cv2.putText(display, f"{name} ROI", position,
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
 
-            # Zoom: whole pixels stay square (nearest neighbour when enlarging)
-            zoom = state["zoom"]
-            if zoom != 1.0:
-                display = cv2.resize(
-                    display, None, fx=zoom, fy=zoom,
-                    interpolation=cv2.INTER_NEAREST if zoom > 1 else cv2.INTER_AREA)
-            photo = ImageTk.PhotoImage(Image.fromarray(
-                cv2.cvtColor(display, cv2.COLOR_BGR2RGB)))
-            image_label.configure(image=photo)
-            # Keep a reference, or Tk shows an empty image
-            image_label.image = photo
-            zoom_text.set(f"{zoom:.0%}")
-
             # Status line with a smoothed frame rate
             now = time.perf_counter()
             interval = now - state["previous_time"]
@@ -772,51 +727,36 @@ if __name__ == "__main__":
                 else 0.9 * state["frame_interval_s"] + 0.1 * interval)
             status = (
                 f"exp {state['exposure_us']} us  gain {state['gain_db']:.1f} dB  "
-                f"LED {state['led']:.2f}  zoom {zoom:.0%}  "
+                f"LED {state['led']:.2f}  zoom {window.zoom:.0%}  "
                 f"{1 / state['frame_interval_s']:.0f} fps\n"
                 f"mean {mean_grey:.0f}  sat {saturated:.2%}  black {black:.2%}  "
                 f"focus {focus:.0f}  image {cropped.shape[1]}x{cropped.shape[0]} px")
             if message is not None:
                 status += f"\n{message}"
-            status_text.set(status)
+            window.show(display, cropped_raw, status)
 
             # Next frame once Tk has redrawn and handled clicks and keys;
             # scheduling it directly would starve those
             root.after_idle(lambda: root.after(1, update))
 
         # ----------------------------------------------------------------------
-        # 7. Keys in the live view window, closing, and start
+        # 7. Keys in all windows, closing, and start
         # ----------------------------------------------------------------------
         def quit_app() -> None:
             # Print first: the controls cannot be read once the windows are gone
             print_settings()
-            root.destroy()
+            window.close()
 
-        # Keys with another name than the character they type
-        key_aliases = {"plus": "+", "equal": "+", "KP_Add": "+",
-                       "minus": "-", "KP_Subtract": "-"}
-
-        def on_key(event: tk.Event) -> None:
-            # Typing in a text field is not a shortcut
-            if isinstance(event.widget, tk.Entry):
-                return
-            key = key_aliases.get(event.keysym, event.keysym)
-            if key in ("q", "Escape"):
-                quit_app()
-            elif key in buttons:
-                buttons[key].invoke()
-
-        # The keys work in all three windows
-        for window in (root, controls, film):
-            window.bind("<Key>", on_key)
-        # Closing any window ends the program
-        for window in (root, controls, film):
-            window.protocol("WM_DELETE_WINDOW", quit_app)
+        # The keys work in all three windows (the live view window has them
+        # already), and closing any window ends the program
+        for other in (controls, film):
+            window.bind_keys(other)
+            other.protocol("WM_DELETE_WINDOW", quit_app)
 
         # Show errors from the live loop and stop, instead of freezing
         def report_error(*args) -> None:
             traceback.print_exception(*args)
-            root.destroy()
+            window.close()
         root.report_callback_exception = report_error
 
         print(__doc__)

@@ -7,9 +7,7 @@ import math
 import time
 import tomllib
 
-import cv2
-import numpy as np
-
+from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices.camera import Camera
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
@@ -53,9 +51,14 @@ def take_snapshot(
 
 
 class LayerPreview:
-    """Local, unsaved preview of the layer and its provisional measurements."""
+    """Live preview of the layer and its provisional measurements.
 
-    WINDOW = "Layer formation"
+    Shown in the shared camera window, with zoom and a snapshot button; the
+    snapshots go to the snapshots subfolder of the camera folder. The preview
+    itself is not saved.
+    """
+
+    TITLE = "Layer formation"
 
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
@@ -69,71 +72,56 @@ class LayerPreview:
         self.detection = detection
         self.brightness = brightness
         self.active = False
-        self._initial_size_pending = False
+        self.window: CameraWindow | None = None
         self.phase = "infusion"
 
     def open(self) -> None:
-        cv2.namedWindow(self.WINDOW, cv2.WINDOW_NORMAL)
-        self._initial_size_pending = True
+        # Closing the window (or Esc) only stops the preview
+        self.window = CameraWindow(
+            f"{self.TITLE} - {self.phase}", self.camera.output_dir / "snapshots",
+            snapshot_name="layer_preview", on_close=self.close)
         self.active = True
         self.tcm.set_light(self.brightness)
-        print("Press ESC to close the live view; the process will continue")
-        self.set_phase(self.phase)
+        print("Close the preview window or press Esc to hide it; the process will continue")
 
     def set_phase(self, phase: str) -> None:
         self.phase = phase
         if self.active:
-            cv2.setWindowTitle(self.WINDOW, f"{self.WINDOW} - {phase}")
+            self.window.root.title(f"{self.TITLE} - {phase}")
 
     def update(self) -> None:
         if not self.active:
             return
-        try:
-            visible = cv2.getWindowProperty(
-                self.WINDOW, cv2.WND_PROP_VISIBLE) >= 1
-        except cv2.error as exc:
-            print(f"Preview window is unavailable: {exc}")
-            visible = False
-        if not visible:
-            self.close()
-            return
         frame = self.camera.capture_frame()
-        if frame.dtype == np.uint16:
-            frame = (frame >> 8).astype(np.uint8)
-        if frame.dtype != np.uint8 or frame.ndim not in (2, 3):
-            raise ValueError(
-                f"Unsupported preview frame: {frame.dtype}, shape {frame.shape}")
-        if frame.ndim == 3 and frame.shape[2] == 3:
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        elif frame.ndim == 3 and frame.shape[2] == 4:
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2GRAY)
-        elif frame.ndim == 3:
+        image = to_uint8(frame)
+        if image.ndim != 2:
             raise ValueError(f"Unsupported preview frame shape: {frame.shape}")
+
+        # Measure the frame; the results go in the status line
+        details: dict[str, float | str] = {}
         try:
-            _, display = measure_film_frame(
-                frame, self.plate_measurement, self.scale_mm_per_px,
-                self.detection, show_binarised=False)
+            (height_mm, height_error_mm, angle_deg, _), display = measure_film_frame(
+                image, self.plate_measurement, self.scale_mm_per_px,
+                self.detection, show_binarised=False, details=details)
+            status = (
+                f"{self.phase}  film height "
+                f"{'-' if height_mm is None else f'{height_mm:.3f} ± {height_error_mm:.3f} mm'}"
+                f"  contact angle {'-' if angle_deg is None else f'{angle_deg:.1f} deg'}"
+                f" ({details.get('contact_method', '-')})")
         except ValueError as exc:
-            display = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-            cv2.putText(display, f"Measurement unavailable: {exc}", (10, 25),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
-        cv2.imshow(self.WINDOW, display)
-        if self._initial_size_pending:
-            height, width = display.shape[:2]
-            cv2.resizeWindow(self.WINDOW, width, height)
-            self._initial_size_pending = False
-        key = cv2.waitKey(1) & 0xFF
-        if key == 27:
-            self.close()
+            display = image
+            status = f"{self.phase}  measurement unavailable: {exc}"
+        status += f"\nimage {image.shape[1]}x{image.shape[0]} px (provisional values)"
+
+        # The snapshot button saves the camera frame, not the annotated one
+        self.window.show(display, frame, status)
+        self.window.process_events()
 
     def close(self) -> None:
         if self.active:
             self.active = False
             try:
-                try:
-                    cv2.destroyWindow(self.WINDOW)
-                except cv2.error as exc:
-                    print(f"Warning: Could not close preview window: {exc}")
+                self.window.close()
             finally:
                 self.tcm.set_light(0)
 
@@ -183,8 +171,9 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
 
 
 if __name__ == "__main__":
-    # Plain live view; scripts/camera_live_view.py has sliders for exposure,
-    # gain, light, ROI and flip, and a live film measurement
+    # Plain live view in the shared camera window, with zoom and snapshots;
+    # scripts/camera_live_view.py also has controls for exposure, gain, light,
+    # ROI and flip, and a live film measurement
     camera = Camera(
         exposure_us=16000,
         flip="vertical",
@@ -192,34 +181,21 @@ if __name__ == "__main__":
         roi=(512, 0, 0, 0),
     )
     tcm = CoughMachine()
-    window = "Camera live preview"
+    window = None
 
     try:
         tcm.set_light(0.1)
-        cv2.namedWindow(window, cv2.WINDOW_NORMAL)
-        print("Press ESC to close the live preview.")
-        first_frame = True
-        while True:
+        window = CameraWindow("Camera live preview", camera.output_dir / "snapshots",
+                              snapshot_name="live_preview")
+        print("Close the window or press Esc to stop.")
+        while window.open:
             frame = camera.capture_frame()
-            if frame.dtype == np.uint16:
-                frame = (frame >> 8).astype(np.uint8)
-            if frame.ndim == 2:
-                frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-            cv2.imshow(window, frame)
-            if first_frame:
-                height, width = frame.shape[:2]
-                cv2.resizeWindow(window, width, height)
-                first_frame = False
-            key = cv2.waitKey(1) & 0xFF
-            if key == 27 or cv2.getWindowProperty(
-                    window, cv2.WND_PROP_VISIBLE) < 1:
-                break
+            window.show(frame, status=f"image {frame.shape[1]}x{frame.shape[0]} px")
+            window.process_events()
     finally:
         try:
-            cv2.destroyAllWindows()
-            # Let the GUI backend process the close request
-            for _ in range(5):
-                cv2.waitKey(1)
+            if window is not None:
+                window.close()
         finally:
             try:
                 tcm.set_light(0)

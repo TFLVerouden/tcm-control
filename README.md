@@ -118,6 +118,8 @@ experiment_dir/
 |   |-- electronics_timing.pdf
 |   |-- ops_counts_in_time.pdf     (OPS)
 |   |-- size_distributions.pdf     (OPS, with the Spraytec when recorded)
+|   |-- camera/                    (camera images, film and PIV modes)
+|   |   `-- snapshots/             (Save snapshot in a camera window)
 |   |-- tcm/
 |   |   |-- log1_YYMMDD_HHMMSS.csv
 |   |   |-- temperature_humidity.csv
@@ -304,7 +306,9 @@ and the last `changed_pixel_fraction` (`null` when no comparison was made).
 
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
-confirmation; close the snapshot window manually in that case. Pass
+confirmation; close the snapshot window (or press `Esc`) in that case. The
+window can zoom and save a snapshot (to the camera folder's `snapshots`
+subfolder), also while the terminal asks whether the channel is clean. Pass
 `reference_image_path` (with `pixel_threshold` and `max_changed_fraction`) to
 enable the automatic check. The function returns a dict with `attempts`,
 `auto_approved` and `changed_pixel_fraction`. With both the
@@ -702,13 +706,14 @@ To set up the camera, light and film detection, run
 `python scripts/camera_live_view.py`. It opens three windows:
 
 - **Camera live view**: the image at its true pixel size; the window follows
-  the image and cannot be stretched. `+` and `-` zoom in steps from 25 % to
-  400 %. Below the image: mean grey level, saturated and black pixels, a focus
-  measure (higher is sharper), image size and frame rate.
+  the image and cannot be stretched. Below the image: mean grey level,
+  saturated and black pixels, a focus measure (higher is sharper), image size
+  and frame rate, and buttons to zoom in steps from 25 % to 400 % and to save
+  a snapshot. This is the same window as the other camera views (see below).
 - **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
-  slider, or type a value and press Enter. Buttons for zoom, full frame or
-  cropped ROI, saving a snapshot, and **Reset** to go back to the starting
-  camera settings.
+  slider, or type a value and press Enter. Buttons for full frame or cropped
+  ROI, **Reset** to go back to the starting camera settings, and **Update
+  defaults**.
 - **Film measurement**: the scale and the `[film.detection]` settings (film
   side, Canny thresholds, crossing tolerance, averaging and fit widths,
   background extension, contact ROI, edge detection ROI), with each ROI
@@ -779,6 +784,9 @@ Live preview defaults to enabled. Set `[devices.camera].live_preview`
 to `false` to disable the local window during
 film infusion, withdrawal and settling. The light stays on while the window is
 open when the preview is enabled. Close the window or press `Esc` to continue without the preview. The
+provisional film height and contact angle are shown below the image, with
+buttons to zoom (`+`, `-`) and to save the camera frame as a TIFF snapshot
+(`s`) in the `snapshots` subfolder of the run's camera folder. The
 background and final snapshots and saved final measurement are unchanged.
 During layer creation, additional TIFF snapshots are saved after infusion,
 after the intermediate settling period, and after withdrawal, whether or not
@@ -793,7 +801,14 @@ After an aborted experiment, the next completed one asks. To clean up without an
 experiment, run `python -m tcm_control.post_processing.temporary_files`.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
-is forming. Preview frames are not saved. A desktop display is required.
+is forming. Preview frames are only saved as snapshots. A desktop display is required.
+
+All camera views (`scripts/camera_live_view.py`, the layer preview, the channel
+cleaning check and the plain live view of `python -m tcm_control.imaging`) use
+the same window from `src/tcm_control/camera_window.py`: the image at its true
+pixel size with a status line and zoom and snapshot buttons below it. Only the
+live view script has controls, so camera settings cannot change during an
+experiment.
 
 Film height is averaged around the highest contour point. The averaging range
 is shifted at the edges of the edge detection ROI and must contain a contour
