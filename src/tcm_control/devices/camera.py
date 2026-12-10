@@ -25,6 +25,24 @@ def validate_roi(roi: object) -> tuple[int, int, int, int]:
     return roi[0], roi[1], roi[2], roi[3]
 
 
+def crop_to_roi(frame: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray:
+    """Return a copy of the frame cropped to roi (y_start, y_end, x_start, x_end).
+
+    A negative value counts from the image edge; an end of zero means the full
+    extent in that direction.
+    """
+    height, width = frame.shape[:2]
+    y_start, y_end, x_start, x_end = roi
+    y_start = height + y_start if y_start < 0 else y_start
+    x_start = width + x_start if x_start < 0 else x_start
+    y_end = height if y_end == 0 else height + y_end if y_end < 0 else y_end
+    x_end = width if x_end == 0 else width + x_end if x_end < 0 else x_end
+    if not (0 <= y_start < y_end <= height and 0 <= x_start < x_end <= width):
+        raise ValueError(
+            f"ROI {roi} is empty or out of bounds for image size {height}x{width}.")
+    return frame[y_start:y_end, x_start:x_end].copy()
+
+
 def validate_flip(flip: object) -> str | None:
     if flip is None:
         return None
@@ -184,16 +202,7 @@ class Camera:
             frame = np.flip(frame, axis=(0, 1))
 
         # Crop image to ROI
-        height, width = frame.shape[:2]
-        y_start, y_end, x_start, x_end = self.roi
-        y_start = height + y_start if y_start < 0 else y_start
-        x_start = width + x_start if x_start < 0 else x_start
-        y_end = height if y_end == 0 else height + y_end if y_end < 0 else y_end
-        x_end = width if x_end == 0 else width + x_end if x_end < 0 else x_end
-        if not (0 <= y_start < y_end <= height and 0 <= x_start < x_end <= width):
-            raise ValueError(
-                f"ROI {self.roi} is empty or out of bounds for image size {height}x{width}.")
-        return frame[y_start:y_end, x_start:x_end].copy()
+        return crop_to_roi(frame, self.roi)
 
     def snapshot(self, output_path: Optional[str | Path] = None, filename: Optional[str] = None) -> Path:
         """Capture one frame as TIFF, returning the saved path."""

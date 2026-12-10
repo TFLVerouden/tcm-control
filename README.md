@@ -747,6 +747,9 @@ Omit `scale_mm_per_px` to use the camera module's default calibration.
 To rerun the film analysis on a finished experiment (with other settings or
 after an algorithm change), set the constants in the `__main__` block of
 `src/tcm_control/liquid_film.py` and run `python src/tcm_control/liquid_film.py`.
+Experiments from before 10 December 2026 need `FILM_SIDE = "right"` and
+`CONTACT_POINT_ROI = (256, -64, 15, 640)`; the script stops with a message
+if `FILM_SIDE` does not match the experiment.
 It overwrites each run's film CSVs and processed images (keeping the original
 measurement time; older single-picture runs are read too), updates `runtime.processing.film_height` in
 `metadata.json` (with a `reprocessed` timestamp) and redraws

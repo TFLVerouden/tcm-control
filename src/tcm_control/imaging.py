@@ -179,6 +179,8 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
 
 
 if __name__ == "__main__":
+    # Plain live view; scripts/camera_live_view.py has sliders for exposure,
+    # gain, light, ROI and flip, and a live film measurement
     camera = Camera(
         exposure_us=16000,
         flip="vertical",
