@@ -2,6 +2,10 @@
 
 Ordered as `post_processing/spraytec_processing.py` handles them: first what goes into `metadata.json`, then the per-run background CSV, then the time-dependent variables, then the averages export, and finally the columns we ignore. In every export, `---` in a Value column means no value (stored as missing). Page numbers refer to the [Spraytec manual](https://github.com/TFLVerouden/tcm-hardware/blob/main/docs/peripherals/Malvern_SprayTec_manual.pdf).
 
+We are exporting anything that can be exported from the software. Only thing we can add is more "derived parameters": Dx(X1), D(X1)(X2), Trans, Obs, Cv, SSA, % < X1, % > X1, X1 < % < X2, (Dx(X1).Dx(X2))/Dx(50.0), Dx(X1)/Dx(X2), ASD, GSD, Drr, Nrr, AuxX1, -X-, Sr(X1), Sc(X1), Bl(X1), R, Rms. X1 and X2 can be chosen and they can be exported in physical units or mesh units and/or correlated with an affine or power function. The only one we've added on top of the defaults is the residual R (%). I believe we can calculate the rest.
+
+Note that they software dumps all the exported data into a single file. We sort that one based on timestamps and trigger marks to get the per-run data. Apart from the proprietary fitting and Mie scattering algorithms, the only crucial piece of information missing from the exports (most likely on purpose) is the actual fit data.
+
 > [!WARNING]
 > **The size bins always hold the volume distribution (%).** This is so in every export (run exports and averages alike), also when the SOP reports number-based percentiles (Dn) and `distribution_type` says number. We checked this two ways:
 > - D[4,3] computed from the bins as volume fractions equals the exported `D[4][3](Value)`.
