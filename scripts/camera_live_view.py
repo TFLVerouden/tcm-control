@@ -7,10 +7,13 @@ Three windows open:
   with the mean grey level, the share of saturated (255) and black (0) pixels,
   a focus measure (higher is sharper) and the frame rate below it.
 - "Camera controls": exposure, gain, LED light, ROI and flip. Drag a slider,
-  or type a value and press Enter.
+  or type a value and press Enter. Reset goes back to the starting values.
 - "Film measurement": take an empty-channel picture to switch on the live film
   measurement, and set the [film.detection] settings. Changing the film side
-  mirrors the contact ROI.
+  mirrors the contact ROI. Reset goes back to the starting values.
+
+The contact ROI is drawn in magenta. It moves and shrinks with the camera ROI,
+so it stays on the same part of the image.
 
 Keys (with the live view window selected):
     + / -  zoom in or out
@@ -188,7 +191,13 @@ if __name__ == "__main__":
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
             "raw": None, "cropped": None,
+            # Camera crop (plain pixel positions) the contact ROI belongs to
+            "crop": None,
         }
+        try:
+            state["crop"] = resolve_roi(roi, height, width)
+        except ValueError:
+            pass  # shown as an error in the live view
 
         # ----------------------------------------------------------------------
         # 3. Live view window: the image and a status line below it
@@ -260,6 +269,19 @@ if __name__ == "__main__":
                   command=toggle_cropped).pack(side="left", padx=(12, 0))
         tk.Button(view_frame, text="Save snapshot (s)",
                   command=save_snapshot).pack(side="left", padx=(6, 0))
+
+        def reset_camera() -> None:
+            # Back to the values the program started with
+            exposure_slider.set(exposure_us)
+            gain_slider.set(gain_db)
+            led_slider.set(led)
+            for slider, value in zip(roi_sliders, roi):
+                slider.set(value)
+            flip_var.set(flip or "none")
+            state["zoom"] = ZOOM
+
+        tk.Button(view_frame, text="Reset",
+                  command=reset_camera).pack(side="left", padx=(12, 0))
 
         def current_roi() -> tuple[int, int, int, int]:
             return tuple(slider.get() for slider in roi_sliders)
@@ -377,6 +399,50 @@ if __name__ == "__main__":
         tk.Button(button_frame, text="Print settings (p)",
                   command=print_settings).pack(side="left", padx=(6, 0))
 
+        def reset_film() -> None:
+            # Back to the detection settings and scale the program started with;
+            # the measurement stays on or off
+            film_side_var.set(detection["film_side"])
+            state["film_side"] = detection["film_side"]
+            for name, slider in film_sliders.items():
+                slider.set(detection[name])
+            for slider, value in zip(contact_sliders, detection["contact_point_roi"]):
+                slider.set(value)
+            scale_var.set(repr(float(scale_mm_per_px)))
+
+        tk.Button(button_frame, text="Reset",
+                  command=reset_film).pack(side="left", padx=(12, 0))
+
+        def follow_camera_roi(old_crop: tuple[int, int, int, int],
+                              new_crop: tuple[int, int, int, int]) -> None:
+            """Keep the contact ROI on the same pixels when the camera ROI changes.
+
+            The contact ROI counts from the cropped image, so a moving crop edge
+            would move it over the scene. Its values are shifted back, and
+            clipped where the new crop cuts into it. Negative values stay
+            counted from the far edge, and an end of 0 (full extent) stays 0.
+            """
+            values = [slider.get() for slider in contact_sliders]
+            try:
+                old = resolve_roi(values, old_crop[1] - old_crop[0],
+                                  old_crop[3] - old_crop[2])
+            except ValueError:
+                return  # not valid in the old crop either: left to the user
+            new_values = list(values)
+            for axis in (0, 2):  # y, then x
+                new_origin, new_end = new_crop[axis], new_crop[axis + 1]
+                new_size = new_end - new_origin
+                # In full-frame pixels, clipped to the new crop, then relative to it
+                start = max(old[axis] + old_crop[axis], new_origin) - new_origin
+                end = min(old[axis + 1] + old_crop[axis], new_end) - new_origin
+                if start >= end:
+                    return  # the new crop does not contain it: left to the user
+                new_values[axis] = start - new_size if values[axis] < 0 and start > 0 else start
+                if values[axis + 1] != 0:
+                    new_values[axis + 1] = end - new_size if values[axis + 1] < 0 else end
+            for slider, value in zip(contact_sliders, new_values):
+                slider.set(value)
+
         # ----------------------------------------------------------------------
         # 6. Live loop: apply the controls, grab a frame and show it
         # ----------------------------------------------------------------------
@@ -395,6 +461,26 @@ if __name__ == "__main__":
             camera.flip = None if flip_value == "none" else flip_value
             roi_now = current_roi()
 
+            # Grab a frame and crop it; an invalid ROI shows the full frame
+            raw = camera.capture_frame()
+            state["raw"] = raw
+            full = to_uint8(raw)
+            message = None
+            try:
+                crop_now = resolve_roi(roi_now, height, width)
+                cropped = to_uint8(crop_to_roi(raw, roi_now))
+            except ValueError as exc:
+                crop_now = None
+                cropped = full
+                message = str(exc)
+            state["cropped"] = cropped
+
+            # The contact ROI moves and shrinks with the camera ROI
+            if crop_now is not None and crop_now != state["crop"]:
+                if state["crop"] is not None:
+                    follow_camera_roi(state["crop"], crop_now)
+                state["crop"] = crop_now
+
             # Detection settings from the film measurement window
             detection_now = {
                 **detection,
@@ -406,18 +492,6 @@ if __name__ == "__main__":
                 scale_now = float(scale_var.get())
             except ValueError:
                 scale_now = None  # reported by the measurement below
-
-            # Grab a frame and crop it; an invalid ROI shows the full frame
-            raw = camera.capture_frame()
-            state["raw"] = raw
-            full = to_uint8(raw)
-            message = None
-            try:
-                cropped = to_uint8(crop_to_roi(raw, roi_now))
-            except ValueError as exc:
-                cropped = full
-                message = str(exc)
-            state["cropped"] = cropped
 
             # Image statistics of the cropped frame
             mean_grey = float(np.mean(cropped))
@@ -444,7 +518,9 @@ if __name__ == "__main__":
                             film_result.set(f"No plate found: {exc}")
                         state["plate_settings"] = plate_settings
 
-            # Build the picture to show
+            # Build the picture to show; origin is where the cropped image
+            # starts in it, for drawing the contact ROI
+            origin = (0, 0)
             if state["plate_measurement"] is not None:
                 details: dict[str, float | str] = {}
                 try:
@@ -468,8 +544,24 @@ if __name__ == "__main__":
                 display = cv2.cvtColor(full, cv2.COLOR_GRAY2BGR)
                 if message is None:
                     # Draw the ROI in plain pixel positions
-                    y0, y1, x0, x1 = resolve_roi(roi_now, height, width)
+                    y0, y1, x0, x1 = crop_now
                     cv2.rectangle(display, (x0, y0), (x1 - 1, y1 - 1), (0, 255, 255), 2)
+                    origin = (y0, x0)
+
+            # Draw the contact ROI in magenta, like the grey box on the saved
+            # processed images
+            if message is None:
+                try:
+                    cy0, cy1, cx0, cx1 = resolve_roi(
+                        detection_now["contact_point_roi"], *cropped.shape[:2])
+                except ValueError as exc:
+                    message = f"Contact {exc}"
+                else:
+                    oy, ox = origin
+                    cv2.rectangle(display, (ox + cx0, oy + cy0),
+                                  (ox + cx1 - 1, oy + cy1 - 1), (255, 0, 255), 1)
+                    cv2.putText(display, "Contact ROI", (ox + cx0 + 5, oy + min(cy0 + 18, cy1 - 1)),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 1, cv2.LINE_AA)
 
             # Zoom: whole pixels stay square (nearest neighbour when enlarging)
             zoom = state["zoom"]

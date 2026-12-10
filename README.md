@@ -696,13 +696,23 @@ To set up the camera, light and film detection, run
   measure (higher is sharper), image size and frame rate.
 - **Camera controls**: exposure, gain, LED brightness, ROI and flip. Drag a
   slider, or type a value and press Enter. Buttons for zoom, full frame or
-  cropped ROI, and saving a snapshot.
+  cropped ROI, saving a snapshot, and **Reset** to go back to the starting
+  camera settings.
 - **Film measurement**: the `[film.detection]` settings (film side, plate
   crop, Canny thresholds, crossing tolerance, averaging and fit widths,
   background extension, contact ROI) and the scale.
   Take an empty-channel picture to measure the film live, with the height and
   angle (or why they failed) shown in the window. Switching the film side
-  mirrors the contact ROI.
+  mirrors the contact ROI. **Reset** goes back to the starting detection
+  settings and scale; it leaves the measurement on or off.
+
+The contact ROI is drawn in magenta in every view (the saved processed images
+show it as a grey box). It counts from the cropped image, so when you change
+the camera ROI it moves along to stay on the same part of the image, and
+shrinks where the new crop cuts into it. Values counted from the far edge stay
+negative and an end of `0` stays the full extent; a shrunk contact ROI does
+not grow back when the crop is widened again (use **Reset** in the film
+measurement window).
 
 Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
 picture and measurement on or off, `m` binarised view with the contact ROI,
