@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from tcm_control.camera_window import CameraWindow
+from tcm_control.initialise_config import CameraInputs
 from tcm_control.devices.cough_machine import (
     CoughMachine, MAX_PRESSURE_BAR, DEFAULT_CLEAN_PRESSURE_BAR,
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S, DEFAULT_CLEAN_CYCLE_COUNT,
@@ -23,6 +24,10 @@ from tcm_utils.io_utils import (
 
 if TYPE_CHECKING:
     from tcm_control.devices.camera import Camera
+
+# The LED brightness default from [devices.camera] (CameraInputs, which the
+# live view's Update defaults writes), for calls that do not pass one
+DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
 
 # Gaussian blur kernel (px) applied to both images before the automatic
 # cleaning check, so camera noise does not count as changed pixels
@@ -50,7 +55,7 @@ def clean_channel(
     echo: Optional[bool] = None,
     show_prints: bool = True,
     camera: Optional["Camera"] = None,
-    brightness: float = 1.0,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
     redo_on_request: bool = True,
     reference_image_path: Optional[Path] = None,
     pixel_threshold: float = 20.0,

@@ -778,7 +778,12 @@ is regenerated; commit the changed files to keep the new defaults. The windows
 wait while the terminal asks.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
-film and PIV snapshots, and cleaning checks. The default is `1.0`.
+film and PIV snapshots, and cleaning checks. The defaults of all
+`[devices.camera]` settings are in `CameraInputs` in `initialise_config.py`
+(which **Update defaults** in the live view writes). Code that runs without an
+experiment config uses them too: `Camera()` without exposure, ROI, flip or
+gain, and the light in `take_snapshot`, the layer preview, `make_liquid_film`
+and `clean_channel` without a `brightness`.
 `camera_exposure_us` sets the exposure in microseconds for both preview frames
 and snapshots; the camera applies it when opened.
 
