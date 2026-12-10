@@ -726,7 +726,7 @@ the full extent; a shrunk ROI does not grow back when the crop is widened
 again (use **Reset** in the film measurement window).
 
 Every button has a key, shown on the button, which works in all three windows
-except while typing in a text field: `+`/`-` zoom, `c` full frame or cropped
+except while typing in a text field: `+`/`-` zoom, `r` full frame or cropped
 ROI, `s` snapshot, `x`/`u` reset or update defaults of the camera controls,
 `b` empty-channel picture and measurement on or off, `m` binarised view with
 the contact ROI, `p` print settings, `f`/`d` reset or update defaults of the

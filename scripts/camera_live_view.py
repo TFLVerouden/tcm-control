@@ -25,7 +25,7 @@ move and shrink with the camera ROI, so they stay on the same part of the image.
 Keys (in any of the windows, but not while typing in a text field); each
 button shows its key:
     + / -  zoom in or out
-    c      switch between the full frame with the ROI drawn on it and the
+    r      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
     s      save the cropped frame as TIFF in SNAPSHOT_DIR
     x / u  reset the camera controls / update their defaults
@@ -365,8 +365,8 @@ if __name__ == "__main__":
         tk.Label(view_frame, textvariable=zoom_text, width=6).pack(side="left")
         buttons["+"] = tk.Button(view_frame, text="Zoom + (+)", command=lambda: change_zoom(1))
         buttons["+"].pack(side="left")
-        buttons["c"] = tk.Button(view_frame, text="Full frame / ROI (c)", command=toggle_cropped)
-        buttons["c"].pack(side="left", padx=(12, 0))
+        buttons["r"] = tk.Button(view_frame, text="Full frame / ROI (r)", command=toggle_cropped)
+        buttons["r"].pack(side="left", padx=(12, 0))
         buttons["s"] = tk.Button(view_frame, text="Save snapshot (s)", command=save_snapshot)
         buttons["s"].pack(side="left", padx=(6, 0))
 
