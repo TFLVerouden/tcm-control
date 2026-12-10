@@ -16,6 +16,9 @@ from tcm_utils.time_utils import timestamp_str, timestamp_from_file
 
 RUN_LOGS_SUBDIR = "run_logs"
 CONSOLE_LOGS_SUBDIR = "host_console_logs"
+# Subfolder of each run folder for the cough machine's own data files: the run
+# log, film measurement and temperature/humidity CSVs (plots stay in the run folder)
+TCM_SUBDIR = "tcm"
 
 # In the destination folder, put several files: metadata (json),
 # cough machine event log (csv, multiple in case of droplet detection),
@@ -68,9 +71,13 @@ def write_film_measurement(
     run_dir: Path, rows: list[dict[str, int | float | str | None]],
     filename: str = "film_measurement.csv",
 ) -> None:
-    """Save film measurement rows (with equal keys) in their run directory."""
+    """Save film measurement rows (with equal keys) in the tcm subfolder of their
+    run directory."""
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+
     # Keep column names and values together in the run's CSV
-    with (run_dir / filename).open("w", newline="", encoding="utf-8") as file:
+    with (tcm_dir / filename).open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
@@ -79,8 +86,13 @@ def write_film_measurement(
 def write_ambient_measurement(
     run_dir: Path, temperature_degC: float | None, relative_humidity_percent: float | None
 ) -> None:
-    """Save the ambient conditions in the run directory, empty if unavailable."""
-    with (run_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
+    """Save the ambient conditions in the tcm subfolder of the run directory.
+
+    Unavailable values are left empty.
+    """
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+    with (tcm_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(
             ["time", "temperature_degC", "relative_humidity_percent"])

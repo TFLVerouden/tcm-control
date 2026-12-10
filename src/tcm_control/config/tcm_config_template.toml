@@ -167,13 +167,13 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording (any mode).
+    # Enable Spraytec recording (any mode).
     enabled = false  # optional; default: false
-    # SprayTec append file; leave empty to select it.
+    # Spraytec append file; leave empty to select it.
     # append_file_path =  # optional; see description
-    # SprayTec SSOP file; leave empty to select it.
+    # Spraytec SSOP file; leave empty to select it.
     # ssop_file_path =  # optional; see description
-    # SprayTec SMEA file; leave empty to select it.
+    # Spraytec SMEA file; leave empty to select it.
     # smea_file_path =  # optional; see description
 
     [devices.ops]
@@ -210,7 +210,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         # x_ruler_mm =  # optional; see description
         # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
         # y_ruler_mm =  # optional; see description
-        # Target SprayTec z (height) in mm; leave empty to prompt.
+        # Target Spraytec z (height) in mm; leave empty to prompt.
         # spraytec_target_z_mm =  # optional; see description
 
     [geometry.ops]

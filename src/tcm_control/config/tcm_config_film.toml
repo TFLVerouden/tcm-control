@@ -1,11 +1,11 @@
 [experiment]
-name = "st_ops_neworange_4-5mL_minus_3-6mL"  
+name = "st_ops_neworange_4-50mL_minus_3-55mL"  
 mode = "film"
 save_data = true
 series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" 
 
 [run]
-nr_runs = 10  
+nr_runs = 12
 multi_run_interval_s = 0.0  
 confirm_before_starting_next_run = false  
 test_run = true
@@ -37,7 +37,7 @@ fan_off_during_experiment = true
         nebuliser_pressure_bar = 0.1  
 
         [run.clean_channel.air_bursts]
-        burst_repetitions = 5  
+        burst_repetitions = 3  
         burst_duration_s = 2.5  
         burst_pressure_bar = 5.0  
 
@@ -49,10 +49,17 @@ fan_off_during_experiment = true
 [film]
     [film.layer]
     film_settling_time_s = 30
-    infuse_volume_ml = 4.5
+    infuse_volume_ml = 4.50
     infuse_rate_ml_min = 20 
-    withdraw_volume_ml = 3.6 
+    withdraw_volume_ml = 3.55 
     withdraw_rate_ml_min = 5 
+
+    [film.clean_tubes]
+    volume_ml_layer = 3
+    rate_ml_min_layer = 15
+    volume_ml_repetition = 0.5
+    rate_ml_min_repetition = 5
+    repetitions = 5
 
 [devices]
     [devices.syringe_pump]
@@ -82,7 +89,7 @@ fan_off_during_experiment = true
     post_run_s = 20 
     zero_duration_s = 30.0  
     zero_max_counts = 20.0  
-    max_recording_s = 7200  
+    max_recording_s = 14400  
     alarm_threshold = 4000.0
     bin_boundaries_um = [
         0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,

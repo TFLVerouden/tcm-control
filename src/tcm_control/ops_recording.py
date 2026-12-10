@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Any
 
 from tcm_control.devices import OpticalParticleSizer
-from tcm_control.post_processing.size_distribution_plots import (
+from tcm_control.post_processing.ops_processing import (
+    OPS_DIRNAME,
     plot_accumulated_ops_size_distribution,
     plot_ops_counts_in_time,
 )
@@ -36,16 +37,19 @@ def save_ops_run_data(
             ops.since_trigger_s() for ops in ops_devices),
         label="Recording OPS after cough...",
     )
-    # Save and plot each OPS's data around the trigger
+    # Save and plot each OPS's data around the trigger in the run's ops subfolder
+    run_ops_dir = run_dir / OPS_DIRNAME
+    run_ops_dir.mkdir(exist_ok=True)
     ops_paths = []
     for ops in ops_devices:
         prefix = ops.name.lower()
         ops_path = ops.extract_around_trigger(
-            run_dir / f"{prefix}.csv",
+            run_ops_dir / f"{prefix}.csv",
             ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
         plot_accumulated_ops_size_distribution(
             ops_path, ops.bin_boundaries_um,
-            output_path=run_dir / f"{prefix}_accumulated.pdf")
+            output_path=run_ops_dir / f"{prefix}_accumulated.pdf")
         ops_paths.append(ops_path)
-    # Plot the total counts of all OPS units in time in one figure
+    # Plot the total counts of all OPS units in time in one figure, in the run
+    # folder itself (like size_distributions.pdf, made after the experiment)
     plot_ops_counts_in_time(ops_paths, output_dir=run_dir)

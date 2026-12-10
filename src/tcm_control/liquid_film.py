@@ -28,12 +28,12 @@ if TYPE_CHECKING:
 IMAGE_CROP_LEFT = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
-PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3  # Allowed vertical distance from plate.
+PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2  # Allowed vertical distance from plate.
 FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
 # Image coordinates: y_start, y_end, x_start, x_end.
 CONTACT_POINT_ROI = (256, -64, 15, 640)
 # Suppress differences near the dark background.
-PLATE_BACKGROUND_EXTENSION_PX = 0
+PLATE_BACKGROUND_EXTENSION_PX = 1
 # Fit window extends this far right of contact.
 CONTACT_ANGLE_FIT_WIDTH_PX = 12
 PLATE_STD_WARNING_PX = 2.0
@@ -788,10 +788,10 @@ if __name__ == "__main__":
     IMAGE_CROP_LEFT = 120
     CANNY_THR1 = 0
     CANNY_THR2 = 255
-    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 3
+    PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2
     FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
     CONTACT_POINT_ROI = (256, -64, 15, 640)
-    PLATE_BACKGROUND_EXTENSION_PX = 0
+    PLATE_BACKGROUND_EXTENSION_PX = 1
     CONTACT_ANGLE_FIT_WIDTH_PX = 12
     PLATE_STD_WARNING_PX = 2.0
 
@@ -834,7 +834,7 @@ if __name__ == "__main__":
                 scale_mm_per_px, roi=CONTACT_POINT_ROI)
 
             # Show each image's values and the burst result
-            with (burst_dir / "film_measurement_images.csv").open(
+            with (burst_dir / logger.TCM_SUBDIR / "film_measurement_images.csv").open(
                     newline="", encoding="utf-8") as file:
                 for row in csv.DictReader(file):
                     print(f"  image {row['image_number']}: "
@@ -873,15 +873,20 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 2. Remeasure every run (and test run) that has a film measurement
     # --------------------------------------------------------------------------
-    # The same folders the summary plot reads: run/, run<N>/ and any test run
-    csv_paths = sorted(experiment_dir.glob("*/film_measurement.csv"))
+    # The same folders the summary plot reads: run/, run<N>/ and any test run.
+    # The CSV is in the run's tcm subfolder; older experiments have it in the run
+    # folder itself (the new CSVs are then written to the tcm subfolder)
+    csv_paths = sorted(experiment_dir.glob(f"*/{logger.TCM_SUBDIR}/film_measurement.csv"))
+    csv_paths += sorted(experiment_dir.glob("*/film_measurement.csv"))
     if not csv_paths:
         raise FileNotFoundError(
-            f"No */film_measurement.csv found in {experiment_dir}; "
-            "is this a film-mode experiment?")
+            f"No film_measurement.csv found in the run folders of {experiment_dir} "
+            f"(nor in their {logger.TCM_SUBDIR} subfolders); is this a film-mode "
+            "experiment?")
 
     for csv_path in csv_paths:
-        run_dir = csv_path.parent
+        run_dir = (csv_path.parent.parent if csv_path.parent.name == logger.TCM_SUBDIR
+                   else csv_path.parent)
 
         # Read the previous measurement for its image paths and time
         with csv_path.open(newline="", encoding="utf-8") as file:
