@@ -282,6 +282,8 @@ if __name__ == "__main__":
             state["crop"] = resolve_roi(roi, height, width)
         except ValueError:
             pass  # shown as an error in the live view
+        # The starting contact and edge ROIs belong to this crop
+        start_crop = state["crop"]
 
         # ----------------------------------------------------------------------
         # 3. Live view window: the image, with a status line and zoom and
@@ -509,11 +511,26 @@ if __name__ == "__main__":
             state["film_side"] = detection["film_side"]
             for name, slider in film_sliders.items():
                 slider.set(detection[name])
-            for slider, value in zip(contact_sliders, detection["contact_point_roi"]):
-                slider.set(value)
-            for slider, value in zip(edge_sliders, detection["edge_detection_roi"]):
-                slider.set(value)
             scale_var.set(repr(float(scale_mm_per_px)))
+
+            # The ROIs go back to the part of the image they started on, cut to
+            # the current camera ROI; one that falls outside it entirely
+            # becomes the whole cropped image
+            crop = state["crop"]
+            for sliders, key in ((contact_sliders, "contact_point_roi"),
+                                 (edge_sliders, "edge_detection_roi")):
+                for slider, value in zip(sliders, detection[key]):
+                    slider.set(value)
+                if crop is None:
+                    continue  # invalid camera ROI: nothing to fit to
+                if start_crop is not None and crop != start_crop:
+                    follow_camera_roi(sliders, start_crop, crop)
+                try:
+                    resolve_roi(tuple(slider.get() for slider in sliders),
+                                crop[1] - crop[0], crop[3] - crop[2])
+                except ValueError:
+                    for slider in sliders:
+                        slider.set(0)
 
         def update_film_defaults() -> None:
             try:

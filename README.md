@@ -725,7 +725,9 @@ controls to its right and the film measurement window below those:
   camera ROI or flip change switches the measurement off, the window is greyed
   out except for the empty-channel and print buttons. Switching the film side
   mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
-  settings and scale; it leaves the measurement on or off.
+  settings and scale; it leaves the measurement on or off. The contact and edge
+  ROIs go back to the part of the image they started on, cut to the current
+  camera ROI, or to the whole cropped image if that part is outside it.
 
 The contact ROI is drawn in magenta and the edge detection ROI in orange, in
 every view (the saved processed images show them as grey boxes). They count
