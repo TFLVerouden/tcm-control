@@ -725,9 +725,12 @@ them. Values counted from the far edge stay negative and an end of `0` stays
 the full extent; a shrunk ROI does not grow back when the crop is widened
 again (use **Reset** in the film measurement window).
 
-Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
-picture and measurement on or off, `m` binarised view with the contact ROI,
-`s` snapshot, `p` print settings, `q` or `Esc` quit. Printing (and quitting)
+Every button has a key, shown on the button, which works in all three windows
+except while typing in a text field: `+`/`-` zoom, `c` full frame or cropped
+ROI, `s` snapshot, `x`/`u` reset or update defaults of the camera controls,
+`b` empty-channel picture and measurement on or off, `m` binarised view with
+the contact ROI, `p` print settings, `f`/`d` reset or update defaults of the
+film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
 experiment TOML; changes are not saved anywhere else. All ROIs take
 negative values, counted from the far edge as in the TOML; switching the film

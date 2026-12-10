@@ -22,17 +22,20 @@ to keep them.
 The contact ROI is drawn in magenta and the edge detection ROI in orange. Both
 move and shrink with the camera ROI, so they stay on the same part of the image.
 
-Keys (with the live view window selected):
+Keys (in any of the windows, but not while typing in a text field); each
+button shows its key:
     + / -  zoom in or out
     c      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
+    s      save the cropped frame as TIFF in SNAPSHOT_DIR
+    x / u  reset the camera controls / update their defaults
     b      take an empty-channel picture and switch the film measurement on,
            or off again
     m      show the measurement on the binarised image (with the contact ROI)
            or on the camera image
-    s      save the cropped frame as TIFF in SNAPSHOT_DIR
     p      print the settings as [devices.camera] and [film.detection]
            blocks for the experiment TOML
+    f / d  reset the film measurement settings / update their defaults
     q/Esc  quit (also prints the settings)
 
 The ROI and flip are applied after capture, like in the experiments: the frame
@@ -355,13 +358,17 @@ if __name__ == "__main__":
             tifffile.imwrite(path, crop_to_roi(state["raw"], current_roi()))
             print(f"Saved {path}")
 
-        tk.Button(view_frame, text="Zoom -", command=lambda: change_zoom(-1)).pack(side="left")
+        # Every button has a key, shown in its label; buttons[key] presses it
+        buttons: dict[str, tk.Button] = {}
+        buttons["-"] = tk.Button(view_frame, text="Zoom - (-)", command=lambda: change_zoom(-1))
+        buttons["-"].pack(side="left")
         tk.Label(view_frame, textvariable=zoom_text, width=6).pack(side="left")
-        tk.Button(view_frame, text="Zoom +", command=lambda: change_zoom(1)).pack(side="left")
-        tk.Button(view_frame, text="Full frame / ROI (c)",
-                  command=toggle_cropped).pack(side="left", padx=(12, 0))
-        tk.Button(view_frame, text="Save snapshot (s)",
-                  command=save_snapshot).pack(side="left", padx=(6, 0))
+        buttons["+"] = tk.Button(view_frame, text="Zoom + (+)", command=lambda: change_zoom(1))
+        buttons["+"].pack(side="left")
+        buttons["c"] = tk.Button(view_frame, text="Full frame / ROI (c)", command=toggle_cropped)
+        buttons["c"].pack(side="left", padx=(12, 0))
+        buttons["s"] = tk.Button(view_frame, text="Save snapshot (s)", command=save_snapshot)
+        buttons["s"].pack(side="left", padx=(6, 0))
 
         def reset_camera() -> None:
             # Back to the values the program started with
@@ -384,10 +391,11 @@ if __name__ == "__main__":
                     "flip": None if flip_value == "none" else flip_value,
                 })])
 
-        tk.Button(view_frame, text="Reset",
-                  command=reset_camera).pack(side="left", padx=(12, 0))
-        tk.Button(view_frame, text="Update defaults",
-                  command=update_camera_defaults).pack(side="left", padx=(6, 0))
+        buttons["x"] = tk.Button(view_frame, text="Reset (x)", command=reset_camera)
+        buttons["x"].pack(side="left", padx=(12, 0))
+        buttons["u"] = tk.Button(view_frame, text="Update defaults (u)",
+                                 command=update_camera_defaults)
+        buttons["u"].pack(side="left", padx=(6, 0))
 
         def current_roi() -> tuple[int, int, int, int]:
             return tuple(slider.get() for slider in roi_sliders)
@@ -507,12 +515,13 @@ if __name__ == "__main__":
 
         button_frame = tk.Frame(film)
         button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
-        tk.Button(button_frame, text="Empty channel / off (b)",
-                  command=toggle_measurement).pack(side="left")
-        tk.Button(button_frame, text="Binarised view (m)",
-                  command=toggle_binarised).pack(side="left", padx=(6, 0))
-        tk.Button(button_frame, text="Print settings (p)",
-                  command=print_settings).pack(side="left", padx=(6, 0))
+        buttons["b"] = tk.Button(button_frame, text="Empty channel / off (b)",
+                                 command=toggle_measurement)
+        buttons["b"].pack(side="left")
+        buttons["m"] = tk.Button(button_frame, text="Binarised view (m)", command=toggle_binarised)
+        buttons["m"].pack(side="left", padx=(6, 0))
+        buttons["p"] = tk.Button(button_frame, text="Print settings (p)", command=print_settings)
+        buttons["p"].pack(side="left", padx=(6, 0))
 
         def reset_film() -> None:
             # Back to the detection settings and scale the program started with;
@@ -544,10 +553,11 @@ if __name__ == "__main__":
                  {"DEFAULT_SCALE_MM_PER_PX": scale_now}),
             ])
 
-        tk.Button(button_frame, text="Reset",
-                  command=reset_film).pack(side="left", padx=(12, 0))
-        tk.Button(button_frame, text="Update defaults",
-                  command=update_film_defaults).pack(side="left", padx=(6, 0))
+        buttons["f"] = tk.Button(button_frame, text="Reset (f)", command=reset_film)
+        buttons["f"].pack(side="left", padx=(12, 0))
+        buttons["d"] = tk.Button(button_frame, text="Update defaults (d)",
+                                 command=update_film_defaults)
+        buttons["d"].pack(side="left", padx=(6, 0))
 
         def follow_camera_roi(sliders: list[SliderEntry],
                               old_crop: tuple[int, int, int, int],
@@ -752,19 +762,23 @@ if __name__ == "__main__":
             print_settings()
             root.destroy()
 
-        def on_key(event: tk.Event) -> None:
-            actions = {
-                "plus": lambda: change_zoom(1), "equal": lambda: change_zoom(1),
-                "KP_Add": lambda: change_zoom(1), "minus": lambda: change_zoom(-1),
-                "KP_Subtract": lambda: change_zoom(-1), "c": toggle_cropped,
-                "b": toggle_measurement, "m": toggle_binarised, "s": save_snapshot,
-                "p": print_settings, "q": quit_app, "Escape": quit_app,
-            }
-            if event.keysym in actions:
-                actions[event.keysym]()
+        # Keys with another name than the character they type
+        key_aliases = {"plus": "+", "equal": "+", "KP_Add": "+",
+                       "minus": "-", "KP_Subtract": "-"}
 
-        # Keys only act in the live view, so typing in a text field is safe
-        root.bind("<Key>", on_key)
+        def on_key(event: tk.Event) -> None:
+            # Typing in a text field is not a shortcut
+            if isinstance(event.widget, tk.Entry):
+                return
+            key = key_aliases.get(event.keysym, event.keysym)
+            if key in ("q", "Escape"):
+                quit_app()
+            elif key in buttons:
+                buttons[key].invoke()
+
+        # The keys work in all three windows
+        for window in (root, controls, film):
+            window.bind("<Key>", on_key)
         # Closing any window ends the program
         for window in (root, controls, film):
             window.protocol("WM_DELETE_WINDOW", quit_app)
