@@ -231,7 +231,7 @@ default is the whole image. Edges outside it are ignored,
 the Otsu thresholds use only the pixels inside it, and the film-height
 averaging window is shifted to stay inside it. It follows the same rules as
 the other ROIs; `[0, 0, 0, 0]` (the default) is the whole image. The saved
-processed images show it as a grey box when it is not the whole image.
+processed images show it as an orange box when it is not the whole image.
 
 Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
@@ -730,7 +730,7 @@ controls to its right and the film measurement window below those:
   camera ROI, or to the whole cropped image if that part is outside it.
 
 The contact ROI is drawn in magenta and the edge detection ROI in orange, in
-every view (the saved processed images show them as grey boxes). They count
+every view, the saved processed images included. They count
 from the cropped image, so when you change the camera ROI they move along to
 stay on the same part of the image, and shrink where the new crop cuts into
 them. Values counted from the far edge stay negative and an end of `0` stays

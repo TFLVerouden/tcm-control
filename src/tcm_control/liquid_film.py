@@ -46,6 +46,46 @@ def _film_label_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(font_path), size=size)
 
 
+# ROI box colours (BGR): the contact ROI in magenta, the edge ROI in orange
+CONTACT_ROI_COLOUR = (255, 0, 255)
+EDGE_ROI_COLOUR = (0, 165, 255)
+
+
+def draw_film_rois(image: np.ndarray, contact_roi: tuple[int, int, int, int] | None,
+                   edge_roi: tuple[int, int, int, int] | None,
+                   measured_shape: tuple[int, int],
+                   origin: tuple[int, int] = (0, 0)) -> np.ndarray:
+    """Draw the contact and edge ROIs as labelled boxes on a BGR image.
+
+    The ROIs are plain pixel positions (y_start, y_end, x_start, x_end) in the
+    measured image, of size measured_shape (height, width), which starts at
+    origin (y, x) in image; None leaves an ROI out, and so does an edge ROI
+    that is the whole image. The labels go inside the boxes: top left for the
+    contact ROI, top right for the edge ROI. Returns the drawn-on image.
+    """
+    height, width = measured_shape[:2]
+    oy, ox = origin
+    boxes = []
+    if contact_roi is not None:
+        boxes.append(("Contact ROI", contact_roi, CONTACT_ROI_COLOUR, "left"))
+    if edge_roi is not None and tuple(edge_roi) != (0, height, 0, width):
+        boxes.append(("Edge ROI", edge_roi, EDGE_ROI_COLOUR, "right"))
+    if not boxes:
+        return image
+    for _, (y0, y1, x0, x1), colour, _ in boxes:
+        cv2.rectangle(image, (ox + x0, oy + y0), (ox + x1 - 1, oy + y1 - 1),
+                      colour, 1, cv2.LINE_8)
+    # The font is drawn with PIL, which works in RGB
+    picture = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(picture)
+    for label, (y0, y1, x0, x1), (b, g, r), side in boxes:
+        baseline_y = oy + min(y0 + 21, y1 - 1)
+        position, anchor = (((ox + x0 + 5, baseline_y), "ls") if side == "left"
+                            else ((ox + x1 - 6, baseline_y), "rs"))
+        draw.text(position, label, font=_film_label_font(18), fill=(r, g, b), anchor=anchor)
+    return cv2.cvtColor(np.asarray(picture), cv2.COLOR_RGB2BGR)
+
+
 # ------------------------------------------------------------------------------
 # Film creation
 # ------------------------------------------------------------------------------
@@ -418,6 +458,8 @@ def measure_film_frame(
     image coordinates (y_start, y_end, x_start, x_end); zero ends mean the
     image extent and negative ends are offsets from it. Annotations
     are drawn on the subtracted frame, or on the original for the live preview.
+    The subtracted frame also gets the contact and edge ROIs as labelled
+    boxes (see draw_film_rois).
     Detection failures return None for the affected values; set warn_on_failure
     to report them for a saved measurement.
     """
@@ -667,20 +709,12 @@ def measure_film_frame(
             (0, 255, 255), 1, cv2.LINE_8,
         )
 
-    # The ROIs are shown only in saved images, not the live preview; the edge
-    # ROI only when it is not the whole image.
-    show_edge_roi = show_binarised and edge_roi != (0, image_height, 0, image_width)
+    # The ROIs are shown on the binarised (saved) images, not on the original;
+    # the live view draws them itself there
     if show_binarised:
-        grey = (128, 128, 128)
-        cv2.rectangle(
-            visualization, (x_start, y_start), (x_end - 1, y_end - 1),
-            grey, 1, cv2.LINE_8,
-        )
-    if show_edge_roi:
-        cv2.rectangle(
-            visualization, (ex0, ey0), (ex1 - 1, ey1 - 1),
-            (128, 128, 128), 1, cv2.LINE_8,
-        )
+        visualization = draw_film_rois(
+            visualization, (y_start, y_end, x_start, x_end), edge_roi,
+            (image_height, image_width))
 
     # Keep summary labels in fixed positions.
     labels = (
@@ -732,24 +766,6 @@ def measure_film_frame(
             f"{contact_x} px",
             font=level_font, fill=text_color, stroke_width=2,
             stroke_fill=(0, 0, 0), anchor=anchor,
-        )
-
-    # Label the contact search rectangle on saved images.
-    if show_binarised:
-        draw.text(
-            (x_start + 5, min(y_start + 21, y_end - 1)),
-            "Contact ROI",
-            font=_film_label_font(18),
-            fill=(128, 128, 128),
-            anchor="ls",
-        )
-    if show_edge_roi:
-        draw.text(
-            (ex1 - 6, ey1 - 6),
-            "Edge ROI",
-            font=_film_label_font(18),
-            fill=(128, 128, 128),
-            anchor="rs",
         )
 
     visualization = cv2.cvtColor(

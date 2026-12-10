@@ -68,7 +68,7 @@ from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
 from tcm_control.initialise_config import CameraInputs, FilmDetection
-from tcm_control.liquid_film import measure_film_frame, measure_plate_height
+from tcm_control.liquid_film import draw_film_rois, measure_film_frame, measure_plate_height
 from tcm_utils.file_dialogs import find_repo_root
 from tcm_utils.io_utils import prompt_yes_no
 from tcm_utils.time_utils import timestamp_str
@@ -753,12 +753,14 @@ if __name__ == "__main__":
             # Build the picture to show; origin is where the cropped image
             # starts in it, for drawing the contact ROI
             origin = (0, 0)
+            rois_drawn = False
             if state["plate_measurement"] is not None:
                 details: dict[str, float | str] = {}
                 try:
                     measurement, display = measure_film_frame(
                         cropped, state["plate_measurement"], scale_now, detection_now,
                         show_binarised=state["show_binarised"], details=details)
+                    rois_drawn = state["show_binarised"]
                     height_mm, height_error_mm, angle_deg, _ = measurement
                     film_result.set(
                         f"Film height:   {'-' if height_mm is None else f'{height_mm:.3f} ± {height_error_mm:.3f} mm'}\n"
@@ -781,26 +783,21 @@ if __name__ == "__main__":
                                   (x1 - 1, y1 - 1), (0, 255, 255), 2)
                     origin = (y0, x0)
 
-            # Draw the contact ROI in magenta and the edge ROI in orange, like
-            # the grey boxes on the saved processed images. Labels go top left
-            # for the contact ROI and bottom right for the edge ROI
+            # Draw the contact and edge ROIs as on the saved processed images;
+            # the binarised measurement image has them already
             if message is None:
-                oy, ox = origin
-                for name, key, colour in (("Contact", "contact_point_roi", (255, 0, 255)),
-                                          ("Edge", "edge_detection_roi", (0, 165, 255))):
+                rois = {}
+                for name, key in (("Contact", "contact_point_roi"),
+                                  ("Edge", "edge_detection_roi")):
                     try:
-                        ry0, ry1, rx0, rx1 = resolve_roi(detection_now[key], *cropped.shape[:2])
+                        rois[name] = resolve_roi(
+                            detection_now[key], *cropped.shape[:2])
                     except ValueError as exc:
                         message = f"{name} {exc}"
-                        continue
-                    cv2.rectangle(display, (ox + rx0, oy + ry0),
-                                  (ox + rx1 - 1, oy + ry1 - 1), colour, 1)
-                    if name == "Contact":
-                        position = (ox + rx0 + 5, oy + min(ry0 + 18, ry1 - 1))
-                    else:
-                        position = (ox + rx1 - 80, oy + ry1 - 6)
-                    cv2.putText(display, f"{name} ROI", position,
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
+                        rois[name] = None
+                if not rois_drawn:
+                    display = draw_film_rois(display, rois["Contact"], rois["Edge"],
+                                             cropped.shape, origin)
 
             # Status line with a smoothed frame rate
             now = time.perf_counter()
