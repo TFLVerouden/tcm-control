@@ -10,10 +10,10 @@ Three windows open:
   or type a value and press Enter. Reset goes back to the starting values.
 - "Film measurement": take an empty-channel picture to switch on the live film
   measurement, and set the [film.detection] settings. Changing the film side
-  mirrors the contact ROI. Reset goes back to the starting values.
+  mirrors the contact and edge ROIs. Reset goes back to the starting values.
 
-The contact ROI is drawn in magenta. It moves and shrinks with the camera ROI,
-so it stays on the same part of the image.
+The contact ROI is drawn in magenta and the edge detection ROI in orange. Both
+move and shrink with the camera ROI, so they stay on the same part of the image.
 
 Keys (with the live view window selected):
     + / -  zoom in or out
@@ -31,7 +31,8 @@ Keys (with the live view window selected):
 The ROI and flip are applied after capture, like in the experiments: the frame
 is flipped first and then cropped. ROI ends of 0 mean the full extent and
 negative values count from the far edge (an x end of -15 leaves out the last
-15 columns), as in the TOML. The contact ROI is relative to the cropped image.
+15 columns), as in the TOML. The contact and edge ROIs are relative to the
+cropped image.
 """
 
 import sys
@@ -191,7 +192,7 @@ if __name__ == "__main__":
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
             "raw": None, "cropped": None,
-            # Camera crop (plain pixel positions) the contact ROI belongs to
+            # Camera crop (plain pixel positions) the contact and edge ROIs belong to
             "crop": None,
         }
         try:
@@ -293,24 +294,25 @@ if __name__ == "__main__":
         film.title("Film measurement")
         film.resizable(False, False)
 
-        # Film side as radio buttons; switching mirrors the contact ROI
+        # Film side as radio buttons; switching mirrors the contact and edge ROIs
         film_side_var = tk.StringVar(value=detection["film_side"])
         tk.Label(film, text="Film side", anchor="w").grid(
             row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
         side_frame = tk.Frame(film)
         side_frame.grid(row=0, column=1, columnspan=3, sticky="w", pady=(8, 2))
 
-        def mirror_contact_roi() -> None:
+        def mirror_roi(sliders: list[SliderEntry]) -> None:
             # A distance from the left edge becomes the same distance from the
             # right edge, which is its negative: (640, -15) becomes (15, -640).
             # An x start of 0 stays a full-extent end of 0
-            x_start, x_end = contact_sliders[2].get(), contact_sliders[3].get()
-            contact_sliders[2].set(-x_end)
-            contact_sliders[3].set(-x_start)
+            x_start, x_end = sliders[2].get(), sliders[3].get()
+            sliders[2].set(-x_end)
+            sliders[3].set(-x_start)
 
         def change_side() -> None:
             if film_side_var.get() != state["film_side"]:
-                mirror_contact_roi()
+                mirror_roi(contact_sliders)
+                mirror_roi(edge_sliders)
                 state["film_side"] = film_side_var.get()
 
         for side in ("left", "right"):
@@ -337,6 +339,15 @@ if __name__ == "__main__":
             SliderEntry(film, row + 1, "Contact ROI y end (0 = full)", 1 - height, height, 1, contact_roi[1], "px"),
             SliderEntry(film, row + 2, "Contact ROI x start", 1 - width, width - 1, 1, contact_roi[2], "px"),
             SliderEntry(film, row + 3, "Contact ROI x end (0 = full)", 1 - width, width, 1, contact_roi[3], "px"),
+        ]
+        row += 4
+        # Area in which edges are detected; all zeros is the whole image
+        edge_roi = detection["edge_detection_roi"]
+        edge_sliders = [
+            SliderEntry(film, row, "Edge ROI y start", 1 - height, height - 1, 1, edge_roi[0], "px"),
+            SliderEntry(film, row + 1, "Edge ROI y end (0 = full)", 1 - height, height, 1, edge_roi[1], "px"),
+            SliderEntry(film, row + 2, "Edge ROI x start", 1 - width, width - 1, 1, edge_roi[2], "px"),
+            SliderEntry(film, row + 3, "Edge ROI x end (0 = full)", 1 - width, width, 1, edge_roi[3], "px"),
         ]
         row += 4
 
@@ -388,6 +399,7 @@ if __name__ == "__main__":
             for name, slider in film_sliders.items():
                 print(f"{name} = {slider.get()}")
             print(f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
+            print(f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
             print(f"plate_std_warning_px = {detection['plate_std_warning_px']}")
 
         button_frame = tk.Frame(film)
@@ -408,21 +420,25 @@ if __name__ == "__main__":
                 slider.set(detection[name])
             for slider, value in zip(contact_sliders, detection["contact_point_roi"]):
                 slider.set(value)
+            for slider, value in zip(edge_sliders, detection["edge_detection_roi"]):
+                slider.set(value)
             scale_var.set(repr(float(scale_mm_per_px)))
 
         tk.Button(button_frame, text="Reset",
                   command=reset_film).pack(side="left", padx=(12, 0))
 
-        def follow_camera_roi(old_crop: tuple[int, int, int, int],
+        def follow_camera_roi(sliders: list[SliderEntry],
+                              old_crop: tuple[int, int, int, int],
                               new_crop: tuple[int, int, int, int]) -> None:
-            """Keep the contact ROI on the same pixels when the camera ROI changes.
+            """Keep a detection ROI on the same pixels when the camera ROI changes.
 
-            The contact ROI counts from the cropped image, so a moving crop edge
-            would move it over the scene. Its values are shifted back, and
-            clipped where the new crop cuts into it. Negative values stay
-            counted from the far edge, and an end of 0 (full extent) stays 0.
+            The contact and edge ROIs count from the cropped image, so a moving
+            crop edge would move them over the scene. Their values are shifted
+            back, and clipped where the new crop cuts into them. Negative
+            values stay counted from the far edge, and an end of 0 (full
+            extent) stays 0.
             """
-            values = [slider.get() for slider in contact_sliders]
+            values = [slider.get() for slider in sliders]
             try:
                 old = resolve_roi(values, old_crop[1] - old_crop[0],
                                   old_crop[3] - old_crop[2])
@@ -440,7 +456,7 @@ if __name__ == "__main__":
                 new_values[axis] = start - new_size if values[axis] < 0 and start > 0 else start
                 if values[axis + 1] != 0:
                     new_values[axis + 1] = end - new_size if values[axis + 1] < 0 else end
-            for slider, value in zip(contact_sliders, new_values):
+            for slider, value in zip(sliders, new_values):
                 slider.set(value)
 
         # ----------------------------------------------------------------------
@@ -475,10 +491,11 @@ if __name__ == "__main__":
                 message = str(exc)
             state["cropped"] = cropped
 
-            # The contact ROI moves and shrinks with the camera ROI
+            # The contact and edge ROIs move and shrink with the camera ROI
             if crop_now is not None and crop_now != state["crop"]:
                 if state["crop"] is not None:
-                    follow_camera_roi(state["crop"], crop_now)
+                    follow_camera_roi(contact_sliders, state["crop"], crop_now)
+                    follow_camera_roi(edge_sliders, state["crop"], crop_now)
                 state["crop"] = crop_now
 
             # Detection settings from the film measurement window
@@ -487,6 +504,7 @@ if __name__ == "__main__":
                 "film_side": film_side_var.get(),
                 **{name: slider.get() for name, slider in film_sliders.items()},
                 "contact_point_roi": tuple(slider.get() for slider in contact_sliders),
+                "edge_detection_roi": tuple(slider.get() for slider in edge_sliders),
             }
             try:
                 scale_now = float(scale_var.get())
@@ -508,7 +526,8 @@ if __name__ == "__main__":
                     print("ROI or flip changed: film measurement switched off")
                 else:
                     plate_settings = tuple(detection_now[key] for key in (
-                        "film_side", "image_crop_px", "canny_thr1", "canny_thr2"))
+                        "film_side", "image_crop_px", "canny_thr1", "canny_thr2",
+                        "edge_detection_roi"))
                     if plate_settings != state["plate_settings"]:
                         try:
                             state["plate_measurement"] = measure_plate_height(
@@ -548,20 +567,26 @@ if __name__ == "__main__":
                     cv2.rectangle(display, (x0, y0), (x1 - 1, y1 - 1), (0, 255, 255), 2)
                     origin = (y0, x0)
 
-            # Draw the contact ROI in magenta, like the grey box on the saved
-            # processed images
+            # Draw the contact ROI in magenta and the edge ROI in orange, like
+            # the grey boxes on the saved processed images. Labels go top left
+            # for the contact ROI and bottom right for the edge ROI
             if message is None:
-                try:
-                    cy0, cy1, cx0, cx1 = resolve_roi(
-                        detection_now["contact_point_roi"], *cropped.shape[:2])
-                except ValueError as exc:
-                    message = f"Contact {exc}"
-                else:
-                    oy, ox = origin
-                    cv2.rectangle(display, (ox + cx0, oy + cy0),
-                                  (ox + cx1 - 1, oy + cy1 - 1), (255, 0, 255), 1)
-                    cv2.putText(display, "Contact ROI", (ox + cx0 + 5, oy + min(cy0 + 18, cy1 - 1)),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 255), 1, cv2.LINE_AA)
+                oy, ox = origin
+                for name, key, colour in (("Contact", "contact_point_roi", (255, 0, 255)),
+                                          ("Edge", "edge_detection_roi", (0, 165, 255))):
+                    try:
+                        ry0, ry1, rx0, rx1 = resolve_roi(detection_now[key], *cropped.shape[:2])
+                    except ValueError as exc:
+                        message = f"{name} {exc}"
+                        continue
+                    cv2.rectangle(display, (ox + rx0, oy + ry0),
+                                  (ox + rx1 - 1, oy + ry1 - 1), colour, 1)
+                    if name == "Contact":
+                        position = (ox + rx0 + 5, oy + min(ry0 + 18, ry1 - 1))
+                    else:
+                        position = (ox + rx1 - 80, oy + ry1 - 6)
+                    cv2.putText(display, f"{name} ROI", position,
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 1, cv2.LINE_AA)
 
             # Zoom: whole pixels stay square (nearest neighbour when enlarging)
             zoom = state["zoom"]

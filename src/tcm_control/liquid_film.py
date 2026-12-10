@@ -309,16 +309,24 @@ def measure_plate_height(
         raise RuntimeError(
             f"Failed to read captured image from: {background_path}"
         )
+    # Only the edge ROI is used for detection, e.g. to leave out the end of
+    # the channel
+    image_height, image_width = original_background.shape
+    ey0, ey1, ex0, ex1 = resolve_roi(
+        validate_roi(detection["edge_detection_roi"]), image_height, image_width)
+
     # Otsu's threshold separates the bright background from everything dark
     # (plate face, plate body and film), even when the dark part has several
     # grey levels. Film images use at most this threshold, so background
     # features are classified the same in both images and cancel out.
-    threshold = float(threshold_otsu(original_background))
+    threshold = float(threshold_otsu(original_background[ey0:ey1, ex0:ex1]))
     binary_background = binarise_image(original_background, threshold)
     background = binary_background[::-1, :]
 
-    # Detect edges and reduce them to one upper-rim point per image column.
+    # Detect edges, keep those inside the edge ROI (the edge map is upside
+    # down) and reduce them to one upper-rim point per image column.
     edge_map = cv2.Canny(background, detection["canny_thr1"], detection["canny_thr2"])
+    edge_map[_outside_roi(image_height, image_width, (ey0, ey1, ex0, ex1))[::-1, :]] = 0
     edge_y, edge_x = np.where(edge_map != 0)
 
     if edge_x.size == 0:
@@ -328,14 +336,15 @@ def measure_plate_height(
 
     # Exclude only the configured artifact region at the contact-side image
     # edge; use the rest of the image width to calculate the plate height.
-    image_height, image_width = background.shape
     if detection["film_side"] == "left":
         included = top_x < image_width - detection["image_crop_px"]
     else:
         included = top_x >= detection["image_crop_px"]
     included_y = top_y[included]
     if included_y.size == 0:
-        raise ValueError("No valid plate height values found")
+        raise ValueError(
+            "No valid plate height values found; check that edge_detection_roi "
+            "and image_crop_px leave part of the plate")
 
     # Use the standard deviation of the detected plate rim as the error in
     # plate height; this does not include uncertainty in the film or scale.
@@ -437,6 +446,9 @@ def measure_film_frame(
     image_height, image_width = original_image.shape
     y_start, y_end, x_start, x_end = resolve_roi(
         validate_roi(detection["contact_point_roi"]), image_height, image_width)
+    edge_roi = resolve_roi(
+        validate_roi(detection["edge_detection_roi"]), image_height, image_width)
+    ey0, ey1, ex0, ex1 = edge_roi
 
     # The film lies on one side of the contact point (see film_side); steps 4
     # to 6 search from the contact point towards it.
@@ -454,12 +466,14 @@ def measure_film_frame(
     # and this image's own Otsu threshold. The background one keeps grey
     # background features (e.g. a ledge) out of the film; the own one keeps a
     # background that is dimmer than in the empty channel out of the film.
-    film_threshold = min(threshold, float(threshold_otsu(original_image)))
+    film_threshold = min(threshold, float(threshold_otsu(original_image[ey0:ey1, ex0:ex1])))
     if details is not None:
         details["film_threshold"] = film_threshold
     binary_image = binarise_image(original_image, film_threshold)
     subtracted = cv2.subtract(extended_background, binary_image)
     edge_map = cv2.Canny(subtracted[::-1, :], detection["canny_thr1"], detection["canny_thr2"])
+    # Keep the edges inside the edge ROI (the edge map is upside down)
+    edge_map[_outside_roi(image_height, image_width, edge_roi)[::-1, :]] = 0
     edge_y, edge_x = np.where(edge_map != 0)
     if edge_x.size:
         rim_x, rim_y = detect_film_rim(edge_x, edge_y)
@@ -480,9 +494,9 @@ def measure_film_frame(
         # 4. Average the complete window around the highest rim point; if
         # several are equally high, take the one furthest into the film.
         average_width = detection["film_height_average_width_px"]
-        if not 1 <= average_width <= image_width:
+        if not 1 <= average_width <= ex1 - ex0:
             raise ValueError(
-                "Film-height averaging width must fit in the image")
+                "Film-height averaging width must fit in the edge detection ROI")
         if rim_y.size == 0:
             raise ValueError("No contour points for film-height measurement")
         highest_x = rim_x[rim_y == np.max(rim_y)]
@@ -491,7 +505,8 @@ def measure_film_frame(
         # mirror that too, so mirrored images give the same height
         half_width = (average_width - 1 - average_width // 2 if film_on_left
                       else average_width // 2)
-        start = max(0, min(peak_x - half_width, image_width - average_width))
+        # The window is shifted to stay inside the edge ROI
+        start = max(ex0, min(peak_x - half_width, ex1 - average_width))
         end = start + average_width
         values = rim_y[(rim_x >= start) & (rim_x < end)]
         if values.size != average_width:
@@ -657,12 +672,19 @@ def measure_film_frame(
             (0, 255, 255), 1, cv2.LINE_8,
         )
 
-    # The ROI is shown only in saved images, not the live preview.
+    # The ROIs are shown only in saved images, not the live preview; the edge
+    # ROI only when it is not the whole image.
+    show_edge_roi = show_binarised and edge_roi != (0, image_height, 0, image_width)
     if show_binarised:
         grey = (128, 128, 128)
         cv2.rectangle(
             visualization, (x_start, y_start), (x_end - 1, y_end - 1),
             grey, 1, cv2.LINE_8,
+        )
+    if show_edge_roi:
+        cv2.rectangle(
+            visualization, (ex0, ey0), (ex1 - 1, ey1 - 1),
+            (128, 128, 128), 1, cv2.LINE_8,
         )
 
     # Keep summary labels in fixed positions.
@@ -726,11 +748,28 @@ def measure_film_frame(
             fill=(128, 128, 128),
             anchor="ls",
         )
+    if show_edge_roi:
+        draw.text(
+            (ex1 - 6, ey1 - 6),
+            "Edge ROI",
+            font=_film_label_font(18),
+            fill=(128, 128, 128),
+            anchor="rs",
+        )
 
     visualization = cv2.cvtColor(
         np.asarray(visualization_rgb), cv2.COLOR_RGB2BGR
     )
     return (thickness_mm, thickness_error_mm, contact_angle_deg, film_height_px), visualization
+
+
+def _outside_roi(height: int, width: int,
+                 roi: tuple[int, int, int, int]) -> np.ndarray:
+    """Return a mask that is True outside roi (plain pixel positions)."""
+    outside = np.ones((height, width), dtype=bool)
+    y_start, y_end, x_start, x_end = roi
+    outside[y_start:y_end, x_start:x_end] = False
+    return outside
 
 
 def binarise_image(image: np.ndarray, threshold: float) -> np.ndarray:

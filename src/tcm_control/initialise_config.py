@@ -317,6 +317,11 @@ class FilmDetection(Settings):
         "Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means "
         "full extent, negative values count from the edge. Mirror it when changing film_side: "
         "[256, -64, 15, 640] for the film on the right.", default=(256, -64, 640, -15))
+    edge_detection_roi: tuple[int, int, int, int] = setting(
+        "Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film "
+        "edges are detected, for example to leave out the end of the channel; edges and grey "
+        "levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the "
+        "whole image.", default=(0, 0, 0, 0))
     plate_background_extension_px: Annotated[int, Field(ge=0)] = setting(
         "Pixels by which dark plate features of the empty channel are extended before "
         "subtracting it from the film image.", default=1)
@@ -327,7 +332,7 @@ class FilmDetection(Settings):
         "Plate height standard deviation (pixels) above which a dirty or uneven plate "
         "is reported.", default=2.0)
 
-    @field_validator("contact_point_roi", mode="before")
+    @field_validator("contact_point_roi", "edge_detection_roi", mode="before")
     @classmethod
     def check_contact_roi(cls, value: object) -> tuple[int, int, int, int]:
         return validate_roi(value)

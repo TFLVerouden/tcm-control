@@ -417,12 +417,15 @@ def build_run_metadata(
                 "film_height": {
                     "threshold_method":
                         "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
-                    "edge_detection": "OpenCV Canny on vertically flipped binary images",
+                    "edge_detection":
+                        "OpenCV Canny on vertically flipped binary images; edges outside the edge "
+                        "detection ROI are ignored, and Otsu thresholds use only that ROI",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
                     "plate_height_selection": "mean rim height excluding the crop at the contact-side image edge",
                     "film_height_selection":
-                        "mean around the highest rim point (furthest into the film if tied), with window clipped to image",
+                        "mean around the highest rim point (furthest into the film if tied), with window shifted "
+                        "to stay inside the edge detection ROI",
                     "contact_point_selection":
                         "crossing nearest the film: near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",

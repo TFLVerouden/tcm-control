@@ -201,7 +201,7 @@ in quadrature; no height error includes camera scale uncertainty.
 The detection settings are in the experiment TOML under `[film.detection]`
 (see the template for each key and its default): `film_side`, `image_crop_px`,
 the Canny thresholds, `plate_height_crossing_tolerance_px`,
-`film_height_average_width_px`, `contact_point_roi`,
+`film_height_average_width_px`, `contact_point_roi`, `edge_detection_roi`,
 `plate_background_extension_px`, `contact_angle_fit_width_px` and
 `plate_std_warning_px`. Like the rest of the configuration they are saved in
 `metadata.json` under `configuration.film.detection`; the detection methods are
@@ -220,6 +220,15 @@ columns at the contact-side image edge are left out of the plate height.
 `contact_point_roi` is in image coordinates, so mirror it when you change
 `film_side`: `[256, -64, 640, -15]` for the film on the left (the default),
 `[256, -64, 15, 640]` for the film on the right (earlier experiments).
+
+`edge_detection_roi` limits the plate and film edge detection to part of the
+image, for example to leave out the end of the channel, which shows as a
+dark vertical bar at the right of the image. Edges outside it are ignored,
+the Otsu thresholds use only the pixels inside it, and the film-height
+averaging window is shifted to stay inside it. It follows the same rules as
+the other ROIs; `[0, 0, 0, 0]` (the default) is the whole image. The saved
+processed images show it as a grey box when it is not the whole image.
+
 Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
 run folders only if the counts agree and the timestamps are unambiguous.
@@ -700,27 +709,27 @@ To set up the camera, light and film detection, run
   camera settings.
 - **Film measurement**: the `[film.detection]` settings (film side, plate
   crop, Canny thresholds, crossing tolerance, averaging and fit widths,
-  background extension, contact ROI) and the scale.
+  background extension, contact ROI, edge detection ROI) and the scale.
   Take an empty-channel picture to measure the film live, with the height and
   angle (or why they failed) shown in the window. Switching the film side
-  mirrors the contact ROI. **Reset** goes back to the starting detection
+  mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
   settings and scale; it leaves the measurement on or off.
 
-The contact ROI is drawn in magenta in every view (the saved processed images
-show it as a grey box). It counts from the cropped image, so when you change
-the camera ROI it moves along to stay on the same part of the image, and
-shrinks where the new crop cuts into it. Values counted from the far edge stay
-negative and an end of `0` stays the full extent; a shrunk contact ROI does
-not grow back when the crop is widened again (use **Reset** in the film
-measurement window).
+The contact ROI is drawn in magenta and the edge detection ROI in orange, in
+every view (the saved processed images show them as grey boxes). They count
+from the cropped image, so when you change the camera ROI they move along to
+stay on the same part of the image, and shrink where the new crop cuts into
+them. Values counted from the far edge stay negative and an end of `0` stays
+the full extent; a shrunk ROI does not grow back when the crop is widened
+again (use **Reset** in the film measurement window).
 
 Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
 picture and measurement on or off, `m` binarised view with the contact ROI,
 `s` snapshot, `p` print settings, `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
-experiment TOML; changes are not saved anywhere else. Both ROIs take
+experiment TOML; changes are not saved anywhere else. All ROIs take
 negative values, counted from the far edge as in the TOML; switching the film
-side mirrors the contact ROI's x range by swapping and negating it
+side mirrors the contact and edge ROIs' x ranges by swapping and negating them
 (`[256, -64, 640, -15]` becomes `[256, -64, 15, -640]`). Set `CONFIG_PATH` at the top of the script
 to start from the camera and detection settings of an experiment TOML;
 snapshots and empty-channel pictures go to `.temp/camera_live_view`.
@@ -769,7 +778,8 @@ they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are not saved. A desktop display is required.
 
 Film height is averaged around the highest contour point. The averaging range
-is shifted at image edges and must contain a contour point in every column.
+is shifted at the edges of the edge detection ROI and must contain a contour
+point in every column.
 `[film.detection].film_height_average_width_px` sets the width (128 by
 default).
 The processed image shows the standard deviation of both the plate and film
