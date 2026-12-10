@@ -703,7 +703,9 @@ validated again before use.
 ### Camera ROI
 
 To set up the camera, light and film detection, run
-`python scripts/camera_live_view.py`. It opens three windows:
+`python scripts/camera_live_view.py`. It opens three windows, placed after
+the first frame: the live view at the top left of the screen, the camera
+controls to its right and the film measurement window below those:
 
 - **Camera live view**: the image at its true pixel size; the window follows
   the image and cannot be stretched. Below the image: mean grey level,

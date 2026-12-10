@@ -1,7 +1,7 @@
 """Live camera view with controls for the camera, light and film measurement.
 
 Use it to set up the camera, lighting and film detection before an experiment.
-Three windows open:
+Three windows open, the control windows to the right of the live view:
 
 - "Camera live view": the image at its true pixel size, with the mean grey
   level, the share of saturated (255) and black (0) pixels, a focus measure
@@ -270,6 +270,8 @@ if __name__ == "__main__":
             "film_side": detection["film_side"],
             # Whether the film measurement controls are usable (not greyed out)
             "film_controls_on": True,
+            # Whether the windows have been put in place (after the first frame)
+            "windows_placed": False,
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
             "cropped": None,
@@ -568,6 +570,24 @@ if __name__ == "__main__":
             for slider, value in zip(sliders, new_values):
                 slider.set(value)
 
+        def place_windows() -> None:
+            """Put the live view at the top left of the screen and the camera
+            controls to its right, in front (on a narrow screen they overlap
+            the live view); the film measurement window follows below them.
+            """
+            x = min(root.winfo_width() + 8,
+                    root.winfo_screenwidth() - controls.winfo_width())
+            root.geometry("+0+0")
+            controls.geometry(f"+{x}+0")
+            controls.lift()
+            # The system may move a window (e.g. below the macOS menu bar), so
+            # place the film window once the camera controls have moved
+            root.after(200, lambda: place_film_window(x))
+
+        def place_film_window(x: int) -> None:
+            film.geometry(f"+{x}+{controls.winfo_rooty() + controls.winfo_height() + 8}")
+            film.lift()
+
         def set_film_controls(enabled: bool) -> None:
             """Grey out the film measurement window, or make it usable again.
 
@@ -734,6 +754,11 @@ if __name__ == "__main__":
             if message is not None:
                 status += f"\n{message}"
             window.show(display, cropped_raw, status)
+
+            # Once the live view has its size, put the windows in place
+            if not state["windows_placed"]:
+                state["windows_placed"] = True
+                root.after(200, place_windows)
 
             # Next frame once Tk has redrawn and handled clicks and keys;
             # scheduling it directly would starve those
