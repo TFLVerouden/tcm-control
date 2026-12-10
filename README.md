@@ -714,7 +714,9 @@ To set up the camera, light and film detection, run
   background extension, contact ROI, edge detection ROI), with each ROI
   grouped under its own header.
   Take an empty-channel picture to measure the film live, with the height and
-  angle (or why they failed) shown in the window. Switching the film side
+  angle (or why they failed) shown in the window. Until then, and after a
+  camera ROI or flip change switches the measurement off, the window is greyed
+  out except for the empty-channel and print buttons. Switching the film side
   mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
   settings and scale; it leaves the measurement on or off.
 

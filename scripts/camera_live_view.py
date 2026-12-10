@@ -9,8 +9,9 @@ Three windows open:
 - "Camera controls": exposure, gain, LED light, flip and ROI. Drag a slider,
   or type a value and press Enter. Reset goes back to the starting values.
 - "Film measurement": take an empty-channel picture to switch on the live film
-  measurement, and set the [film.detection] settings. Changing the film side
-  mirrors the contact and edge ROIs. Reset goes back to the starting values.
+  measurement, and set the [film.detection] settings; they are greyed out
+  until then. Changing the film side mirrors the contact and edge ROIs. Reset
+  goes back to the starting values.
 
 The program starts from the config defaults in initialise_config.py (or the
 TOML in CONFIG_PATH). "Update defaults" in either window writes that window's
@@ -273,6 +274,8 @@ if __name__ == "__main__":
             # ROI, flip and plate settings the plate measurement was made with
             "plate_view": None, "plate_settings": None,
             "film_side": detection["film_side"],
+            # Whether the film measurement controls are usable (not greyed out)
+            "film_controls_on": True,
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
             "raw": None, "cropped": None,
@@ -481,9 +484,9 @@ if __name__ == "__main__":
 
         # Result of the latest frame
         film_result = tk.StringVar(value="Measurement off: take an empty-channel picture")
-        tk.Label(film, textvariable=film_result, anchor="w", justify="left",
-                 font=("Courier", 10)).grid(
-            row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
+        film_result_label = tk.Label(film, textvariable=film_result, anchor="w",
+                                     justify="left", font=("Courier", 10))
+        film_result_label.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
         row += 1
 
         def toggle_measurement() -> None:
@@ -598,6 +601,21 @@ if __name__ == "__main__":
             for slider, value in zip(sliders, new_values):
                 slider.set(value)
 
+        def set_film_controls(enabled: bool) -> None:
+            """Grey out the film measurement window, or make it usable again.
+
+            Everything except the empty-channel and print buttons and the
+            result line; greyed-out buttons ignore their keys too.
+            """
+            keep = {buttons["b"], buttons["p"], film_result_label}
+            widgets = list(film.winfo_children())
+            while widgets:
+                widget = widgets.pop()
+                widgets.extend(widget.winfo_children())
+                if widget not in keep and "state" in widget.keys():
+                    widget.configure(state="normal" if enabled else "disabled")
+            state["film_controls_on"] = enabled
+
         # ----------------------------------------------------------------------
         # 6. Live loop: apply the controls, grab a frame and show it
         # ----------------------------------------------------------------------
@@ -675,6 +693,11 @@ if __name__ == "__main__":
                             state["plate_measurement"] = None
                             film_result.set(f"No plate found: {exc}")
                         state["plate_settings"] = plate_settings
+
+            # The film settings and buttons only work with an empty-channel picture
+            film_on = state["empty_path"] is not None
+            if film_on != state["film_controls_on"]:
+                set_film_controls(film_on)
 
             # Build the picture to show; origin is where the cropped image
             # starts in it, for drawing the contact ROI
