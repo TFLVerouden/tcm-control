@@ -33,9 +33,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tifffile
 
+from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices import Camera, CoughMachine, SyringePump
-from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX
+from tcm_control.devices.camera import resolve_roi
 from tcm_control.devices.syringe_pump import CMD_SET_IRATE, CMD_SET_TVOLUME
+from tcm_control.initialise_config import CameraInputs, FilmDetection
 from tcm_control.liquid_film import (make_liquid_film, measure_film_properties,
                                      measure_plate_height)
 from tcm_utils.file_dialogs import pick_folder
@@ -53,11 +55,11 @@ TEST = "camera_speed"
 # Folder for the results; None opens a folder picker
 OUTPUT_DIR = None
 
-# Camera and light (same as tcm_config_film.toml)
-CAMERA_EXPOSURE_US = 16000
-CAMERA_ROI = (512, 0, 0, 0)
-CAMERA_FLIP = "vertical"
-LED_BRIGHTNESS = 0.1
+# Camera, light and film detection: the config defaults, as set with
+# "Update defaults" in scripts/camera_live_view.py. Change a value here with,
+# for example, CAMERA["led_brightness"] = 0.1
+CAMERA = CameraInputs().model_dump()
+DETECTION = FilmDetection().model_dump()
 # Always hand out the newest frame instead of the oldest one in the camera's
 # buffer, so a slow loop does not look at frames from the past
 USE_RECENT_FRAME = True
@@ -85,9 +87,10 @@ PUMP_POLL_DELAY_S = 0.1
 PRIME_RATE_ML_MIN = 2.0
 # The pump stops by itself at this volume if nothing is seen
 PRIME_MAX_VOLUME_ML = 3.0
-# Part of the (cropped, flipped) frame to watch: (y_start, y_end, x_start,
-# x_end); None means the frame edge
-DETECTION_ROI = (None, None, None, None)
+# Part of the camera image (after the camera ROI) to watch: (y_start, y_end,
+# x_start, x_end); an end of 0 means the full extent, negative values count
+# from the far edge, as for the other ROIs
+DETECTION_ROI = (0, 0, 0, 0)
 # Same change measure as the automatic clean-channel check: blur both images,
 # count pixels whose grey level changed by more than PIXEL_THRESHOLD
 BLUR_KSIZE = 5
@@ -108,7 +111,6 @@ INFUSE_RATE_ML_MIN = 20.0
 WITHDRAW_VOLUME_ML = 3.55
 WITHDRAW_RATE_ML_MIN = 5.0
 FILM_SETTLING_TIME_S = 30.0
-SCALE_MM_PER_PX = DEFAULT_SCALE_MM_PER_PX
 
 
 # ------------------------------------------------------------------------------
@@ -140,13 +142,6 @@ def read_infused_volume_ml(pump: SyringePump) -> float | None:
     return float(match.group(1)) * to_ml[match.group(2).lower()]
 
 
-def to_uint8(frame: np.ndarray) -> np.ndarray:
-    """Convert a 16-bit frame to 8-bit for display and change detection."""
-    if frame.dtype == np.uint16:
-        return (frame >> 8).astype(np.uint8)
-    return frame
-
-
 def infuse_until_detected(pump: SyringePump, camera: Camera,
                           background: np.ndarray, out_dir: Path) -> dict:
     """Infuse slowly until the camera sees a change, then stop the pump.
@@ -155,13 +150,11 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     of the changed fraction over time and the detection and final frames.
     Returns the timings and volumes.
     """
-    y0, y1, x0, x1 = DETECTION_ROI
+    y0, y1, x0, x1 = resolve_roi(DETECTION_ROI, *background.shape[:2])
     ksize = (BLUR_KSIZE, BLUR_KSIZE)
     background_blur = cv2.GaussianBlur(
         to_uint8(background)[y0:y1, x0:x1], ksize, 0)
-    window = "Liquid detection"
-    if SHOW_LIVE:
-        cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+    window = CameraWindow("Liquid detection", out_dir) if SHOW_LIVE else None
 
     # Rows of (time since pump start, changed fraction, phase)
     log: list[tuple[float, float, str]] = []
@@ -172,13 +165,15 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
         difference = cv2.absdiff(
             cv2.GaussianBlur(frame[y0:y1, x0:x1], ksize, 0), background_blur)
         changed = difference > PIXEL_THRESHOLD
-        if SHOW_LIVE:
+        fraction = float(np.count_nonzero(changed) / changed.size)
+        if window is not None:
             # Grey frame with the changed pixels in red
             display = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
             display[y0:y1, x0:x1][changed] = (0, 0, 255)
-            cv2.imshow(window, display)
-            cv2.waitKey(1)
-        return frame, float(np.count_nonzero(changed) / changed.size)
+            window.show(display, frame, status=f"Changed pixels: {fraction:.3%} "
+                        f"(limit {MIN_CHANGED_FRACTION:.3%})")
+            window.process_events()
+        return frame, fraction
 
     # --------------------------------------------------------------------------
     # 1. Measure the image noise while nothing moves
@@ -234,9 +229,8 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     while time.perf_counter() - t_run - t_stop < WATCH_AFTER_STOP_S:
         frame, fraction = grab()
         log.append((time.perf_counter() - t_run, fraction, "stopped"))
-    if SHOW_LIVE:
-        cv2.destroyWindow(window)
-        cv2.waitKey(1)
+    if window is not None:
+        window.close()
 
     # --------------------------------------------------------------------------
     # 5. Ask the pump what it infused, then save and report
@@ -309,8 +303,9 @@ if __name__ == "__main__":
         # ----------------------------------------------------------------------
         if TEST != "pump_response":
             tcm = CoughMachine()
-            camera = Camera(exposure_us=CAMERA_EXPOSURE_US, output_dir=out_dir,
-                            roi=CAMERA_ROI, flip=CAMERA_FLIP)
+            camera = Camera(exposure_us=CAMERA["camera_exposure_us"],
+                            output_dir=out_dir, roi=CAMERA["roi"],
+                            flip=CAMERA["flip"], gain_db=CAMERA["camera_gain_db"])
         if TEST != "camera_speed":
             pump = SyringePump(SYRINGE_VENDOR_CODE, SYRINGE_VOLUME_ML,
                                SYRINGE_DIAMETER_MM, SYRINGE_GANG,
@@ -327,7 +322,7 @@ if __name__ == "__main__":
             t0 = time.perf_counter()
             camera.start()
             t_start = time.perf_counter() - t0
-            tcm.set_light(LED_BRIGHTNESS)
+            tcm.set_light(CAMERA["led_brightness"])
             t0 = time.perf_counter()
             background = camera.capture_frame()
             t_first = time.perf_counter() - t0
@@ -341,20 +336,18 @@ if __name__ == "__main__":
             # Time frames without and with the live view
             for show in [False, True]:
                 intervals = []
-                if show:
-                    cv2.namedWindow("Camera speed", cv2.WINDOW_NORMAL)
+                window = CameraWindow("Camera speed", out_dir) if show else None
                 previous = time.perf_counter()
                 for _ in range(NR_SPEED_FRAMES):
                     frame = to_uint8(camera.capture_frame())
-                    if show:
-                        cv2.imshow("Camera speed", frame)
-                        cv2.waitKey(1)
+                    if window is not None:
+                        window.show(frame)
+                        window.process_events()
                     now = time.perf_counter()
                     intervals.append(now - previous)
                     previous = now
-                if show:
-                    cv2.destroyWindow("Camera speed")
-                    cv2.waitKey(1)
+                if window is not None:
+                    window.close()
                 intervals_ms = np.array(intervals) * 1000
                 print(f"Live view {'on ' if show else 'off'}: median "
                       f"{np.median(intervals_ms):.1f} ms per frame "
@@ -431,7 +424,7 @@ if __name__ == "__main__":
             # Use the background as the empty-channel image for the plate
             empty_path = out_dir / "empty_channel.tif"
             tifffile.imwrite(empty_path, background)
-            plate_measurement = measure_plate_height(empty_path)
+            plate_measurement = measure_plate_height(empty_path, DETECTION)
 
             # Fill the tubes up to the substrate
             infuse_until_detected(pump, camera, background, out_dir)
@@ -446,14 +439,15 @@ if __name__ == "__main__":
                 withdraw_volume_ml=WITHDRAW_VOLUME_ML,
                 withdraw_rate_ml_min=WITHDRAW_RATE_ML_MIN,
                 settling_time_s=FILM_SETTLING_TIME_S,
-                brightness=LED_BRIGHTNESS,
+                brightness=CAMERA["led_brightness"],
             )
 
             # Measure the layer
-            tcm.set_light(LED_BRIGHTNESS)
+            tcm.set_light(CAMERA["led_brightness"])
             final_path = camera.snapshot(filename="final_film")
             film_height_mm, film_error_mm, contact_angle_deg, _ = measure_film_properties(
-                final_path, plate_measurement, SCALE_MM_PER_PX, out_dir)
+                final_path, plate_measurement, CAMERA["scale_mm_per_px"], out_dir,
+                DETECTION)
             print(f"Film height: {film_height_mm} ± {film_error_mm} mm; "
                   f"contact angle: {contact_angle_deg} deg")
             plt.show()
@@ -477,4 +471,3 @@ if __name__ == "__main__":
             finally:
                 if camera is not None:
                     camera.close()
-                cv2.destroyAllWindows()
