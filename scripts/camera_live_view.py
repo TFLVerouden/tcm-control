@@ -575,8 +575,12 @@ if __name__ == "__main__":
             controls to its right, in front (on a narrow screen they overlap
             the live view); the film measurement window follows below them.
             """
-            x = min(root.winfo_width() + 8,
-                    root.winfo_screenwidth() - controls.winfo_width())
+            # Use the sizes the windows ask for: their actual sizes may not be
+            # known yet (on Windows they read as 1 px this early)
+            root.update_idletasks()
+            # Window borders on Windows are a few pixels wider than the content
+            x = min(root.winfo_reqwidth() + 16,
+                    root.winfo_screenwidth() - controls.winfo_reqwidth())
             root.geometry("+0+0")
             controls.geometry(f"+{x}+0")
             controls.lift()
@@ -585,7 +589,7 @@ if __name__ == "__main__":
             root.after(200, lambda: place_film_window(x))
 
         def place_film_window(x: int) -> None:
-            film.geometry(f"+{x}+{controls.winfo_rooty() + controls.winfo_height() + 8}")
+            film.geometry(f"+{x}+{controls.winfo_rooty() + controls.winfo_reqheight() + 8}")
             film.lift()
 
         def set_film_controls(enabled: bool) -> None:
