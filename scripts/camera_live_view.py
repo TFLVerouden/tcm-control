@@ -113,7 +113,8 @@ class SliderEntry:
             orient="horizontal", length=SLIDER_LENGTH_PX, showvalue=False,
             command=lambda _: self.show())
         self.scale.grid(row=row, column=1, pady=2)
-        entry = tk.Entry(parent, textvariable=self.text, width=9, justify="right")
+        entry = tk.Entry(parent, textvariable=self.text,
+                         width=9, justify="right")
         entry.grid(row=row, column=2, padx=6)
         entry.bind("<Return>", lambda _: self.apply_text())
         entry.bind("<FocusOut>", lambda _: self.apply_text())
@@ -150,14 +151,19 @@ def roi_sliders(parent: tk.Misc, row: int, title: str, roi: tuple[int, int, int,
     bold = tkfont.nametofont("TkDefaultFont").copy()
     bold.configure(weight="bold")
     header = tk.Label(parent, text=title, anchor="w", font=bold)
-    header.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 0))
+    header.grid(row=row, column=0, columnspan=4,
+                sticky="w", padx=10, pady=(8, 0))
     # Keep the font alive as long as the label
     header.font = bold
     return [
-        SliderEntry(parent, row + 1, "y start", 1 - height, height - 1, 1, roi[0], "px", indent=True),
-        SliderEntry(parent, row + 2, "y end (0 = full)", 1 - height, height, 1, roi[1], "px", indent=True),
-        SliderEntry(parent, row + 3, "x start", 1 - width, width - 1, 1, roi[2], "px", indent=True),
-        SliderEntry(parent, row + 4, "x end (0 = full)", 1 - width, width, 1, roi[3], "px", indent=True),
+        SliderEntry(parent, row + 1, "y start", 1 - height,
+                    height - 1, 1, roi[0], "px", indent=True),
+        SliderEntry(parent, row + 2, "y end (0 = full)", 1 -
+                    height, height, 1, roi[1], "px", indent=True),
+        SliderEntry(parent, row + 3, "x start", 1 - width,
+                    width - 1, 1, roi[2], "px", indent=True),
+        SliderEntry(parent, row + 4, "x end (0 = full)", 1 -
+                    width, width, 1, roi[3], "px", indent=True),
     ]
 
 
@@ -206,7 +212,8 @@ def write_defaults(path: Path, values: dict, class_name: str | None = None) -> N
                              key=lambda item: (item[1].lineno, item[1].col_offset)):
         start = line_starts[node.lineno - 1] + node.col_offset
         end = line_starts[node.end_lineno - 1] + node.end_col_offset
-        source = source[:start] + format_default(values[name]).encode() + source[end:]
+        source = source[:start] + \
+            format_default(values[name]).encode() + source[end:]
     path.write_bytes(source)
 
 
@@ -224,7 +231,8 @@ if __name__ == "__main__":
     detection = FilmDetection.model_validate(
         config.get("film", {}).get("detection", {})).model_dump()
     exposure_us = camera_config["camera_exposure_us"]
-    gain_db = camera_config["camera_gain_db"]  # None: the camera's current gain
+    # None: the camera's current gain
+    gain_db = camera_config["camera_gain_db"]
     led = camera_config["led_brightness"]
     roi, flip = camera_config["roi"], camera_config["flip"]
     scale_mm_per_px = camera_config["scale_mm_per_px"] or DEFAULT_SCALE_MM_PER_PX
@@ -312,9 +320,11 @@ if __name__ == "__main__":
                 return
             print(f"\nNew defaults from the {window_name} window:")
             for path, name, old, new in changes:
-                print(f"  {name}: {format_default(old)} -> {format_default(new)}  ({path.name})")
+                print(
+                    f"  {name}: {format_default(old)} -> {format_default(new)}  ({path.name})")
             if CONFIG_PATH is not None:
-                print("The TOML in CONFIG_PATH still overrides these where it sets them.")
+                print(
+                    "The TOML in CONFIG_PATH still overrides these where it sets them.")
             print("(The windows wait until you answer.)")
             if not prompt_yes_no("Type y and press Enter to write them, or press Enter to cancel",
                                  default=False):
@@ -335,13 +345,14 @@ if __name__ == "__main__":
         # 4. Camera controls window
         # ----------------------------------------------------------------------
         controls = tk.Toplevel(root)
-        controls.title("Camera controls")
+        controls.title("Controls")
         controls.resizable(False, False)
         exposure_slider = SliderEntry(controls, 0, "Exposure", 10,
                                       Camera.MAX_EXPOSURE_US, 1, exposure_us, "us")
         gain_slider = SliderEntry(controls, 1, "Gain", 0, Camera.MAX_GAIN_DB, 0.1,
                                   gain_db, "dB")
-        led_slider = SliderEntry(controls, 2, "LED brightness", 0, 1, 0.01, led)
+        led_slider = SliderEntry(
+            controls, 2, "LED brightness", 0, 1, 0.01, led)
         # Flip as a row of radio buttons; it is applied before the ROI
         flip_var = tk.StringVar(value=flip or "none")
         tk.Label(controls, text="Flip", anchor="w").grid(
@@ -351,16 +362,19 @@ if __name__ == "__main__":
         for option in FLIP_OPTIONS:
             tk.Radiobutton(flip_frame, text=option, value=option,
                            variable=flip_var).pack(side="left")
-        camera_roi_sliders = roi_sliders(controls, 4, "ROI", roi, height, width)
+        camera_roi_sliders = roi_sliders(
+            controls, 4, "ROI", roi, height, width)
 
         # View buttons
         view_frame = tk.Frame(controls)
-        view_frame.grid(row=9, column=0, columnspan=4, sticky="w", padx=10, pady=(10, 10))
+        view_frame.grid(row=9, column=0, columnspan=4,
+                        sticky="w", padx=10, pady=(10, 10))
 
         def toggle_cropped() -> None:
             state["show_cropped"] = not state["show_cropped"]
 
-        buttons["r"] = tk.Button(view_frame, text="Full frame / ROI (r)", command=toggle_cropped)
+        buttons["r"] = tk.Button(
+            view_frame, text="Full frame / ROI (r)", command=toggle_cropped)
         buttons["r"].pack(side="left")
 
         def reset_camera() -> None:
@@ -383,7 +397,8 @@ if __name__ == "__main__":
                     "flip": None if flip_value == "none" else flip_value,
                 })])
 
-        buttons["x"] = tk.Button(view_frame, text="Reset (x)", command=reset_camera)
+        buttons["x"] = tk.Button(
+            view_frame, text="Reset (x)", command=reset_camera)
         buttons["x"].pack(side="left", padx=(12, 0))
         buttons["u"] = tk.Button(view_frame, text="Update defaults (u)",
                                  command=update_camera_defaults)
@@ -405,7 +420,8 @@ if __name__ == "__main__":
             row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
         tk.Entry(film, textvariable=scale_var, width=22).grid(
             row=0, column=1, sticky="w", pady=(8, 2))
-        tk.Label(film, text="mm/px", anchor="w").grid(row=0, column=2, sticky="w", pady=(8, 2))
+        tk.Label(film, text="mm/px", anchor="w").grid(row=0,
+                                                      column=2, sticky="w", pady=(8, 2))
 
         # Film side as radio buttons; switching mirrors the contact and edge ROIs
         film_side_var = tk.StringVar(value=detection["film_side"])
@@ -436,17 +452,23 @@ if __name__ == "__main__":
         film_settings = [
             ("canny_thr1", "Canny lower threshold", 0, 255, 1, ""),
             ("canny_thr2", "Canny upper threshold", 0, 255, 1, ""),
-            ("plate_height_crossing_tolerance_px", "Plate crossing tolerance", 0, 20, 1, "px"),
-            ("film_height_average_width_px", "Film height averaging width", 1, 640, 1, "px"),
-            ("plate_background_extension_px", "Plate background extension", 0, 10, 1, "px"),
-            ("contact_angle_fit_width_px", "Contact angle fit width", 1, 100, 1, "px"),
+            ("plate_height_crossing_tolerance_px",
+             "Plate crossing tolerance", 0, 20, 1, "px"),
+            ("film_height_average_width_px",
+             "Film height averaging width", 1, 640, 1, "px"),
+            ("plate_background_extension_px",
+             "Plate background extension", 0, 10, 1, "px"),
+            ("contact_angle_fit_width_px",
+             "Contact angle fit width", 1, 100, 1, "px"),
         ]
         film_sliders = {
-            name: SliderEntry(film, row, label, from_, to, step, detection[name], unit)
+            name: SliderEntry(film, row, label, from_, to,
+                              step, detection[name], unit)
             for row, (name, label, from_, to, step, unit) in enumerate(film_settings, start=2)
         }
         row = len(film_settings) + 2
-        contact_sliders = roi_sliders(film, row, "Contact ROI", contact_roi, height, width)
+        contact_sliders = roi_sliders(
+            film, row, "Contact ROI", contact_roi, height, width)
         row += 5
         # Area in which edges are detected; all zeros is the whole image
         edge_sliders = roi_sliders(film, row, "Edge detection ROI",
@@ -457,7 +479,8 @@ if __name__ == "__main__":
         film_result = tk.StringVar(value="Measurement off: take an empty-channel picture")
         film_result_label = tk.Label(film, textvariable=film_result, anchor="w",
                                      justify="left", font=("Courier", 10))
-        film_result_label.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
+        film_result_label.grid(
+            row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
         row += 1
 
         def toggle_measurement() -> None:
@@ -483,7 +506,8 @@ if __name__ == "__main__":
             print(f"led_brightness = {state['led']:.2f}")
             print(f"camera_exposure_us = {state['exposure_us']}")
             print(f"camera_gain_db = {state['gain_db']:.1f}")
-            print(f"roi = [{', '.join(str(value) for value in current_roi())}]")
+            print(
+                f"roi = [{', '.join(str(value) for value in current_roi())}]")
             flip_value = flip_var.get()
             print(f'flip = "{"" if flip_value == "none" else flip_value}"')
             print(f"scale_mm_per_px = {scale_var.get()}")
@@ -491,8 +515,10 @@ if __name__ == "__main__":
             print(f'film_side = "{film_side_var.get()}"')
             for name, slider in film_sliders.items():
                 print(f"{name} = {slider.get()}")
-            print(f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
-            print(f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
+            print(
+                f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
+            print(
+                f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
 
         button_frame = tk.Frame(film)
         button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
@@ -536,7 +562,8 @@ if __name__ == "__main__":
             try:
                 scale_now = float(scale_var.get())
             except ValueError:
-                print(f"Scale {scale_var.get()!r} is not a number; defaults not changed")
+                print(
+                    f"Scale {scale_var.get()!r} is not a number; defaults not changed")
                 return
             update_defaults("film measurement", [
                 (Path(initialise_config.__file__), "FilmDetection", detection_defaults, {
@@ -577,13 +604,16 @@ if __name__ == "__main__":
                 new_origin, new_end = new_crop[axis], new_crop[axis + 1]
                 new_size = new_end - new_origin
                 # In full-frame pixels, clipped to the new crop, then relative to it
-                start = max(old[axis] + old_crop[axis], new_origin) - new_origin
+                start = max(old[axis] + old_crop[axis],
+                            new_origin) - new_origin
                 end = min(old[axis + 1] + old_crop[axis], new_end) - new_origin
                 if start >= end:
                     return  # the new crop does not contain it: left to the user
-                new_values[axis] = start - new_size if values[axis] < 0 and start > 0 else start
+                new_values[axis] = start - \
+                    new_size if values[axis] < 0 and start > 0 else start
                 if values[axis + 1] != 0:
-                    new_values[axis + 1] = end - new_size if values[axis + 1] < 0 else end
+                    new_values[axis + 1] = end - \
+                        new_size if values[axis + 1] < 0 else end
             for slider, value in zip(sliders, new_values):
                 slider.set(value)
 
@@ -604,8 +634,10 @@ if __name__ == "__main__":
             # The system may move a window (e.g. below the macOS menu bar), so
             # place the film window once the camera controls have moved
             root.after(200, lambda: place_film_window(x))
+
         def place_film_window(x: int) -> None:
-            move_window(film, x, controls.winfo_rooty() + controls.winfo_reqheight() + 8)
+            move_window(film, x, controls.winfo_rooty() +
+                        controls.winfo_reqheight() + 8)
             film.lift()
 
         def move_window(window: tk.Misc, x: int, y: int) -> None:
@@ -745,7 +777,8 @@ if __name__ == "__main__":
                 if message is None:
                     # Draw the ROI in plain pixel positions
                     y0, y1, x0, x1 = crop_now
-                    cv2.rectangle(display, (x0, y0), (x1 - 1, y1 - 1), (0, 255, 255), 2)
+                    cv2.rectangle(display, (x0, y0),
+                                  (x1 - 1, y1 - 1), (0, 255, 255), 2)
                     origin = (y0, x0)
 
             # Draw the contact ROI in magenta and the edge ROI in orange, like

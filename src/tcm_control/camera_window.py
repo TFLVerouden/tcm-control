@@ -31,7 +31,8 @@ from tcm_utils.time_utils import timestamp_str
 ZOOM_LEVELS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0]
 
 # Keys with another name than the character they type
-KEY_ALIASES = {"plus": "+", "equal": "+", "KP_Add": "+", "minus": "-", "KP_Subtract": "-"}
+KEY_ALIASES = {"plus": "+", "equal": "+",
+               "KP_Add": "+", "minus": "-", "KP_Subtract": "-"}
 
 T = TypeVar("T")
 
@@ -90,7 +91,8 @@ class CameraWindow:
         self.buttons: dict[str, tk.Button] = {}
         self.zoom_text = tk.StringVar(value=f"{self.zoom:.0%}")
         self.add_button("-", "Zoom - (-)", lambda: self.change_zoom(-1), gap=0)
-        tk.Label(self.bar, textvariable=self.zoom_text, width=6).pack(side="left")
+        tk.Label(self.bar, textvariable=self.zoom_text,
+                 width=6).pack(side="left")
         self.add_button("+", "Zoom + (+)", lambda: self.change_zoom(1), gap=0)
         self.add_button("s", "Save snapshot (s)", self.save_snapshot, gap=12)
 
@@ -143,7 +145,8 @@ class CameraWindow:
             image = cv2.resize(
                 image, None, fx=self.zoom, fy=self.zoom,
                 interpolation=cv2.INTER_NEAREST if self.zoom > 1 else cv2.INTER_AREA)
-        photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
+        photo = ImageTk.PhotoImage(Image.fromarray(
+            cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
         self.image_label.configure(image=photo)
         # Keep a reference, or Tk shows an empty image
         self.image_label.image = photo
@@ -196,11 +199,13 @@ if __name__ == "__main__":
     # (to .temp/camera_window) and close the window to stop
     from tcm_utils.file_dialogs import find_repo_root
 
-    window = CameraWindow("Camera window test", find_repo_root() / ".temp" / "camera_window")
+    window = CameraWindow("Camera window test",
+                          find_repo_root() / ".temp" / "camera_window")
     start = time.perf_counter()
     while window.open:
         shift = int(100 * (time.perf_counter() - start))
-        image = np.tile(((np.arange(640) + shift) % 256).astype(np.uint8), (320, 1))
+        image = np.tile(((np.arange(640) + shift) %
+                        256).astype(np.uint8), (320, 1))
         window.show(image, status=f"test image 640x320 px, shift {shift}")
         window.process_events()
         time.sleep(0.02)
