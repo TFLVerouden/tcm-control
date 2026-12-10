@@ -758,7 +758,7 @@ reset or update defaults of the camera controls, `l` film measurement on or
 off, `t` take an empty-channel picture, `o` open an empty-channel image from a
 file, `m` measure a burst, `b` binarised view with the contact ROI, `p` print settings, `e`/`d`
 reset or update defaults of the
-film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
+film measurement settings, and `q` or `Esc` quit (`Esc` also while typing). Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
 experiment TOML; changes are not saved anywhere else. All ROIs take
 negative values, counted from the far edge as in the TOML; switching the film
@@ -778,7 +778,12 @@ is regenerated; commit the changed files to keep the new defaults. The windows
 wait while the terminal asks.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
-film and PIV snapshots, and cleaning checks. The default is `1.0`.
+film and PIV snapshots, and cleaning checks. The defaults of all
+`[devices.camera]` settings are in `CameraInputs` in `initialise_config.py`
+(which **Update defaults** in the live view writes). Code that runs without an
+experiment config uses them too: `Camera()` without exposure, ROI, flip or
+gain, and the light in `take_snapshot`, the layer preview, `make_liquid_film`
+and `clean_channel` without a `brightness`.
 `camera_exposure_us` sets the exposure in microseconds for both preview frames
 and snapshots; the camera applies it when opened.
 

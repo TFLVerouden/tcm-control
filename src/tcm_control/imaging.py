@@ -11,15 +11,20 @@ from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices.camera import Camera
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
+from tcm_control.initialise_config import CameraInputs
 from tcm_control.liquid_film import PlateMeasurement, measure_film_frame
 from tcm_utils.io_utils import make_minimal_progress_bar
+
+# The LED brightness default from [devices.camera] (CameraInputs, which the
+# live view's Update defaults writes), for calls that do not pass one
+DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
 
 
 def take_snapshot(
     camera: Camera,
     tcm: CoughMachine,
     filename: str | None = None,
-    brightness: float = 1.0,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
     *,
     leave_light_on: bool = False,
 ) -> Path:
@@ -32,7 +37,7 @@ def take_snapshot(
         camera: Camera device to use for snapshot.
         tcm: Cough machine instance for light control.
         filename: Optional filename for the saved image.
-        brightness: Brightness level (default: 1.0).
+        brightness: Brightness level (default: the config default).
         leave_light_on: Leave lighting enabled after the snapshot.
 
     Returns:
@@ -63,7 +68,7 @@ class LayerPreview:
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
                  scale_mm_per_px: float | None, detection: dict, *,
-                 brightness: float = 1.0):
+                 brightness: float = DEFAULT_LED_BRIGHTNESS):
         self.camera = camera
         self.tcm = tcm
         self.plate_measurement = plate_measurement
@@ -131,7 +136,7 @@ def layer_preview(camera: Camera, tcm: CoughMachine,
                   plate_measurement: PlateMeasurement | None,
                   scale_mm_per_px: float | None, detection: dict, *,
                   enabled: bool = True,
-                  brightness: float = 1.0) -> Iterator[LayerPreview | None]:
+                  brightness: float = DEFAULT_LED_BRIGHTNESS) -> Iterator[LayerPreview | None]:
     if not enabled:
         yield None
         return
@@ -168,39 +173,3 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
                 time.sleep(min(0.1, remaining))
         if pbar.n < total_s:
             pbar.update(total_s - pbar.n)
-
-
-if __name__ == "__main__":
-    # Plain live view in the shared camera window, with zoom and snapshots;
-    # scripts/camera_live_view.py also has controls for exposure, gain, light,
-    # ROI and flip, and a live film measurement
-    camera = Camera(
-        exposure_us=16000,
-        flip="vertical",
-        output_dir=Path(__file__).resolve().parents[2] / "temp",
-        roi=(512, 0, 0, 0),
-    )
-    tcm = CoughMachine()
-    window = None
-
-    try:
-        tcm.set_light(0.1)
-        window = CameraWindow("Camera live preview", camera.output_dir / "snapshots",
-                              snapshot_name="live_preview")
-        print("Close the window or press Esc to stop.")
-        while window.open:
-            frame = camera.capture_frame()
-            window.show(frame, status=f"image {frame.shape[1]}x{frame.shape[0]} px")
-            window.process_events()
-    finally:
-        try:
-            if window is not None:
-                window.close()
-        finally:
-            try:
-                tcm.set_light(0)
-            finally:
-                try:
-                    camera.close()
-                finally:
-                    tcm.close()

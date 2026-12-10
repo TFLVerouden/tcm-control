@@ -49,7 +49,7 @@ button has its key underlined:
     p      print the settings as [devices.camera] and [film.detection]
            blocks for the experiment TOML
     e / d  reset the film measurement settings / update their defaults
-    q/Esc  quit (also prints the settings)
+    q/Esc  quit (also prints the settings); Esc also works while typing
 
 The ROI and flip are applied after capture, like in the experiments: the frame
 is flipped first and then cropped. ROI ends of 0 mean the full extent and

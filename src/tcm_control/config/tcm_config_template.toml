@@ -122,9 +122,9 @@ nr_film_images = 5  # optional; default: 5
     # Number of columns around the highest rim point averaged for the film height.
     film_height_average_width_px = 128  # optional; default: 128
     # Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means full extent, negative values count from the edge. Mirror it when changing film_side: [256, -64, 15, 640] for the film on the right.
-    contact_point_roi = [158, -42, 512, -31]  # optional; default: [158, -42, 512, -31]
+    contact_point_roi = [158, -42, 512, -26]  # optional; default: [158, -42, 512, -26]
     # Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film edges are detected, for example to leave out the end of the channel; edges and grey levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the whole image.
-    edge_detection_roi = [0, -42, 0, -31]  # optional; default: [0, -42, 0, -31]
+    edge_detection_roi = [0, -42, 0, -33]  # optional; default: [0, -42, 0, -33]
     # Pixels by which dark plate features of the empty channel are extended before subtracting it from the film image.
     plate_background_extension_px = 1  # optional; default: 1
     # Columns from the contact point into the film used for the contact angle fit.
@@ -183,7 +183,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # Camera flip; empty disables it.
     flip = "vertical"  # optional; default: "vertical"
     # Camera calibration in mm per pixel.
-    scale_mm_per_px = 0.016089430575096462  # optional; default: 0.016089430575096462
+    scale_mm_per_px = 0.015923741126914887  # optional; default: 0.015923741126914887
     # Show the live film preview.
     live_preview = true  # optional; default: true
 

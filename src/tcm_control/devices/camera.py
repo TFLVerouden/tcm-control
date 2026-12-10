@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import tifffile
@@ -13,7 +13,13 @@ from tcm_utils.time_utils import timestamp_str
 
 
 # TODO: Update this value after the next camera calibration.
-DEFAULT_SCALE_MM_PER_PX = 0.016089430575096462
+DEFAULT_SCALE_MM_PER_PX = 0.015923741126914887
+
+# Camera arguments left at this take their [devices.camera] default
+# (CameraInputs in initialise_config, which the live view's Update defaults
+# writes). initialise_config imports this module, so the defaults are looked
+# up when a camera is made
+CONFIG_DEFAULT: Any = object()
 
 
 def validate_roi(roi: object) -> tuple[int, int, int, int]:
@@ -75,9 +81,11 @@ class Camera:
     MAX_EXPOSURE_US = 100000
     MAX_GAIN_DB = 20.0
 
-    def __init__(self, exposure_us: int = 16000, output_dir: Optional[str | Path] = None,
-                 roi: tuple[int, int, int, int] = (512, 0, 0, 0),
-                 flip: str | None = None, gain_db: float | None = None):
+    def __init__(self, exposure_us: int = CONFIG_DEFAULT,
+                 output_dir: Optional[str | Path] = None,
+                 roi: tuple[int, int, int, int] = CONFIG_DEFAULT,
+                 flip: str | None = CONFIG_DEFAULT,
+                 gain_db: float | None = CONFIG_DEFAULT):
         """"Initialize the Camera instance.
 
         Args:
@@ -89,7 +97,22 @@ class Camera:
                 interpreted as the full extent in that direction.
             flip: Image flip direction.
             gain_db: Camera gain in dB, or None to leave it unchanged.
+
+        Exposure, ROI, flip and gain default to the [devices.camera] config
+        defaults.
         """
+        # Fill in the config defaults for the arguments not given
+        from tcm_control.initialise_config import CameraInputs
+        defaults = CameraInputs()
+        if exposure_us is CONFIG_DEFAULT:
+            exposure_us = defaults.camera_exposure_us
+        if roi is CONFIG_DEFAULT:
+            roi = defaults.roi
+        if flip is CONFIG_DEFAULT:
+            flip = defaults.flip
+        if gain_db is CONFIG_DEFAULT:
+            gain_db = defaults.camera_gain_db
+
         self.roi = validate_roi(roi)
         self.flip = validate_flip(flip)
         self._gain_db = validate_gain(gain_db)
@@ -254,12 +277,13 @@ class Camera:
 
 
 if __name__ == "__main__":
-    camera = Camera(exposure_us=16000, flip="vertical",
-                    output_dir=r"C:\Users\local2\Desktop")
+    camera = Camera(output_dir=r"C:\Users\local2\Desktop")
     tcm = CoughMachine()
 
     try:
-        tcm.set_light(0.1)
+        # The config default brightness
+        from tcm_control.initialise_config import CameraInputs
+        tcm.set_light(CameraInputs().led_brightness)
         saved = camera.snapshot(filename="test")
         print(f"Snapshot saved: {saved}")
         tcm.set_light(0.0)

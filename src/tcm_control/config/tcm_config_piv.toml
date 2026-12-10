@@ -55,7 +55,7 @@ fan_off_during_experiment        = true
     camera_gain_db     = 0.0
     roi                = [512, 0, 0, 0]
     flip               = "vertical"
-    scale_mm_per_px    = 0.016089430575096462
+    scale_mm_per_px    = 0.015923741126914887
     live_preview       = true
 
     [devices.spraytec]

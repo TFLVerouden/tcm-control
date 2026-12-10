@@ -17,11 +17,16 @@ from tcm_control import logger
 from tcm_control.devices.camera import Camera, resolve_roi, validate_roi
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
+from tcm_control.initialise_config import CameraInputs
 from tcm_utils.io_utils import wait_with_progress
 from tcm_utils.time_utils import timestamp_str
 
 if TYPE_CHECKING:
     from tcm_control.imaging import LayerPreview
+
+# The LED brightness default from [devices.camera] (CameraInputs, which the
+# live view's Update defaults writes), for calls that do not pass one
+DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
 
 # The detection settings (film side, Canny thresholds, contact ROI, ...) are in
 # the experiment TOML under [film.detection]; every measurement function takes
@@ -103,7 +108,7 @@ def make_liquid_film(
     filename_prefix: str = "film",
     save_snapshots: bool = True,
     preview: LayerPreview | None = None,
-    brightness: float = 1.0,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
 ) -> None:
     """Infuse, settle and withdraw, saving a snapshot after each step."""
     from tcm_control.imaging import take_snapshot, wait_with_preview
