@@ -198,6 +198,20 @@ are present in the empty channel cancel out, and so does a dimmer background.
 The per-picture height error combines plate and film-level standard deviations
 in quadrature; no height error includes camera scale uncertainty. Algorithm settings and detection
 choices are recorded under `runtime.processing.film_height` in `metadata.json`.
+
+Since 10 December 2026 the camera is on the other side of the film: the film is
+on the left of the image and the contact point on the right. `FILM_SIDE` at the
+top of `src/tcm_control/liquid_film.py` (`"left"`) sets this. The detection
+searches from the contact point towards the film: the contact point is the
+plate crossing nearest the film, the contact angle is fitted over
+`CONTACT_ANGLE_FIT_WIDTH_PX` columns into the film, the film height is averaged
+around the highest rim point (the one furthest into the film if several are
+equally high), and `IMAGE_CROP_PX` columns at the contact-side image edge are
+left out of the plate height. `CONTACT_POINT_ROI` is in image coordinates, so
+mirror it when you change `FILM_SIDE`: `(256, -64, 640, -15)` for the film on
+the left, `(256, -64, 15, 640)` for the film on the right (earlier experiments).
+`film_side` and `image_crop_px` are stored in the metadata; experiments from
+before have no `film_side` (film on the right) and `image_crop_left` instead.
 Film measurements are no longer duplicated in the experiment metadata. Spraytec
 measurements are exported after the experiment and matched chronologically to
 run folders only if the counts agree and the timestamps are unambiguous.
@@ -664,6 +678,16 @@ prompted then. Invalid configured values fail validation; prompted values are
 validated again before use.
 
 ### Camera ROI
+
+To set up the camera and light, run `python scripts/camera_live_view.py`. It
+shows the live image with sliders for exposure, gain, LED brightness, ROI and
+flip, and the mean grey level, saturated and black pixels, a focus measure and
+the frame rate. Keys switch between the full frame (ROI drawn) and the cropped
+ROI (`c`), take an empty-channel picture and show the live film measurement
+(`b`, then `m` for the binarised view with the contact ROI), save a snapshot
+(`s`) and print the settings as a `[devices.camera]` TOML block (`p`, also on
+quitting with `q` or `Esc`). Set `CONFIG_PATH` at the top of the script to start
+from an experiment TOML; snapshots go to `.temp/camera_live_view`.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
 film and PIV snapshots, and cleaning checks. The default is `1.0`.

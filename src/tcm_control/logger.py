@@ -417,7 +417,8 @@ def build_run_metadata(
             "channel_cleaning": list(channel_cleaning),
             "processing": {
                 "film_height": {
-                    "image_crop_left": liquid_film.IMAGE_CROP_LEFT,
+                    "film_side": liquid_film.FILM_SIDE,
+                    "image_crop_px": liquid_film.IMAGE_CROP_PX,
                     "canny_thr1": liquid_film.CANNY_THR1,
                     "canny_thr2": liquid_film.CANNY_THR2,
                     "plate_height_crossing_tolerance_px":
@@ -434,11 +435,11 @@ def build_run_metadata(
                     "edge_detection": "OpenCV Canny on vertically flipped binary images",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
-                    "plate_height_selection": "mean rim height excluding left crop",
+                    "plate_height_selection": "mean rim height excluding the crop at the contact-side image edge",
                     "film_height_selection":
-                        "mean around rightmost highest rim point, with window clipped to image",
+                        "mean around the highest rim point (furthest into the film if tied), with window clipped to image",
                     "contact_point_selection":
-                        "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
+                        "crossing nearest the film: near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",
                     "film_height_error":
                         "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; "

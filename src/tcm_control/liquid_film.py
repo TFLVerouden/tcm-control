@@ -25,16 +25,23 @@ if TYPE_CHECKING:
 
 # Film-height detection settings. Adjust these values to match the camera image.
 # Tuned on the improved lighting of test_images/261208_*.tif (December 2026).
-IMAGE_CROP_LEFT = 120
+# Side of the image the film is on; the contact point is on the other side.
+# "left" since the camera moved to the other side of the film (10 December
+# 2026); earlier images have the film on the "right". When you change it,
+# mirror CONTACT_POINT_ROI as well.
+FILM_SIDE = "left"
+# Columns left out of the plate height at the contact-side image edge.
+IMAGE_CROP_PX = 120
 CANNY_THR1 = 0  # Lower threshold for Canny edge detection.
 CANNY_THR2 = 255  # Upper threshold for Canny edge detection.
 PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2  # Allowed vertical distance from plate.
 FILM_HEIGHT_AVERAGE_WIDTH_PX = 128  # Number of columns used for film height.
-# Image coordinates: y_start, y_end, x_start, x_end.
-CONTACT_POINT_ROI = (256, -64, 15, 640)
+# Image coordinates: y_start, y_end, x_start, x_end. With the film on the
+# right this was (256, -64, 15, 640).
+CONTACT_POINT_ROI = (256, -64, 640, -15)
 # Suppress differences near the dark background.
 PLATE_BACKGROUND_EXTENSION_PX = 1
-# Fit window extends this far right of contact.
+# Fit window extends this far from the contact point into the film.
 CONTACT_ANGLE_FIT_WIDTH_PX = 12
 PLATE_STD_WARNING_PX = 2.0
 
@@ -44,6 +51,15 @@ PlateMeasurement = tuple[
     float, float, np.ndarray, np.ndarray, tuple[int, int], np.ndarray, float
 ]
 FilmMeasurement = tuple[float | None, float | None, float | None, float | None]
+
+
+def _film_on_left() -> bool:
+    """Return True when FILM_SIDE puts the film on the left of the image."""
+    if FILM_SIDE not in ("left", "right"):
+        raise ValueError(
+            f'FILM_SIDE must be "left" or "right", not {FILM_SIDE!r}; set it at '
+            "the top of liquid_film.py")
+    return FILM_SIDE == "left"
 
 
 @lru_cache(maxsize=2)
@@ -335,10 +351,13 @@ def measure_plate_height(
 
     top_x, top_y = detect_film_rim(edge_x, edge_y)
 
-    # Exclude only the configured left-edge artifact region; use the rest of
-    # the image width to calculate the baseline plate height.
+    # Exclude only the configured artifact region at the contact-side image
+    # edge; use the rest of the image width to calculate the plate height.
     image_height, image_width = background.shape
-    included = (top_x >= IMAGE_CROP_LEFT) & (top_x < image_width)
+    if _film_on_left():
+        included = top_x < image_width - IMAGE_CROP_PX
+    else:
+        included = top_x >= IMAGE_CROP_PX
     included_y = top_y[included]
     if included_y.size == 0:
         raise ValueError("No valid plate height values found")
@@ -449,6 +468,10 @@ def measure_film_frame(
         raise ValueError(
             f"ROI {roi} is empty or out of bounds for image size {image_height}x{image_width}.")
 
+    # The film lies on one side of the contact point (see FILM_SIDE); steps 4
+    # to 6 search from the contact point towards it.
+    film_on_left = _film_on_left()
+
     # 2. Extend dark plate features, subtract the background and detect the rim.
     extension = PLATE_BACKGROUND_EXTENSION_PX
     if extension < 0:
@@ -483,16 +506,21 @@ def measure_film_frame(
     try:
         if detection_error:
             raise ValueError(detection_error)
-        # 4. Average the complete window around the rightmost highest rim point.
+        # 4. Average the complete window around the highest rim point; if
+        # several are equally high, take the one furthest into the film.
         average_width = FILM_HEIGHT_AVERAGE_WIDTH_PX
         if not 1 <= average_width <= image_width:
             raise ValueError(
                 "Film-height averaging width must fit in the image")
         if rim_y.size == 0:
             raise ValueError("No contour points for film-height measurement")
-        peak_x = int(np.max(rim_x[rim_y == np.max(rim_y)]))
-        start = max(0, min(peak_x - average_width //
-                    2, image_width - average_width))
+        highest_x = rim_x[rim_y == np.max(rim_y)]
+        peak_x = int(np.min(highest_x) if film_on_left else np.max(highest_x))
+        # An even-width window has one more column on one side of the peak;
+        # mirror that too, so mirrored images give the same height
+        half_width = (average_width - 1 - average_width // 2 if film_on_left
+                      else average_width // 2)
+        start = max(0, min(peak_x - half_width, image_width - average_width))
         end = start + average_width
         values = rim_y[(rim_x >= start) & (rim_x < end)]
         if values.size != average_width:
@@ -517,7 +545,9 @@ def measure_film_frame(
     try:
         if detection_error:
             raise ValueError(detection_error)
-        # 5. Find the rightmost crossing of the mean plate level or plate rim.
+        # 5. Find the crossing of the mean plate level or plate rim nearest the
+        # film: the leftmost one with the film on the left, else the rightmost.
+        nearest_film = np.min if film_on_left else np.max
         contact_rim_x, contact_rim_y = rim_x[in_roi], rim_y[in_roi]
         if contact_rim_x.size == 0:
             raise ValueError("No contour points in the contact search range")
@@ -526,7 +556,7 @@ def measure_film_frame(
             np.abs(contact_rim_y - plate_height) <= tolerance)
         extrapolated_fit = None
         if hits.size:
-            contact_x = int(np.max(contact_rim_x[hits]))
+            contact_x = int(nearest_film(contact_rim_x[hits]))
             if details is not None:
                 details["contact_method"] = "mean_plate_level"
         else:
@@ -538,15 +568,20 @@ def measure_film_frame(
                        plate_y[plate_indices]) <= tolerance
             )
             if hits.size:
-                contact_x = int(np.max(contact_rim_x[film_indices[hits]]))
+                contact_x = int(nearest_film(contact_rim_x[film_indices[hits]]))
                 if details is not None:
                     details["contact_method"] = "plate_rim"
             else:
-                # Extrapolate the lowest visible contour to the mean plate level.
+                # Extrapolate the lowest visible contour to the mean plate level,
+                # fitting from the lowest point into the film.
                 # The intersection is deliberately not constrained to the ROI.
                 start_x = contact_rim_x[int(np.argmin(contact_rim_y))]
-                window = (contact_rim_x >= start_x) & (
-                    contact_rim_x <= start_x + CONTACT_ANGLE_FIT_WIDTH_PX)
+                if film_on_left:
+                    window = (contact_rim_x >= start_x - CONTACT_ANGLE_FIT_WIDTH_PX) & (
+                        contact_rim_x <= start_x)
+                else:
+                    window = (contact_rim_x >= start_x) & (
+                        contact_rim_x <= start_x + CONTACT_ANGLE_FIT_WIDTH_PX)
                 if np.count_nonzero(window) < 2:
                     raise ValueError(
                         "Not enough contour points to extrapolate contact")
@@ -568,10 +603,17 @@ def measure_film_frame(
         if extrapolated_fit is not None:
             slope, intercept = extrapolated_fit
         else:
-            fit_mask = (
-                (rim_x >= contact_x)
-                & (rim_x <= contact_x + CONTACT_ANGLE_FIT_WIDTH_PX)
-            )
+            # Fit the contour from the contact point into the film
+            if film_on_left:
+                fit_mask = (
+                    (rim_x >= contact_x - CONTACT_ANGLE_FIT_WIDTH_PX)
+                    & (rim_x <= contact_x)
+                )
+            else:
+                fit_mask = (
+                    (rim_x >= contact_x)
+                    & (rim_x <= contact_x + CONTACT_ANGLE_FIT_WIDTH_PX)
+                )
             fit_x = rim_x[fit_mask]
             fit_y = rim_y[fit_mask]
             if fit_x.size < 2:
@@ -694,11 +736,14 @@ def measure_film_frame(
             stroke_fill=(0, 0, 0), anchor="rb",
         )
     if contact_x is not None:
+        # Put the label on the film side of the contact line
+        label_x, anchor = ((contact_x - line_label_gap_px, "rb") if film_on_left
+                           else (contact_x + line_label_gap_px, "lb"))
         draw.text(
-            (contact_x + line_label_gap_px, image_height - 1 - line_label_gap_px),
+            (label_x, image_height - 1 - line_label_gap_px),
             f"{contact_x} px",
             font=level_font, fill=text_color, stroke_width=2,
-            stroke_fill=(0, 0, 0), anchor="lb",
+            stroke_fill=(0, 0, 0), anchor=anchor,
         )
 
     # Label the contact search rectangle on saved images.
@@ -784,13 +829,16 @@ if __name__ == "__main__":
     SCALE_MM_PER_PX: float | None = None
 
     # Film-height detection settings. These replace the module defaults at the
-    # top of this file for this rerun only (copy them there to keep them)
-    IMAGE_CROP_LEFT = 120
+    # top of this file for this rerun only (copy them there to keep them).
+    # Experiments from before 10 December 2026 have the film on the right:
+    # use FILM_SIDE = "right" and CONTACT_POINT_ROI = (256, -64, 15, 640)
+    FILM_SIDE = "left"
+    IMAGE_CROP_PX = 120
     CANNY_THR1 = 0
     CANNY_THR2 = 255
     PLATE_HEIGHT_CROSSING_TOLERANCE_PX = 2
     FILM_HEIGHT_AVERAGE_WIDTH_PX = 128
-    CONTACT_POINT_ROI = (256, -64, 15, 640)
+    CONTACT_POINT_ROI = (256, -64, 640, -15)
     PLATE_BACKGROUND_EXTENSION_PX = 1
     CONTACT_ANGLE_FIT_WIDTH_PX = 12
     PLATE_STD_WARNING_PX = 2.0
@@ -863,6 +911,16 @@ if __name__ == "__main__":
     with metadata_path.open(encoding="utf-8") as file:
         metadata = json.load(file)
 
+    # The film side is a property of the images, so it must match the
+    # experiment. Experiments without a stored side have the film on the right
+    stored_side = metadata["runtime"].get("processing", {}).get(
+        "film_height", {}).get("film_side", "right")
+    if stored_side != FILM_SIDE:
+        raise ValueError(
+            f'This experiment has the film on the {stored_side}, but FILM_SIDE is '
+            f'"{FILM_SIDE}". Set FILM_SIDE = "{stored_side}" in the settings above '
+            "and mirror CONTACT_POINT_ROI to match.")
+
     # Use the scale the experiment was measured with, unless overridden above
     scale_mm_per_px = SCALE_MM_PER_PX
     if scale_mm_per_px is None:
@@ -927,7 +985,8 @@ if __name__ == "__main__":
     film_processing = metadata["runtime"].setdefault(
         "processing", {}).setdefault("film_height", {})
     film_processing.update({
-        "image_crop_left": IMAGE_CROP_LEFT,
+        "film_side": FILM_SIDE,
+        "image_crop_px": IMAGE_CROP_PX,
         "canny_thr1": CANNY_THR1,
         "canny_thr2": CANNY_THR2,
         "plate_height_crossing_tolerance_px": PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
