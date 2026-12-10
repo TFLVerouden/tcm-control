@@ -581,16 +581,26 @@ if __name__ == "__main__":
             # Window borders on Windows are a few pixels wider than the content
             x = min(root.winfo_reqwidth() + 16,
                     root.winfo_screenwidth() - controls.winfo_reqwidth())
-            root.geometry("+0+0")
-            controls.geometry(f"+{x}+0")
+            move_window(root, 0, 0)
+            move_window(controls, x, 0)
             controls.lift()
             # The system may move a window (e.g. below the macOS menu bar), so
             # place the film window once the camera controls have moved
             root.after(200, lambda: place_film_window(x))
-
         def place_film_window(x: int) -> None:
-            film.geometry(f"+{x}+{controls.winfo_rooty() + controls.winfo_reqheight() + 8}")
+            move_window(film, x, controls.winfo_rooty() + controls.winfo_reqheight() + 8)
             film.lift()
+
+        def move_window(window: tk.Misc, x: int, y: int) -> None:
+            """Move a window's top left corner to (x, y) on the screen.
+
+            On Windows, Tk ignores the first position given to a window that
+            is already shown (it stays where Windows put it); giving it again
+            once Tk has handled the first works.
+            """
+            window.geometry(f"+{x}+{y}")
+            window.update_idletasks()
+            window.geometry(f"+{x}+{y}")
 
         def set_film_controls(enabled: bool) -> None:
             """Grey out the film measurement window, or make it usable again.
