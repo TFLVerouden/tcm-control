@@ -732,9 +732,19 @@ gives `[devices.camera]` and `[film.detection]` blocks to copy into the
 experiment TOML; changes are not saved anywhere else. All ROIs take
 negative values, counted from the far edge as in the TOML; switching the film
 side mirrors the contact and edge ROIs' x ranges by swapping and negating them
-(`[256, -64, 640, -15]` becomes `[256, -64, 15, -640]`). Set `CONFIG_PATH` at the top of the script
-to start from the camera and detection settings of an experiment TOML;
-snapshots and empty-channel pictures go to `.temp/camera_live_view`.
+(`[256, -64, 640, -15]` becomes `[256, -64, 15, -640]`). Snapshots and
+empty-channel pictures go to `.temp/camera_live_view`.
+
+The live view starts from the config defaults, the values an experiment uses
+when its TOML leaves `[devices.camera]` and `[film.detection]` out; set
+`CONFIG_PATH` at the top of the script to start from an experiment TOML
+instead. **Update defaults** in either window lists the values that differ
+from the current defaults and, after you type `y` in the terminal, writes them
+as the new defaults: `[devices.camera]` (LED, exposure, gain, ROI, flip) and
+`[film.detection]` in `src/tcm_control/initialise_config.py`, and the scale in
+`DEFAULT_SCALE_MM_PER_PX` in `src/tcm_control/devices/camera.py`. The template
+is regenerated; commit the changed files to keep the new defaults. The windows
+wait while the terminal asks.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
 film and PIV snapshots, and cleaning checks. The default is `1.0`.

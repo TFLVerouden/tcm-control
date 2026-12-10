@@ -12,6 +12,13 @@ Three windows open:
   measurement, and set the [film.detection] settings. Changing the film side
   mirrors the contact and edge ROIs. Reset goes back to the starting values.
 
+The program starts from the config defaults in initialise_config.py (or the
+TOML in CONFIG_PATH). "Update defaults" in either window writes that window's
+values as the new config defaults, after you type y in the terminal: the
+[devices.camera] and [film.detection] defaults in initialise_config.py, and
+the scale in DEFAULT_SCALE_MM_PER_PX in devices/camera.py. Commit those files
+to keep them.
+
 The contact ROI is drawn in magenta and the edge detection ROI in orange. Both
 move and shrink with the camera ROI, so they stay on the same part of the image.
 
@@ -35,6 +42,8 @@ negative values count from the far edge (an x end of -15 leaves out the last
 cropped image.
 """
 
+import ast
+import subprocess
 import sys
 import time
 import tkinter as tk
@@ -47,11 +56,14 @@ import numpy as np
 import tifffile
 from PIL import Image, ImageTk
 
+import tcm_control.devices.camera as camera_module
+from tcm_control import initialise_config
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
-from tcm_control.initialise_config import FilmDetection
+from tcm_control.initialise_config import CameraInputs, FilmDetection
 from tcm_control.liquid_film import measure_film_frame, measure_plate_height
 from tcm_utils.file_dialogs import find_repo_root
+from tcm_utils.io_utils import prompt_yes_no
 from tcm_utils.time_utils import timestamp_str
 
 # ------------------------------------------------------------------------------
@@ -59,16 +71,10 @@ from tcm_utils.time_utils import timestamp_str
 # ------------------------------------------------------------------------------
 
 # Start from the [devices.camera] and [film.detection] sections of this
-# experiment TOML; None uses the values below and the [film.detection] defaults
+# experiment TOML; None (or a setting the TOML leaves out) uses the config
+# defaults, which the Update defaults buttons change
 CONFIG_PATH: str | None = None
 
-# Starting camera values (used when CONFIG_PATH is None or the TOML leaves them out)
-EXPOSURE_US = 16000
-GAIN_DB: float | None = None  # None starts from the camera's current gain
-LED_BRIGHTNESS = 0.1
-ROI = (512, 0, 0, 0)  # y_start, y_end, x_start, x_end
-FLIP: str | None = "vertical"  # "vertical", "horizontal", "both" or None
-SCALE_MM_PER_PX = DEFAULT_SCALE_MM_PER_PX
 ZOOM = 1.0
 
 # Snapshots and the empty-channel picture go here; None uses .temp/camera_live_view
@@ -127,6 +133,55 @@ class SliderEntry:
             self.show()
 
 
+def format_default(value: object) -> str:
+    """Write a value as Python source, with double-quoted strings."""
+    return f'"{value}"' if isinstance(value, str) else repr(value)
+
+
+def write_defaults(path: Path, values: dict, class_name: str | None = None) -> None:
+    """Replace default values in a Python source file.
+
+    With class_name, each key is a field of that settings class, whose
+    setting(...) call has a default= argument; without, each key is a
+    module-level assignment. Python's own parser finds the values, so the rest
+    of the file is left exactly as it was.
+    """
+    source = path.read_bytes()
+    tree = ast.parse(source)
+    body = tree.body
+    if class_name is not None:
+        body = next(node.body for node in tree.body
+                    if isinstance(node, ast.ClassDef) and node.name == class_name)
+
+    # The source node of each value to replace
+    targets = {}
+    for node in body:
+        if class_name is not None and isinstance(node, ast.AnnAssign):
+            name = getattr(node.target, "id", None)
+            if name in values:
+                targets[name] = next(keyword.value for keyword in node.value.keywords
+                                     if keyword.arg == "default")
+        elif class_name is None and isinstance(node, ast.Assign):
+            name = getattr(node.targets[0], "id", None)
+            if name in values:
+                targets[name] = node.value
+    missing = set(values) - set(targets)
+    if missing:
+        raise ValueError(f"No default found for {sorted(missing)} in {path}")
+
+    # The parser counts columns in UTF-8 bytes from the start of each line.
+    # Replace from the end of the file, so earlier positions stay valid
+    line_starts = [0]
+    for line in source.splitlines(keepends=True):
+        line_starts.append(line_starts[-1] + len(line))
+    for name, node in sorted(targets.items(), reverse=True,
+                             key=lambda item: (item[1].lineno, item[1].col_offset)):
+        start = line_starts[node.lineno - 1] + node.col_offset
+        end = line_starts[node.end_lineno - 1] + node.end_col_offset
+        source = source[:start] + format_default(values[name]).encode() + source[end:]
+    path.write_bytes(source)
+
+
 def to_uint8(frame: np.ndarray) -> np.ndarray:
     """Convert a 16-bit frame to 8-bit for display and measurement."""
     if frame.dtype == np.uint16:
@@ -138,23 +193,26 @@ if __name__ == "__main__":
     # --------------------------------------------------------------------------
     # 1. Collect the starting values
     # --------------------------------------------------------------------------
-    exposure_us, gain_db, led = EXPOSURE_US, GAIN_DB, LED_BRIGHTNESS
-    roi, flip, scale_mm_per_px = ROI, FLIP, SCALE_MM_PER_PX
-    detection_config = {}
+    config = {}
     if CONFIG_PATH is not None:
         with open(CONFIG_PATH, "rb") as file:
             config = tomllib.load(file)
-        camera_config = config.get("devices", {}).get("camera", {})
-        detection_config = config.get("film", {}).get("detection", {})
-        exposure_us = camera_config.get("camera_exposure_us", exposure_us)
-        gain_db = camera_config.get("camera_gain_db", gain_db)
-        led = camera_config.get("led_brightness", led)
-        roi = tuple(camera_config.get("roi", roi))
-        # An empty string means no flip in the TOML
-        flip = camera_config.get("flip", flip) or None
-        scale_mm_per_px = camera_config.get("scale_mm_per_px") or scale_mm_per_px
-    # Missing detection settings get their defaults, checked like in an experiment
-    detection = FilmDetection.model_validate(detection_config).model_dump()
+    # Missing settings get their defaults, checked like in an experiment
+    camera_config = CameraInputs.model_validate(
+        config.get("devices", {}).get("camera", {})).model_dump()
+    detection = FilmDetection.model_validate(
+        config.get("film", {}).get("detection", {})).model_dump()
+    exposure_us = camera_config["camera_exposure_us"]
+    gain_db = camera_config["camera_gain_db"]  # None: the camera's current gain
+    led = camera_config["led_brightness"]
+    roi, flip = camera_config["roi"], camera_config["flip"]
+    scale_mm_per_px = camera_config["scale_mm_per_px"] or DEFAULT_SCALE_MM_PER_PX
+
+    # The defaults as they are in the source files now, to show what Update
+    # defaults changes (kept up to date after each update)
+    camera_defaults = CameraInputs().model_dump()
+    detection_defaults = FilmDetection().model_dump()
+    scale_defaults = {"DEFAULT_SCALE_MM_PER_PX": DEFAULT_SCALE_MM_PER_PX}
 
     snapshot_dir = (Path(SNAPSHOT_DIR) if SNAPSHOT_DIR is not None
                     else find_repo_root() / ".temp" / "camera_live_view")
@@ -219,6 +277,40 @@ if __name__ == "__main__":
         tk.Label(root, textvariable=status_text, anchor="w", justify="left",
                  font=("Courier", 10)).pack(fill="x", padx=6, pady=4)
 
+        def update_defaults(window_name: str, groups: list) -> None:
+            """Write new config defaults after confirmation in the terminal.
+
+            groups holds (source file, settings class or None for module-level
+            constants, current defaults, new values). The windows wait while
+            the terminal asks.
+            """
+            changes = [(path, name, defaults[name], value)
+                       for path, _, defaults, values in groups
+                       for name, value in values.items() if value != defaults[name]]
+            if not changes:
+                print(f"\n{window_name}: the defaults already have these values")
+                return
+            print(f"\nNew defaults from the {window_name} window:")
+            for path, name, old, new in changes:
+                print(f"  {name}: {format_default(old)} -> {format_default(new)}  ({path.name})")
+            if CONFIG_PATH is not None:
+                print("The TOML in CONFIG_PATH still overrides these where it sets them.")
+            print("(The windows wait until you answer.)")
+            if not prompt_yes_no("Type y and press Enter to write them, or press Enter to cancel",
+                                 default=False):
+                print("Defaults not changed")
+                return
+            for path, class_name, defaults, values in groups:
+                changed = {name: value for name, value in values.items()
+                           if value != defaults[name]}
+                if changed:
+                    write_defaults(path, changed, class_name)
+                    defaults.update(changed)
+            # The template lists the defaults; a new Python process reads the new ones
+            subprocess.run([sys.executable, "-m", "tcm_control.config.regenerate_template"],
+                           check=True)
+            print("Defaults written; commit the changed files to keep them.")
+
         # ----------------------------------------------------------------------
         # 4. Camera controls window
         # ----------------------------------------------------------------------
@@ -281,8 +373,21 @@ if __name__ == "__main__":
             flip_var.set(flip or "none")
             state["zoom"] = ZOOM
 
+        def update_camera_defaults() -> None:
+            flip_value = flip_var.get()
+            update_defaults("camera controls", [(
+                Path(initialise_config.__file__), "CameraInputs", camera_defaults, {
+                    "led_brightness": led_slider.get(),
+                    "camera_exposure_us": exposure_slider.get(),
+                    "camera_gain_db": gain_slider.get(),
+                    "roi": current_roi(),
+                    "flip": None if flip_value == "none" else flip_value,
+                })])
+
         tk.Button(view_frame, text="Reset",
                   command=reset_camera).pack(side="left", padx=(12, 0))
+        tk.Button(view_frame, text="Update defaults",
+                  command=update_camera_defaults).pack(side="left", padx=(6, 0))
 
         def current_roi() -> tuple[int, int, int, int]:
             return tuple(slider.get() for slider in roi_sliders)
@@ -422,8 +527,27 @@ if __name__ == "__main__":
                 slider.set(value)
             scale_var.set(repr(float(scale_mm_per_px)))
 
+        def update_film_defaults() -> None:
+            try:
+                scale_now = float(scale_var.get())
+            except ValueError:
+                print(f"Scale {scale_var.get()!r} is not a number; defaults not changed")
+                return
+            update_defaults("film measurement", [
+                (Path(initialise_config.__file__), "FilmDetection", detection_defaults, {
+                    "film_side": film_side_var.get(),
+                    **{name: slider.get() for name, slider in film_sliders.items()},
+                    "contact_point_roi": tuple(slider.get() for slider in contact_sliders),
+                    "edge_detection_roi": tuple(slider.get() for slider in edge_sliders),
+                }),
+                (Path(camera_module.__file__), None, scale_defaults,
+                 {"DEFAULT_SCALE_MM_PER_PX": scale_now}),
+            ])
+
         tk.Button(button_frame, text="Reset",
                   command=reset_film).pack(side="left", padx=(12, 0))
+        tk.Button(button_frame, text="Update defaults",
+                  command=update_film_defaults).pack(side="left", padx=(6, 0))
 
         def follow_camera_roi(sliders: list[SliderEntry],
                               old_crop: tuple[int, int, int, int],
