@@ -3,8 +3,8 @@
 The image is shown at its true pixel size (zoomed in whole steps, so pixels
 stay square), with a status line and a row of buttons below it: zoom out, zoom
 in and save snapshot, with a checkbox for saving the annotations drawn on the
-image or only the plain camera frame. Every button has a key, shown in its
-label. Used by
+image or only the plain camera frame. Every button has a key, underlined in
+its label (zoom: - and +). Used by
 scripts/camera_live_view.py, the layer preview while making a film, the
 channel cleaning check and the plain live view in imaging.py.
 
@@ -37,6 +37,16 @@ KEY_ALIASES = {"plus": "+", "equal": "+",
                "KP_Add": "+", "minus": "-", "KP_Subtract": "-"}
 
 T = TypeVar("T")
+
+
+def shortcut(text: str) -> dict[str, str | int]:
+    """Button options for a label with its key letter marked by &.
+
+    "Save with &annotations" gives the text without the & and the letter
+    after it underlined, to show its key.
+    """
+    index = text.index("&")
+    return {"text": text[:index] + text[index + 1:], "underline": index}
 
 
 def to_uint8(frame: np.ndarray) -> np.ndarray:
@@ -94,15 +104,15 @@ class CameraWindow:
         # 2. Buttons by key; others can be added with add_button()
         self.buttons: dict[str, tk.Button | tk.Checkbutton] = {}
         self.zoom_text = tk.StringVar(value=f"{self.zoom:.0%}")
-        self.add_button("-", "Zoom - (-)", lambda: self.change_zoom(-1), gap=0)
+        self.add_button("-", "Zoom -", lambda: self.change_zoom(-1), gap=0)
         tk.Label(self.bar, textvariable=self.zoom_text,
                  width=6).pack(side="left")
-        self.add_button("+", "Zoom + (+)", lambda: self.change_zoom(1), gap=0)
-        self.add_button("s", "Save snapshot (s)", self.save_snapshot, gap=12)
+        self.add_button("+", "Zoom +", lambda: self.change_zoom(1), gap=0)
+        self.add_button("s", "&Save snapshot", self.save_snapshot, gap=12)
         # Whether snapshots are the image as shown (annotations drawn on it) or
         # the plain camera frame at full bit depth
         self.save_annotations = tk.BooleanVar(value=True)
-        self.buttons["a"] = tk.Checkbutton(self.bar, text="Save with annotations (a)",
+        self.buttons["a"] = tk.Checkbutton(self.bar, **shortcut("Save with &annotations"),
                                            variable=self.save_annotations)
         self.buttons["a"].pack(side="left", padx=(6, 0))
 
@@ -112,8 +122,12 @@ class CameraWindow:
 
     def add_button(self, key: str, text: str, command: Callable[[], None], *,
                    gap: int = 6) -> tk.Button:
-        """Add a button with a key to the row below the image."""
-        button = tk.Button(self.bar, text=text, command=command)
+        """Add a button with a key to the row below the image.
+
+        Mark the key's letter in text with & to underline it (see shortcut).
+        """
+        options = shortcut(text) if "&" in text else {"text": text}
+        button = tk.Button(self.bar, command=command, **options)
         button.pack(side="left", padx=(gap, 0))
         self.buttons[key] = button
         return button

@@ -724,7 +724,7 @@ controls to its right and the film measurement window below those:
   grouped under its own header.
   The window is greyed out (except for the print button) until the film
   measurement is switched on in the camera controls. Then take an
-  empty-channel picture, or pick one from a file (taken with the current ROI
+  empty-channel picture, or open one from a file (taken with the current ROI
   and flip), to measure the film live, with the height and angle (or why they
   failed) shown in the window; the other settings are usable from then on.
   Switching the measurement off and on again uses the last empty-channel
@@ -744,12 +744,13 @@ them. Values counted from the far edge stay negative and an end of `0` stays
 the full extent; a shrunk ROI does not grow back when the crop is widened
 again (use **Reset** in the film measurement window).
 
-Every button has a key, shown on the button, which works in all three windows
-except while typing in a text field: `+`/`-` zoom, `r` full frame or cropped
-ROI, `s` snapshot, `x`/`u` reset or update defaults of the camera controls,
-`l` film measurement on or off, `b` take an empty-channel picture, `o` pick
-an empty-channel image from a file, `m` binarised view with
-the contact ROI, `p` print settings, `f`/`d` reset or update defaults of the
+Every button has a key, underlined on the button, which works in all three
+windows except while typing in a text field: `+`/`-` zoom, `f` full frame or
+cropped ROI, `s` snapshot, `a` snapshot with or without annotations, `r`/`u`
+reset or update defaults of the camera controls, `l` film measurement on or
+off, `t` take an empty-channel picture, `o` open an empty-channel image from a
+file, `b` binarised view with the contact ROI, `p` print settings, `e`/`d`
+reset or update defaults of the
 film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
 experiment TOML; changes are not saved anywhere else. All ROIs take
