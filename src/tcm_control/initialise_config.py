@@ -350,13 +350,13 @@ class PIV(Settings):
 
 class CameraInputs(Settings):
     led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
-        "Cough machine LED lamp brightness (between 0 and 1).", default=1.0)
+        "Cough machine LED lamp brightness (between 0 and 1).", default=0.4)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
-        "Camera exposure in microseconds.", default=4000)
+        "Camera exposure in microseconds.", default=16000)
     camera_gain_db: float | None = setting(
-        "Camera gain in dB.", default=0.0)
+        "Camera gain in dB.", default=1.0)
     roi: tuple[int, int, int, int] = setting(
-        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(0, 0, 0, 0))
+        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(597, -127, 0, 0))
     flip: Literal["vertical", "horizontal", "both"] | None = setting(
         "Camera flip; empty disables it.", default="vertical")
     scale_mm_per_px: Positive | None = setting(

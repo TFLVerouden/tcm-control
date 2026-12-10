@@ -173,13 +173,13 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
 
     [devices.camera]
     # Cough machine LED lamp brightness (between 0 and 1).
-    led_brightness = 1.0  # optional; default: 1.0
+    led_brightness = 0.4  # optional; default: 0.4
     # Camera exposure in microseconds.
-    camera_exposure_us = 4000  # optional; default: 4000
+    camera_exposure_us = 16000  # optional; default: 16000
     # Camera gain in dB.
-    camera_gain_db = 0.0  # optional; default: 0.0
+    camera_gain_db = 1.0  # optional; default: 1.0
     # ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.
-    roi = [0, 0, 0, 0]  # optional; default: [0, 0, 0, 0]
+    roi = [597, -127, 0, 0]  # optional; default: [597, -127, 0, 0]
     # Camera flip; empty disables it.
     flip = "vertical"  # optional; default: "vertical"
     # Camera calibration in mm per pixel.
