@@ -711,7 +711,9 @@ controls to its right and the film measurement window below those:
   the image and cannot be stretched. Below the image: mean grey level,
   saturated and black pixels, a focus measure (higher is sharper), image size
   and frame rate, and buttons to zoom in steps from 25 % to 400 % and to save
-  a snapshot. This is the same window as the other camera views (see below).
+  a snapshot, with the annotations drawn on it (tick box, on by default) or
+  as the plain frame at full bit depth. This is the same window as the other
+  camera views (see below).
 - **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
   slider, or type a value and press Enter. Buttons for full frame or cropped
   ROI, **Reset** to go back to the starting camera settings, and **Update

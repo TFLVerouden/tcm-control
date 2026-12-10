@@ -2,7 +2,9 @@
 
 The image is shown at its true pixel size (zoomed in whole steps, so pixels
 stay square), with a status line and a row of buttons below it: zoom out, zoom
-in and save snapshot. Every button has a key, shown in its label. Used by
+in and save snapshot, with a checkbox for saving the annotations drawn on the
+image or only the plain camera frame. Every button has a key, shown in its
+label. Used by
 scripts/camera_live_view.py, the layer preview while making a film, the
 channel cleaning check and the plain live view in imaging.py.
 
@@ -63,7 +65,9 @@ class CameraWindow:
         self.snapshot_name = snapshot_name
         self.zoom = zoom
         self.on_close = on_close or self.close
-        # The frame saved by the snapshot button: the last one shown
+        # The last image shown (8-bit BGR, with annotations, before zoom) and
+        # its plain camera frame: what the snapshot button saves
+        self.display: np.ndarray | None = None
         self.frame: np.ndarray | None = None
 
         # With display scaling on Windows (e.g. 150 %), Windows would stretch
@@ -88,13 +92,19 @@ class CameraWindow:
         self.bar.pack(fill="x", padx=6, pady=(4, 6))
 
         # 2. Buttons by key; others can be added with add_button()
-        self.buttons: dict[str, tk.Button] = {}
+        self.buttons: dict[str, tk.Button | tk.Checkbutton] = {}
         self.zoom_text = tk.StringVar(value=f"{self.zoom:.0%}")
         self.add_button("-", "Zoom - (-)", lambda: self.change_zoom(-1), gap=0)
         tk.Label(self.bar, textvariable=self.zoom_text,
                  width=6).pack(side="left")
         self.add_button("+", "Zoom + (+)", lambda: self.change_zoom(1), gap=0)
         self.add_button("s", "Save snapshot (s)", self.save_snapshot, gap=12)
+        # Whether snapshots are the image as shown (annotations drawn on it) or
+        # the plain camera frame at full bit depth
+        self.save_annotations = tk.BooleanVar(value=True)
+        self.buttons["a"] = tk.Checkbutton(self.bar, text="Save with annotations (a)",
+                                           variable=self.save_annotations)
+        self.buttons["a"].pack(side="left", padx=(6, 0))
 
         # 3. Keys and closing
         self.bind_keys(self.root)
@@ -132,7 +142,9 @@ class CameraWindow:
              status: str = "") -> None:
         """Show an image (grey or BGR, 8 or 16 bit) and the status line.
 
-        frame is what the snapshot button saves; by default the image itself.
+        frame is the plain camera frame behind the image, which the snapshot
+        button saves when annotations are off; without it the image itself is
+        the frame and is always saved as it is.
         """
         if not self.open:
             return
@@ -140,6 +152,7 @@ class CameraWindow:
         image = to_uint8(display)
         if image.ndim == 2:
             image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+        self.display = None if frame is None else image
         # Zoom: whole pixels stay square (nearest neighbour when enlarging)
         if self.zoom != 1.0:
             image = cv2.resize(
@@ -153,13 +166,22 @@ class CameraWindow:
         self.status.set(status)
 
     def save_snapshot(self) -> None:
-        """Save the last frame shown as TIFF in the snapshot folder."""
+        """Save the last image shown as TIFF in the snapshot folder.
+
+        With annotations on: the image as shown (8-bit colour, at 100 % zoom);
+        off: the plain camera frame at full bit depth.
+        """
         if self.frame is None:
             print("No frame to save yet")
             return
         self.snapshot_dir.mkdir(parents=True, exist_ok=True)
-        path = self.snapshot_dir / f"{timestamp_str()}_{self.snapshot_name}.tif"
-        tifffile.imwrite(path, self.frame)
+        path = self.snapshot_dir / \
+            f"{timestamp_str()}_{self.snapshot_name}.tif"
+        if self.save_annotations.get() and self.display is not None:
+            tifffile.imwrite(path, cv2.cvtColor(self.display, cv2.COLOR_BGR2RGB),
+                             photometric="rgb")
+        else:
+            tifffile.imwrite(path, self.frame)
         print(f"Saved snapshot {path}")
 
     def process_events(self) -> None:

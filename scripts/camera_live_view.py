@@ -30,7 +30,9 @@ button shows its key:
     + / -  zoom in or out
     r      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
-    s      save the cropped frame as TIFF in SNAPSHOT_DIR
+    s      save a snapshot as TIFF in SNAPSHOT_DIR: the image as shown, or
+           the cropped frame at full bit depth with annotations off
+    a      switch saving the annotations in snapshots on or off
     x / u  reset the camera controls / update their defaults
     b      take an empty-channel picture and switch the film measurement on,
            or off again
