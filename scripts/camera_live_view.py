@@ -8,12 +8,14 @@ Three windows open, the control windows to the right of the live view:
   (higher is sharper) and the frame rate below it, and buttons to zoom and save
   a snapshot. The other camera views (layer preview, cleaning check) use the
   same window, from tcm_control.camera_window.
-- "Camera controls": exposure, gain, LED light, flip and ROI. Drag a slider,
-  or type a value and press Enter. Reset goes back to the starting values.
-- "Film measurement": take an empty-channel picture to switch on the live film
-  measurement, and set the [film.detection] settings; they are greyed out
-  until then. Changing the film side mirrors the contact and edge ROIs. Reset
-  goes back to the starting values.
+- "Camera controls": exposure, gain, LED light, flip and ROI, and the film
+  measurement on/off switch. Drag a slider, or type a value and press Enter.
+  Reset goes back to the starting values.
+- "Film measurement": greyed out while the measurement is off. Switched on,
+  take an empty-channel picture or pick one from a file, after which the
+  [film.detection] settings are usable too. Switching off and on again uses
+  the last empty-channel picture. Changing the film side mirrors the contact
+  and edge ROIs. Reset goes back to the starting values.
 
 The program starts from the config defaults in initialise_config.py (or the
 TOML in CONFIG_PATH). "Update defaults" in either window writes that window's
@@ -34,8 +36,10 @@ button shows its key:
            the cropped frame at full bit depth with annotations off
     a      switch saving the annotations in snapshots on or off
     x / u  reset the camera controls / update their defaults
-    b      take an empty-channel picture and switch the film measurement on,
-           or off again
+    l      switch the film measurement on or off
+    b      take an empty-channel picture (measurement on)
+    o      pick an empty-channel image from a file instead (taken with the
+           current ROI and flip)
     m      show the measurement on the binarised image (with the contact ROI)
            or on the camera image
     p      print the settings as [devices.camera] and [film.detection]
@@ -71,7 +75,7 @@ from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
 from tcm_control.initialise_config import CameraInputs, FilmDetection
 from tcm_control.liquid_film import draw_film_rois, measure_film_frame, measure_plate_height
-from tcm_utils.file_dialogs import find_repo_root
+from tcm_utils.file_dialogs import find_repo_root, pick_file
 from tcm_utils.io_utils import prompt_yes_no
 from tcm_utils.time_utils import timestamp_str
 
@@ -274,12 +278,16 @@ if __name__ == "__main__":
         # Everything the callbacks change while the program runs
         state = {
             "show_cropped": False, "show_binarised": False,
-            "empty_path": None, "plate_measurement": None,
-            # ROI, flip and plate settings the plate measurement was made with
+            # Whether the film measurement is switched on (camera controls
+            # window), and the last empty-channel image, kept when it is
+            # switched off so switching on again uses it
+            "measuring": False, "empty_path": None, "plate_measurement": None,
+            # ROI and flip of the empty-channel image, and the plate settings
+            # the plate measurement was made with
             "plate_view": None, "plate_settings": None,
             "film_side": detection["film_side"],
-            # Whether the film measurement controls are usable (not greyed out)
-            "film_controls_on": True,
+            # Which film window controls are usable (see set_film_controls)
+            "film_controls": None,
             # Whether the windows have been put in place (after the first frame)
             "windows_placed": False,
             "frame_interval_s": None, "previous_time": time.perf_counter(),
@@ -378,6 +386,22 @@ if __name__ == "__main__":
         buttons["r"] = tk.Button(
             view_frame, text="Full frame / ROI (r)", command=toggle_cropped)
         buttons["r"].pack(side="left")
+
+        def toggle_measurement() -> None:
+            state["measuring"] = not state["measuring"]
+            state["plate_measurement"] = None
+            state["plate_settings"] = None  # measured again in the next frame
+            if not state["measuring"]:
+                film_result.set("Measurement off")
+                print("Film measurement off")
+            elif state["empty_path"] is None:
+                film_result.set("Take or pick an empty-channel picture")
+            else:
+                print(f"Film measurement on; empty channel {state['empty_path']}")
+
+        buttons["l"] = tk.Button(view_frame, text="Film on / off (l)",
+                                 command=toggle_measurement)
+        buttons["l"].pack(side="left", padx=(6, 0))
 
         def reset_camera() -> None:
             # Back to the values the program started with
@@ -478,26 +502,51 @@ if __name__ == "__main__":
         row += 5
 
         # Result of the latest frame
-        film_result = tk.StringVar(value="Measurement off: take an empty-channel picture")
+        film_result = tk.StringVar(
+            value="Measurement off: switch it on in the camera controls")
         film_result_label = tk.Label(film, textvariable=film_result, anchor="w",
                                      justify="left", font=("Courier", 10))
         film_result_label.grid(
             row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
         row += 1
 
-        def toggle_measurement() -> None:
-            if state["plate_measurement"] is not None:
-                state["plate_measurement"] = state["empty_path"] = None
-                film_result.set("Measurement off: take an empty-channel picture")
-                print("Film measurement off")
-                return
+        def take_empty_channel() -> None:
             # The empty channel is saved and measured like in an experiment
             path = snapshot_dir / f"{timestamp_str()}_empty_channel.tif"
             tifffile.imwrite(path, state["cropped"])
+            use_empty_channel(path)
+            print(f"Empty channel saved as {path}")
+
+        def use_empty_channel(path: Path) -> None:
+            # It belongs to the current ROI and flip
             state["empty_path"] = path
             state["plate_view"] = (current_roi(), flip_var.get())
             state["plate_settings"] = None  # measured in the next frame
-            print(f"Film measurement on; empty channel saved as {path}")
+
+        def pick_empty_channel() -> None:
+            """Use an empty-channel image from a file, e.g. from an experiment.
+
+            It must be taken with the current ROI and flip: the same size as
+            the cropped frame.
+            """
+            path = pick_file("empty_channel_image", "Pick an empty-channel image",
+                             filetypes=(("Images", "*.tif *.tiff *.png"),
+                                        ("All files", "*.*")),
+                             default_dir=snapshot_dir)
+            if path is None:
+                return
+            image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if image is None:
+                film_result.set(f"Cannot read {path.name}")
+                return
+            if image.shape != state["cropped"].shape:
+                film_result.set(
+                    f"{path.name} is {image.shape[1]}x{image.shape[0]} px, the cropped "
+                    f"frame {state['cropped'].shape[1]}x{state['cropped'].shape[0]} px:\n"
+                    "set the ROI it was taken with")
+                return
+            use_empty_channel(path)
+            print(f"Empty channel from {path}")
 
         def toggle_binarised() -> None:
             state["show_binarised"] = not state["show_binarised"]
@@ -522,15 +571,27 @@ if __name__ == "__main__":
             print(
                 f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
 
+        # Buttons in two rows, so the window is no wider than the camera
+        # controls: the measurement on top, the settings below
         button_frame = tk.Frame(film)
-        button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
-        buttons["b"] = tk.Button(button_frame, text="Empty channel / off (b)",
-                                 command=toggle_measurement)
+        button_frame.grid(row=row, column=0, columnspan=4,
+                          sticky="w", padx=10, pady=(6, 10))
+        measurement_row = tk.Frame(button_frame)
+        measurement_row.pack(anchor="w")
+        settings_row = tk.Frame(button_frame)
+        settings_row.pack(anchor="w", pady=(6, 0))
+        buttons["b"] = tk.Button(measurement_row, text="Take empty channel (b)",
+                                 command=take_empty_channel)
         buttons["b"].pack(side="left")
-        buttons["m"] = tk.Button(button_frame, text="Binarised view (m)", command=toggle_binarised)
+        buttons["o"] = tk.Button(measurement_row, text="Pick empty channel (o)",
+                                 command=pick_empty_channel)
+        buttons["o"].pack(side="left", padx=(6, 0))
+        buttons["m"] = tk.Button(
+            measurement_row, text="Binarised view (m)", command=toggle_binarised)
         buttons["m"].pack(side="left", padx=(6, 0))
-        buttons["p"] = tk.Button(button_frame, text="Print settings (p)", command=print_settings)
-        buttons["p"].pack(side="left", padx=(6, 0))
+        buttons["p"] = tk.Button(
+            settings_row, text="Print settings (p)", command=print_settings)
+        buttons["p"].pack(side="left")
 
         def reset_film() -> None:
             # Back to the detection settings and scale the program started with;
@@ -578,9 +639,10 @@ if __name__ == "__main__":
                  {"DEFAULT_SCALE_MM_PER_PX": scale_now}),
             ])
 
-        buttons["f"] = tk.Button(button_frame, text="Reset (f)", command=reset_film)
+        buttons["f"] = tk.Button(
+            settings_row, text="Reset (f)", command=reset_film)
         buttons["f"].pack(side="left", padx=(12, 0))
-        buttons["d"] = tk.Button(button_frame, text="Update defaults (d)",
+        buttons["d"] = tk.Button(settings_row, text="Update defaults (d)",
                                  command=update_film_defaults)
         buttons["d"].pack(side="left", padx=(6, 0))
 
@@ -653,20 +715,26 @@ if __name__ == "__main__":
             window.update_idletasks()
             window.geometry(f"+{x}+{y}")
 
-        def set_film_controls(enabled: bool) -> None:
-            """Grey out the film measurement window, or make it usable again.
+        def set_film_controls(level: str) -> None:
+            """Grey out (parts of) the film measurement window.
 
-            Everything except the empty-channel and print buttons and the
-            result line; greyed-out buttons ignore their keys too.
+            level "off" (measurement off): everything is greyed out;
+            "picture" (on, without a usable empty-channel image): only the
+            take and pick buttons are usable; "on": everything. The print
+            button and the result line always stay usable; greyed-out buttons
+            ignore their keys too.
             """
-            keep = {buttons["b"], buttons["p"], film_result_label}
+            always = {buttons["p"], film_result_label}
+            picture = {buttons["b"], buttons["o"]}
             widgets = list(film.winfo_children())
             while widgets:
                 widget = widgets.pop()
                 widgets.extend(widget.winfo_children())
-                if widget not in keep and "state" in widget.keys():
-                    widget.configure(state="normal" if enabled else "disabled")
-            state["film_controls_on"] = enabled
+                if widget in always or "state" not in widget.keys():
+                    continue
+                usable = level == "on" or (level == "picture" and widget in picture)
+                widget.configure(state="normal" if usable else "disabled")
+            state["film_controls"] = level
 
         # ----------------------------------------------------------------------
         # 6. Live loop: apply the controls, grab a frame and show it
@@ -727,13 +795,18 @@ if __name__ == "__main__":
             black = np.count_nonzero(cropped == 0) / cropped.size
             focus = float(cv2.Laplacian(cropped, cv2.CV_64F).var())
 
-            # The plate measurement belongs to one ROI and flip; remeasure the
-            # empty channel when a setting it depends on changes
-            if state["empty_path"] is not None:
-                if state["plate_view"] != (roi_now, flip_value):
-                    state["plate_measurement"] = state["empty_path"] = None
-                    film_result.set("ROI or flip changed: take a new empty-channel picture")
-                    print("ROI or flip changed: film measurement switched off")
+            # The empty-channel image belongs to one ROI and flip; with others
+            # it is not used (and is used again when they are set back).
+            # Remeasure it when a plate setting changes
+            picture_fits = (state["empty_path"] is not None
+                            and state["plate_view"] == (roi_now, flip_value))
+            if state["measuring"] and state["empty_path"] is not None:
+                if not picture_fits:
+                    if state["plate_settings"] != ():
+                        film_result.set("ROI or flip differ from the empty-channel picture:\n"
+                                        "set them back, or take or pick a new one")
+                    state["plate_measurement"] = None
+                    state["plate_settings"] = ()  # not None: the message is shown once
                 else:
                     plate_settings = tuple(detection_now[key] for key in (
                         "film_side", "canny_thr1", "canny_thr2",
@@ -747,10 +820,12 @@ if __name__ == "__main__":
                             film_result.set(f"No plate found: {exc}")
                         state["plate_settings"] = plate_settings
 
-            # The film settings and buttons only work with an empty-channel picture
-            film_on = state["empty_path"] is not None
-            if film_on != state["film_controls_on"]:
-                set_film_controls(film_on)
+            # The take and pick buttons work while the measurement is on, the
+            # other film settings only with an empty-channel picture that fits
+            level = ("off" if not state["measuring"]
+                     else "on" if picture_fits else "picture")
+            if level != state["film_controls"]:
+                set_film_controls(level)
 
             # Build the picture to show; origin is where the cropped image
             # starts in it, for drawing the contact ROI

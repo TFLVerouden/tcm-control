@@ -716,16 +716,21 @@ controls to its right and the film measurement window below those:
   camera views (see below).
 - **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
   slider, or type a value and press Enter. Buttons for full frame or cropped
-  ROI, **Reset** to go back to the starting camera settings, and **Update
-  defaults**.
+  ROI, the film measurement on or off, **Reset** to go back to the starting
+  camera settings, and **Update defaults**.
 - **Film measurement**: the scale and the `[film.detection]` settings (film
   side, Canny thresholds, crossing tolerance, averaging and fit widths,
   background extension, contact ROI, edge detection ROI), with each ROI
   grouped under its own header.
-  Take an empty-channel picture to measure the film live, with the height and
-  angle (or why they failed) shown in the window. Until then, and after a
-  camera ROI or flip change switches the measurement off, the window is greyed
-  out except for the empty-channel and print buttons. Switching the film side
+  The window is greyed out (except for the print button) until the film
+  measurement is switched on in the camera controls. Then take an
+  empty-channel picture, or pick one from a file (taken with the current ROI
+  and flip), to measure the film live, with the height and angle (or why they
+  failed) shown in the window; the other settings are usable from then on.
+  Switching the measurement off and on again uses the last empty-channel
+  picture. With another camera ROI or flip than the picture was taken with,
+  the measurement pauses until they are set back or a new picture is taken.
+  Switching the film side
   mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
   settings and scale; it leaves the measurement on or off. The contact and edge
   ROIs go back to the part of the image they started on, cut to the current
@@ -742,7 +747,8 @@ again (use **Reset** in the film measurement window).
 Every button has a key, shown on the button, which works in all three windows
 except while typing in a text field: `+`/`-` zoom, `r` full frame or cropped
 ROI, `s` snapshot, `x`/`u` reset or update defaults of the camera controls,
-`b` empty-channel picture and measurement on or off, `m` binarised view with
+`l` film measurement on or off, `b` take an empty-channel picture, `o` pick
+an empty-channel image from a file, `m` binarised view with
 the contact ROI, `p` print settings, `f`/`d` reset or update defaults of the
 film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
