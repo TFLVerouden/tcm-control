@@ -13,7 +13,7 @@ from tcm_utils.time_utils import timestamp_str
 
 
 # TODO: Update this value after the next camera calibration.
-DEFAULT_SCALE_MM_PER_PX = 0.016089430575096462
+DEFAULT_SCALE_MM_PER_PX = 0.015923741126914887
 
 # Camera arguments left at this take their [devices.camera] default
 # (CameraInputs in initialise_config, which the live view's Update defaults

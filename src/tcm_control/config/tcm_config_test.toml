@@ -86,7 +86,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # camera_gain_db =  # optional; see description
     roi = [512, 0, 0, 0]  # optional; default: [0, 0, 0, 0]
     flip = "vertical"  # optional; default: "vertical"
-    scale_mm_per_px = 0.016089430575096462  # optional; default: 0.016089430575096462
+    scale_mm_per_px = 0.015923741126914887  # optional; default: 0.015923741126914887
     live_preview = true  # optional; default: true
 
     [devices.spraytec]

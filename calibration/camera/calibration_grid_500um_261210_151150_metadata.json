@@ -1,0 +1,37 @@
+{
+  "timestamp": "261210_151150",
+  "timestamp_source": "file_creation_time",
+  "analysis_run_time": "261210_151316",
+  "input_file_original": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\calibration\\camera\\calibration_grid_500um.tif",
+  "input_file_used": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\calibration\\camera\\calibration_grid_500um.tif",
+  "raw_data_path": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\calibration\\camera\\raw_data\\calibration_grid_500um.tif",
+  "output_files": {
+    "plot_pdf": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\calibration\\camera\\calibration_grid_500um_261210_151150_calibration_plot.pdf",
+    "calibration_csv": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\calibration\\camera\\calibration_grid_500um_261210_151150_calibration.csv"
+  },
+  "calibration": {
+    "rows": 13,
+    "cols": 40,
+    "grid_rotation_deg": 0.19054609194053285,
+    "roi": {
+      "x": 18,
+      "y": 3,
+      "width": 1256,
+      "height": 406
+    },
+    "spacing_px": 31.39965640077392,
+    "scale_mm_per_px": 0.015923741126914887,
+    "scale_m_per_px": 1.5923741126914887e-05,
+    "scale_px_per_mm": 62.79931280154785,
+    "scale_px_per_m": 62799.31280154785,
+    "distance_mm_input": 0.5,
+    "image_size_px": {
+      "width": 1280,
+      "height": 1024
+    },
+    "image_size_m": {
+      "width": 0.020382388642451055,
+      "height": 0.016305910913960844
+    }
+  }
+}
