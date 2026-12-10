@@ -129,8 +129,6 @@ nr_film_images = 5  # optional; default: 5
     plate_background_extension_px = 1  # optional; default: 1
     # Columns from the contact point into the film used for the contact angle fit.
     contact_angle_fit_width_px = 12  # optional; default: 12
-    # Plate height standard deviation (pixels) above which a dirty or uneven plate is reported.
-    plate_std_warning_px = 2.0  # optional; default: 2.0
 
 [piv]
 # Settings used in PIV mode.

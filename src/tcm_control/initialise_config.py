@@ -325,9 +325,6 @@ class FilmDetection(Settings):
     contact_angle_fit_width_px: Annotated[int, Field(ge=1)] = setting(
         "Columns from the contact point into the film used for the contact angle fit.",
         default=12)
-    plate_std_warning_px: NonNegative = setting(
-        "Plate height standard deviation (pixels) above which a dirty or uneven plate "
-        "is reported.", default=2.0)
 
     @field_validator("contact_point_roi", "edge_detection_roi", mode="before")
     @classmethod

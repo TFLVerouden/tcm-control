@@ -202,8 +202,7 @@ The detection settings are in the experiment TOML under `[film.detection]`
 (see the template for each key and its default): `film_side`, the Canny
 thresholds, `plate_height_crossing_tolerance_px`,
 `film_height_average_width_px`, `contact_point_roi`, `edge_detection_roi`,
-`plate_background_extension_px`, `contact_angle_fit_width_px` and
-`plate_std_warning_px`. Like the rest of the configuration they are saved in
+`plate_background_extension_px` and `contact_angle_fit_width_px`. Like the rest of the configuration they are saved in
 `metadata.json` under `configuration.film.detection`; the detection methods are
 described under `runtime.processing.film_height`. Experiments from before
 these settings moved to the TOML have them in `runtime.processing.film_height`

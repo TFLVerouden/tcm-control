@@ -399,7 +399,6 @@ if __name__ == "__main__":
                 print(f"{name} = {slider.get()}")
             print(f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
             print(f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
-            print(f"plate_std_warning_px = {detection['plate_std_warning_px']}")
 
         button_frame = tk.Frame(film)
         button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))

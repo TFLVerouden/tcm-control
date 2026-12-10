@@ -28,6 +28,10 @@ if TYPE_CHECKING:
 # them as the dict `detection`. FilmDetection().model_dump() from
 # initialise_config gives the defaults.
 
+# Plate height standard deviation (px) above which a dirty or uneven plate is
+# reported
+PLATE_STD_WARNING_PX = 2.0
+
 # Plate height and std (px), rim x/y, image shape, binarised background, and
 # the background's binarisation threshold (reused for the film images)
 PlateMeasurement = tuple[
@@ -343,7 +347,7 @@ def measure_plate_height(
     plate_std = float(np.std(top_y))
 
     # Warn if the standard deviation is large, which may indicate a dirty plate
-    if plate_std > detection["plate_std_warning_px"]:
+    if plate_std > PLATE_STD_WARNING_PX:
         print(
             f"Warning: Detected plate height has a large standard deviation "
             f"of {plate_std:.2f} px, which may indicate a dirty or uneven plate."
