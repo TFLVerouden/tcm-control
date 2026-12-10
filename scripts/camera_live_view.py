@@ -449,14 +449,26 @@ if __name__ == "__main__":
         film.title("Film measurement")
         film.resizable(False, False)
 
-        # Camera scale: typed only, no slider
+        # Camera scale: typed only, no slider, and greyed out unless Edit is
+        # ticked, so it is not changed by accident
         scale_var = tk.StringVar(value=repr(float(scale_mm_per_px)))
         tk.Label(film, text="Scale", anchor="w").grid(
             row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
-        tk.Entry(film, textvariable=scale_var, width=22).grid(
-            row=0, column=1, sticky="w", pady=(8, 2))
-        tk.Label(film, text="mm/px", anchor="w").grid(row=0,
-                                                      column=2, sticky="w", pady=(8, 2))
+        scale_frame = tk.Frame(film)
+        scale_frame.grid(row=0, column=1, columnspan=3, sticky="w", pady=(8, 2))
+        scale_entry = tk.Entry(scale_frame, textvariable=scale_var, width=22,
+                               state="disabled")
+        scale_entry.pack(side="left")
+        tk.Label(scale_frame, text="mm/px", anchor="w").pack(side="left", padx=(6, 0))
+        scale_edit = tk.BooleanVar(value=False)
+
+        def show_scale_edit() -> None:
+            # Usable when ticked, and the rest of the film window is usable
+            usable = scale_edit.get() and state["film_controls"] == "on"
+            scale_entry.configure(state="normal" if usable else "disabled")
+
+        tk.Checkbutton(scale_frame, text="Edit", variable=scale_edit,
+                       command=show_scale_edit).pack(side="left", padx=(12, 0))
 
         # Film side as radio buttons; switching mirrors the contact and edge ROIs
         film_side_var = tk.StringVar(value=detection["film_side"])
@@ -819,6 +831,8 @@ if __name__ == "__main__":
                 usable = level == "on" or (level == "picture" and widget in picture)
                 widget.configure(state="normal" if usable else "disabled")
             state["film_controls"] = level
+            # The scale also needs its Edit tick
+            show_scale_edit()
 
         # ----------------------------------------------------------------------
         # 6. Live loop: apply the controls, grab a frame and show it

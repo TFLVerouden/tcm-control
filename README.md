@@ -718,9 +718,10 @@ controls to its right and the film measurement window below those:
   slider, or type a value and press Enter. Buttons for full frame or cropped
   ROI, the film measurement on or off, **Reset** to go back to the starting
   camera settings, and **Update defaults**.
-- **Film measurement**: the scale and the `[film.detection]` settings (film
-  side, Canny thresholds, crossing tolerance, averaging and fit widths,
-  background extension, contact ROI, edge detection ROI), with each ROI
+- **Film measurement**: the scale (greyed out unless **Edit** is ticked) and
+  the `[film.detection]` settings (film side, Canny thresholds, crossing
+  tolerance, averaging and fit widths, background extension, contact ROI, edge
+  detection ROI), with each ROI
   grouped under its own header.
   The window is greyed out (except for the print button) until the film
   measurement is switched on in the camera controls. Then take an
