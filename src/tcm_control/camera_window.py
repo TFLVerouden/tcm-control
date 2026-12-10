@@ -137,11 +137,15 @@ class CameraWindow:
         window.bind("<Key>", self.on_key)
 
     def on_key(self, event: tk.Event) -> None:
+        # Esc closes from anywhere, also from a text field
+        if event.keysym == "Escape":
+            self.on_close()
+            return
         # Typing in a text field is not a shortcut
         if isinstance(event.widget, tk.Entry):
             return
         key = KEY_ALIASES.get(event.keysym, event.keysym)
-        if key in ("q", "Escape"):
+        if key == "q":
             self.on_close()
         elif key in self.buttons:
             # A greyed-out button ignores this

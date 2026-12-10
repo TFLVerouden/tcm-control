@@ -758,7 +758,7 @@ reset or update defaults of the camera controls, `l` film measurement on or
 off, `t` take an empty-channel picture, `o` open an empty-channel image from a
 file, `m` measure a burst, `b` binarised view with the contact ROI, `p` print settings, `e`/`d`
 reset or update defaults of the
-film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
+film measurement settings, and `q` or `Esc` quit (`Esc` also while typing). Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
 experiment TOML; changes are not saved anywhere else. All ROIs take
 negative values, counted from the far edge as in the TOML; switching the film
