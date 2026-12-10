@@ -1,33 +1,46 @@
-"""Live camera view with sliders for exposure, gain, LED light, ROI and flip.
+"""Live camera view with controls for the camera, light and film measurement.
 
-Use it to set up the camera and lighting before an experiment: adjust the
-sliders in the "Camera controls" window and watch the result in "Camera live
-view". The status line shows the mean grey level, the share of saturated (255)
-and black (0) pixels, a focus measure (higher is sharper) and the frame rate.
+Use it to set up the camera, lighting and film detection before an experiment.
+Three windows open:
+
+- "Camera live view": the image at its true pixel size (zoom with + and -),
+  with the mean grey level, the share of saturated (255) and black (0) pixels,
+  a focus measure (higher is sharper) and the frame rate below it.
+- "Camera controls": exposure, gain, LED light, ROI and flip. Drag a slider,
+  or type a value and press Enter.
+- "Film measurement": take an empty-channel picture to switch on the live film
+  measurement, and set the detection settings from liquid_film.py. Changing
+  the film side mirrors the contact ROI.
 
 Keys (with the live view window selected):
+    + / -  zoom in or out
     c      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
-    b      take an empty-channel picture and switch the live film measurement
-           on, or off again; uses FILM_SIDE and CONTACT_POINT_ROI from
-           liquid_film.py
+    b      take an empty-channel picture and switch the film measurement on,
+           or off again
     m      show the measurement on the binarised image (with the contact ROI)
            or on the camera image
     s      save the cropped frame as TIFF in SNAPSHOT_DIR
-    p      print the settings as a [devices.camera] block for the TOML
+    p      print the settings: a [devices.camera] block for the experiment
+           TOML and the detection constants for liquid_film.py
     q/Esc  quit (also prints the settings)
 
 The ROI and flip are applied after capture, like in the experiments: the frame
-is flipped first and then cropped. ROI ends of 0 mean the full extent.
+is flipped first and then cropped. ROI ends of 0 mean the full extent. The
+contact ROI is relative to the cropped image.
 """
 
+import sys
 import time
+import tkinter as tk
 import tomllib
+import traceback
 from pathlib import Path
 
 import cv2
 import numpy as np
 import tifffile
+from PIL import Image, ImageTk
 
 from tcm_control import liquid_film
 from tcm_control.devices import Camera, CoughMachine
@@ -51,17 +64,62 @@ LED_BRIGHTNESS = 0.1
 ROI = (512, 0, 0, 0)  # y_start, y_end, x_start, x_end
 FLIP: str | None = "vertical"  # "vertical", "horizontal", "both" or None
 SCALE_MM_PER_PX = DEFAULT_SCALE_MM_PER_PX
+ZOOM = 1.0
 
 # Snapshots and the empty-channel picture go here; None uses .temp/camera_live_view
 SNAPSHOT_DIR: str | None = None
 
-# Slider steps
-EXPOSURE_STEP_US = 100
-GAIN_STEP_DB = 0.1
+ZOOM_LEVELS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0]
+FLIP_OPTIONS = ["none", "vertical", "horizontal", "both"]
+SLIDER_LENGTH_PX = 320
 
-FLIP_OPTIONS = [None, "vertical", "horizontal", "both"]
-VIEW_WINDOW = "Camera live view"
-CONTROLS_WINDOW = "Camera controls"
+
+class SliderEntry:
+    """A labelled slider with a text field, in one row of a grid.
+
+    Dragging the slider updates the text; typing a value and pressing Enter
+    (or leaving the field) moves the slider. Values outside the range are
+    clamped to it.
+    """
+
+    def __init__(self, parent: tk.Misc, row: int, label: str, from_: float,
+                 to: float, resolution: float, value: float, unit: str = ""):
+        self.from_, self.to, self.resolution = from_, to, resolution
+        self.var = tk.DoubleVar(value=value)
+        self.text = tk.StringVar()
+        tk.Label(parent, text=label, anchor="w").grid(
+            row=row, column=0, sticky="w", padx=(10, 6))
+        self.scale = tk.Scale(
+            parent, variable=self.var, from_=from_, to=to, resolution=resolution,
+            orient="horizontal", length=SLIDER_LENGTH_PX, showvalue=False,
+            command=lambda _: self.show())
+        self.scale.grid(row=row, column=1, pady=2)
+        entry = tk.Entry(parent, textvariable=self.text, width=9, justify="right")
+        entry.grid(row=row, column=2, padx=6)
+        entry.bind("<Return>", lambda _: self.apply_text())
+        entry.bind("<FocusOut>", lambda _: self.apply_text())
+        tk.Label(parent, text=unit, anchor="w").grid(
+            row=row, column=3, sticky="w", padx=(0, 10))
+        self.show()
+
+    def get(self) -> float | int:
+        """Return the value; whole-number sliders return an int."""
+        value = self.var.get()
+        return int(round(value)) if self.resolution >= 1 else round(value, 6)
+
+    def set(self, value: float) -> None:
+        self.var.set(min(max(value, self.from_), self.to))
+        self.show()
+
+    def show(self) -> None:
+        self.text.set(f"{self.get():g}")
+
+    def apply_text(self) -> None:
+        try:
+            self.set(float(self.text.get()))
+        except ValueError:
+            # Not a number: put the current value back
+            self.show()
 
 
 def to_uint8(frame: np.ndarray) -> np.ndarray:
@@ -69,19 +127,6 @@ def to_uint8(frame: np.ndarray) -> np.ndarray:
     if frame.dtype == np.uint16:
         return (frame >> 8).astype(np.uint8)
     return frame
-
-
-def settings_toml(exposure_us: int, gain_db: float, led: float,
-                  roi: tuple[int, int, int, int], flip: str | None) -> str:
-    """Return the current settings as a [devices.camera] TOML block."""
-    return (
-        "[devices.camera]\n"
-        f"led_brightness = {led:.2f}\n"
-        f"camera_exposure_us = {exposure_us}\n"
-        f"camera_gain_db = {gain_db:.1f}\n"
-        f"roi = [{roi[0]}, {roi[1]}, {roi[2]}, {roi[3]}]\n"
-        f'flip = "{flip or ""}"'
-    )
 
 
 if __name__ == "__main__":
@@ -122,77 +167,256 @@ if __name__ == "__main__":
             gain_db = float(camera._cam.get_gain())
         tcm.set_light(led)
 
-        # The frame size sets the ROI slider ranges; ROI values counted from
-        # the edge (negative) are converted to plain pixel positions
+        # The frame size sets the ROI slider ranges. ROI values counted from
+        # the edge (negative) are converted to plain pixel positions; the
+        # contact ROI is relative to the cropped image
         height, width = camera.capture_frame().shape[:2]
         roi = tuple(value + (height if i < 2 else width) if value < 0 else value
                     for i, value in enumerate(roi))
+        cropped_height = (roi[1] or height) - roi[0]
+        cropped_width = (roi[3] or width) - roi[2]
+        contact_roi = tuple(
+            value + (cropped_height if i < 2 else cropped_width) if value < 0 else value
+            for i, value in enumerate(liquid_film.CONTACT_POINT_ROI))
 
-        # ----------------------------------------------------------------------
-        # 3. Create the windows and sliders
-        # ----------------------------------------------------------------------
-        cv2.namedWindow(VIEW_WINDOW, cv2.WINDOW_NORMAL)
-        cv2.namedWindow(CONTROLS_WINDOW, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(CONTROLS_WINDOW, 600, 360)
-        sliders = {
-            # name: (start value, maximum)
-            f"Exposure x{EXPOSURE_STEP_US} us": (
-                round(exposure_us / EXPOSURE_STEP_US),
-                Camera.MAX_EXPOSURE_US // EXPOSURE_STEP_US),
-            f"Gain x{GAIN_STEP_DB} dB": (
-                round(gain_db / GAIN_STEP_DB), round(Camera.MAX_GAIN_DB / GAIN_STEP_DB)),
-            "LED %": (round(led * 100), 100),
-            "ROI y start": (roi[0], height - 1),
-            "ROI y end (0=full)": (roi[1], height),
-            "ROI x start": (roi[2], width - 1),
-            "ROI x end (0=full)": (roi[3], width),
-            "Flip 0-/1v/2h/3both": (FLIP_OPTIONS.index(flip), 3),
+        # Everything the callbacks change while the program runs
+        state = {
+            "zoom": ZOOM, "show_cropped": False, "show_binarised": False,
+            "empty_path": None, "plate_measurement": None,
+            # ROI, flip and plate settings the plate measurement was made with
+            "plate_view": None, "plate_settings": None,
+            "frame_interval_s": None, "previous_time": time.perf_counter(),
+            "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
+            "raw": None, "cropped": None,
         }
-        for name, (value, maximum) in sliders.items():
-            cv2.createTrackbar(name, CONTROLS_WINDOW, value, maximum, lambda _: None)
-        # The camera rejects a zero exposure
-        cv2.setTrackbarMin(f"Exposure x{EXPOSURE_STEP_US} us", CONTROLS_WINDOW, 1)
-        print(__doc__)
 
         # ----------------------------------------------------------------------
-        # 4. Live loop: read the sliders, apply changes, show the frame
+        # 3. Live view window: the image and a status line below it
         # ----------------------------------------------------------------------
-        show_cropped = False
-        show_binarised = False
-        plate_measurement = None
-        # ROI and flip the empty-channel picture was taken with
-        background_view = None
-        frame_interval_s = None
-        previous_time = time.perf_counter()
-        while True:
-            values = [cv2.getTrackbarPos(name, CONTROLS_WINDOW) for name in sliders]
-            new_exposure_us = values[0] * EXPOSURE_STEP_US
-            new_gain_db = round(values[1] * GAIN_STEP_DB, 1)
-            new_led = values[2] / 100
-            roi = tuple(values[3:7])
-            flip = FLIP_OPTIONS[values[7]]
+        # With display scaling on Windows (e.g. 150 %), Windows would stretch
+        # the window unless the program asks for real screen pixels
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        root = tk.Tk()
+        root.title("Camera live view")
+        # The window follows the image size; it cannot be resized by hand, so
+        # the pixels stay square and at the chosen zoom
+        root.resizable(False, False)
+        image_label = tk.Label(root, borderwidth=0)
+        image_label.pack()
+        status_text = tk.StringVar()
+        tk.Label(root, textvariable=status_text, anchor="w", justify="left",
+                 font=("Courier", 10)).pack(fill="x", padx=6, pady=4)
 
-            # Only send settings that changed (each one is a device command)
-            if new_exposure_us != exposure_us:
-                exposure_us = new_exposure_us
-                camera.set_exposure(exposure_us)
-            if new_gain_db != gain_db:
-                gain_db = new_gain_db
-                camera.set_gain(gain_db)
-            if new_led != led:
-                led = new_led
-                tcm.set_light(led)
-            camera.flip = flip
+        # ----------------------------------------------------------------------
+        # 4. Camera controls window
+        # ----------------------------------------------------------------------
+        controls = tk.Toplevel(root)
+        controls.title("Camera controls")
+        controls.resizable(False, False)
+        exposure_slider = SliderEntry(controls, 0, "Exposure", 10,
+                                      Camera.MAX_EXPOSURE_US, 1, exposure_us, "us")
+        gain_slider = SliderEntry(controls, 1, "Gain", 0, Camera.MAX_GAIN_DB, 0.1,
+                                  gain_db, "dB")
+        led_slider = SliderEntry(controls, 2, "LED brightness", 0, 1, 0.01, led)
+        roi_sliders = [
+            SliderEntry(controls, 3, "ROI y start", 0, height - 1, 1, roi[0], "px"),
+            SliderEntry(controls, 4, "ROI y end (0 = full)", 0, height, 1, roi[1], "px"),
+            SliderEntry(controls, 5, "ROI x start", 0, width - 1, 1, roi[2], "px"),
+            SliderEntry(controls, 6, "ROI x end (0 = full)", 0, width, 1, roi[3], "px"),
+        ]
+        # Flip as a row of radio buttons
+        flip_var = tk.StringVar(value=flip or "none")
+        tk.Label(controls, text="Flip", anchor="w").grid(
+            row=7, column=0, sticky="w", padx=(10, 6))
+        flip_frame = tk.Frame(controls)
+        flip_frame.grid(row=7, column=1, columnspan=3, sticky="w")
+        for option in FLIP_OPTIONS:
+            tk.Radiobutton(flip_frame, text=option, value=option,
+                           variable=flip_var).pack(side="left")
+
+        # Zoom and view buttons
+        zoom_text = tk.StringVar()
+        view_frame = tk.Frame(controls)
+        view_frame.grid(row=8, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
+
+        def change_zoom(step: int) -> None:
+            index = ZOOM_LEVELS.index(state["zoom"]) + step
+            state["zoom"] = ZOOM_LEVELS[min(max(index, 0), len(ZOOM_LEVELS) - 1)]
+
+        def toggle_cropped() -> None:
+            state["show_cropped"] = not state["show_cropped"]
+
+        def save_snapshot() -> None:
+            path = snapshot_dir / f"{timestamp_str()}_live_view.tif"
+            tifffile.imwrite(path, crop_to_roi(state["raw"], current_roi()))
+            print(f"Saved {path}")
+
+        tk.Button(view_frame, text="Zoom -", command=lambda: change_zoom(-1)).pack(side="left")
+        tk.Label(view_frame, textvariable=zoom_text, width=6).pack(side="left")
+        tk.Button(view_frame, text="Zoom +", command=lambda: change_zoom(1)).pack(side="left")
+        tk.Button(view_frame, text="Full frame / ROI (c)",
+                  command=toggle_cropped).pack(side="left", padx=(12, 0))
+        tk.Button(view_frame, text="Save snapshot (s)",
+                  command=save_snapshot).pack(side="left", padx=(6, 0))
+
+        def current_roi() -> tuple[int, int, int, int]:
+            return tuple(slider.get() for slider in roi_sliders)
+
+        # ----------------------------------------------------------------------
+        # 5. Film measurement window
+        # ----------------------------------------------------------------------
+        film = tk.Toplevel(root)
+        film.title("Film measurement")
+        film.resizable(False, False)
+
+        # Film side as radio buttons; switching mirrors the contact ROI
+        film_side_var = tk.StringVar(value=liquid_film.FILM_SIDE)
+        tk.Label(film, text="Film side", anchor="w").grid(
+            row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
+        side_frame = tk.Frame(film)
+        side_frame.grid(row=0, column=1, columnspan=3, sticky="w", pady=(8, 2))
+
+        def mirror_contact_roi() -> None:
+            # Mirror the x range within the cropped image width
+            if state["cropped"] is None:
+                return
+            image_width = state["cropped"].shape[1]
+            x_start, x_end = contact_sliders[2].get(), contact_sliders[3].get() or image_width
+            contact_sliders[2].set(image_width - x_end)
+            contact_sliders[3].set(image_width - x_start)
+
+        def change_side() -> None:
+            if film_side_var.get() != liquid_film.FILM_SIDE:
+                mirror_contact_roi()
+
+        for side in ("left", "right"):
+            tk.Radiobutton(side_frame, text=side, value=side, variable=film_side_var,
+                           command=change_side).pack(side="left")
+
+        # Detection settings: (constant in liquid_film.py, label, from, to, step, unit)
+        film_settings = [
+            ("IMAGE_CROP_PX", "Plate crop at contact-side edge", 0, 640, 1, "px"),
+            ("CANNY_THR1", "Canny lower threshold", 0, 255, 1, ""),
+            ("CANNY_THR2", "Canny upper threshold", 0, 255, 1, ""),
+            ("PLATE_HEIGHT_CROSSING_TOLERANCE_PX", "Plate crossing tolerance", 0, 20, 1, "px"),
+            ("FILM_HEIGHT_AVERAGE_WIDTH_PX", "Film height averaging width", 1, 640, 1, "px"),
+            ("PLATE_BACKGROUND_EXTENSION_PX", "Plate background extension", 0, 10, 1, "px"),
+            ("CONTACT_ANGLE_FIT_WIDTH_PX", "Contact angle fit width", 2, 100, 1, "px"),
+        ]
+        film_sliders = {
+            name: SliderEntry(film, row, label, from_, to, step,
+                              getattr(liquid_film, name), unit)
+            for row, (name, label, from_, to, step, unit) in enumerate(film_settings, start=1)
+        }
+        row = len(film_settings) + 1
+        contact_sliders = [
+            SliderEntry(film, row, "Contact ROI y start", 0, height - 1, 1, contact_roi[0], "px"),
+            SliderEntry(film, row + 1, "Contact ROI y end (0 = full)", 0, height, 1, contact_roi[1], "px"),
+            SliderEntry(film, row + 2, "Contact ROI x start", 0, width - 1, 1, contact_roi[2], "px"),
+            SliderEntry(film, row + 3, "Contact ROI x end (0 = full)", 0, width, 1, contact_roi[3], "px"),
+        ]
+        row += 4
+
+        # Camera scale: typed only, no slider
+        scale_var = tk.StringVar(value=repr(float(scale_mm_per_px)))
+        tk.Label(film, text="Scale", anchor="w").grid(
+            row=row, column=0, sticky="w", padx=(10, 6), pady=2)
+        tk.Entry(film, textvariable=scale_var, width=22).grid(
+            row=row, column=1, sticky="w")
+        tk.Label(film, text="mm/px", anchor="w").grid(row=row, column=2, sticky="w")
+        row += 1
+
+        # Result of the latest frame
+        film_result = tk.StringVar(value="Measurement off: take an empty-channel picture")
+        tk.Label(film, textvariable=film_result, anchor="w", justify="left",
+                 font=("Courier", 10)).grid(
+            row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
+        row += 1
+
+        def toggle_measurement() -> None:
+            if state["plate_measurement"] is not None:
+                state["plate_measurement"] = state["empty_path"] = None
+                film_result.set("Measurement off: take an empty-channel picture")
+                print("Film measurement off")
+                return
+            # The empty channel is saved and measured like in an experiment
+            path = snapshot_dir / f"{timestamp_str()}_empty_channel.tif"
+            tifffile.imwrite(path, state["cropped"])
+            state["empty_path"] = path
+            state["plate_view"] = (current_roi(), flip_var.get())
+            state["plate_settings"] = None  # measured in the next frame
+            print(f"Film measurement on; empty channel saved as {path}")
+
+        def toggle_binarised() -> None:
+            state["show_binarised"] = not state["show_binarised"]
+
+        def print_settings() -> None:
+            print("\nCamera settings for the experiment TOML:")
+            print("[devices.camera]")
+            print(f"led_brightness = {state['led']:.2f}")
+            print(f"camera_exposure_us = {state['exposure_us']}")
+            print(f"camera_gain_db = {state['gain_db']:.1f}")
+            print(f"roi = [{', '.join(str(value) for value in current_roi())}]")
+            flip_value = flip_var.get()
+            print(f'flip = "{"" if flip_value == "none" else flip_value}"')
+            print(f"scale_mm_per_px = {scale_var.get()}")
+            print("\nFilm detection settings for the top of liquid_film.py:")
+            print(f'FILM_SIDE = "{film_side_var.get()}"')
+            for name, slider in film_sliders.items():
+                print(f"{name} = {slider.get()}")
+            print(f"CONTACT_POINT_ROI = ({', '.join(str(s.get()) for s in contact_sliders)})")
+
+        button_frame = tk.Frame(film)
+        button_frame.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
+        tk.Button(button_frame, text="Empty channel / off (b)",
+                  command=toggle_measurement).pack(side="left")
+        tk.Button(button_frame, text="Binarised view (m)",
+                  command=toggle_binarised).pack(side="left", padx=(6, 0))
+        tk.Button(button_frame, text="Print settings (p)",
+                  command=print_settings).pack(side="left", padx=(6, 0))
+
+        # ----------------------------------------------------------------------
+        # 6. Live loop: apply the controls, grab a frame and show it
+        # ----------------------------------------------------------------------
+        def update() -> None:
+            # Send camera settings only when they changed (each is a command)
+            if exposure_slider.get() != state["exposure_us"]:
+                state["exposure_us"] = exposure_slider.get()
+                camera.set_exposure(state["exposure_us"])
+            if gain_slider.get() != state["gain_db"]:
+                state["gain_db"] = gain_slider.get()
+                camera.set_gain(state["gain_db"])
+            if led_slider.get() != state["led"]:
+                state["led"] = led_slider.get()
+                tcm.set_light(state["led"])
+            flip_value = flip_var.get()
+            camera.flip = None if flip_value == "none" else flip_value
+            roi_now = current_roi()
+
+            # Detection settings go straight into liquid_film; they are read
+            # there on every measurement
+            liquid_film.FILM_SIDE = film_side_var.get()
+            for name, slider in film_sliders.items():
+                setattr(liquid_film, name, slider.get())
+            contact_roi_now = tuple(slider.get() for slider in contact_sliders)
+            try:
+                scale_now = float(scale_var.get())
+            except ValueError:
+                scale_now = None  # reported by the measurement below
 
             # Grab a frame and crop it; an invalid ROI shows the full frame
             raw = camera.capture_frame()
+            state["raw"] = raw
             full = to_uint8(raw)
+            message = None
             try:
-                cropped = to_uint8(crop_to_roi(raw, roi))
-                roi_error = None
+                cropped = to_uint8(crop_to_roi(raw, roi_now))
             except ValueError as exc:
                 cropped = full
-                roi_error = str(exc)
+                message = str(exc)
+            state["cropped"] = cropped
 
             # Image statistics of the cropped frame
             mean_grey = float(np.mean(cropped))
@@ -200,105 +424,131 @@ if __name__ == "__main__":
             black = np.count_nonzero(cropped == 0) / cropped.size
             focus = float(cv2.Laplacian(cropped, cv2.CV_64F).var())
 
-            # A changed ROI or flip no longer matches the empty-channel picture
-            if plate_measurement is not None and background_view != (roi, flip):
-                plate_measurement = None
-                print("ROI or flip changed: film measurement switched off; "
-                      "press b to take a new empty-channel picture")
+            # The plate measurement belongs to one ROI and flip; remeasure the
+            # empty channel when a setting it depends on changes
+            if state["empty_path"] is not None:
+                if state["plate_view"] != (roi_now, flip_value):
+                    state["plate_measurement"] = state["empty_path"] = None
+                    film_result.set("ROI or flip changed: take a new empty-channel picture")
+                    print("ROI or flip changed: film measurement switched off")
+                else:
+                    plate_settings = (liquid_film.FILM_SIDE, liquid_film.IMAGE_CROP_PX,
+                                      liquid_film.CANNY_THR1, liquid_film.CANNY_THR2)
+                    if plate_settings != state["plate_settings"]:
+                        try:
+                            state["plate_measurement"] = measure_plate_height(state["empty_path"])
+                        except ValueError as exc:
+                            state["plate_measurement"] = None
+                            film_result.set(f"No plate found: {exc}")
+                        state["plate_settings"] = plate_settings
 
             # Build the picture to show
-            if plate_measurement is not None:
+            if state["plate_measurement"] is not None:
+                details: dict[str, float | str] = {}
                 try:
-                    _, display = measure_film_frame(
-                        cropped, plate_measurement, scale_mm_per_px,
-                        show_binarised=show_binarised)
+                    measurement, display = measure_film_frame(
+                        cropped, state["plate_measurement"], scale_now,
+                        show_binarised=state["show_binarised"], roi=contact_roi_now,
+                        details=details)
+                    height_mm, height_error_mm, angle_deg, _ = measurement
+                    film_result.set(
+                        f"Film height:   {'-' if height_mm is None else f'{height_mm:.3f} ± {height_error_mm:.3f} mm'}\n"
+                        f"Contact angle: {'-' if angle_deg is None else f'{angle_deg:.1f} deg'}"
+                        f" ({details.get('contact_method', '-')})"
+                        + "".join(f"\n{key}: {details[key]}" for key in
+                                  ("film_height_failure", "contact_angle_failure")
+                                  if key in details))
                 except ValueError as exc:
                     display = cv2.cvtColor(cropped, cv2.COLOR_GRAY2BGR)
-                    roi_error = f"Measurement unavailable: {exc}"
-            elif show_cropped:
+                    film_result.set(f"Measurement unavailable: {exc}")
+            elif state["show_cropped"]:
                 display = cv2.cvtColor(cropped, cv2.COLOR_GRAY2BGR)
             else:
                 display = cv2.cvtColor(full, cv2.COLOR_GRAY2BGR)
-                if roi_error is None:
+                if message is None:
                     # Draw the ROI with the same rules as crop_to_roi
-                    y0, y1, x0, x1 = roi
+                    y0, y1, x0, x1 = roi_now
                     cv2.rectangle(display, (x0, y0),
                                   ((x1 or width) - 1, (y1 or height) - 1),
                                   (0, 255, 255), 2)
 
-            # Status lines at the top
+            # Zoom: whole pixels stay square (nearest neighbour when enlarging)
+            zoom = state["zoom"]
+            if zoom != 1.0:
+                display = cv2.resize(
+                    display, None, fx=zoom, fy=zoom,
+                    interpolation=cv2.INTER_NEAREST if zoom > 1 else cv2.INTER_AREA)
+            photo = ImageTk.PhotoImage(Image.fromarray(
+                cv2.cvtColor(display, cv2.COLOR_BGR2RGB)))
+            image_label.configure(image=photo)
+            # Keep a reference, or Tk shows an empty image
+            image_label.image = photo
+            zoom_text.set(f"{zoom:.0%}")
+
+            # Status line with a smoothed frame rate
             now = time.perf_counter()
-            interval = now - previous_time
-            previous_time = now
-            frame_interval_s = (interval if frame_interval_s is None
-                                else 0.9 * frame_interval_s + 0.1 * interval)
-            status = [
-                f"exp {exposure_us} us  gain {gain_db:.1f} dB  LED {led:.2f}  "
-                f"{1 / frame_interval_s:.0f} fps",
+            interval = now - state["previous_time"]
+            state["previous_time"] = now
+            state["frame_interval_s"] = (
+                interval if state["frame_interval_s"] is None
+                else 0.9 * state["frame_interval_s"] + 0.1 * interval)
+            status = (
+                f"exp {state['exposure_us']} us  gain {state['gain_db']:.1f} dB  "
+                f"LED {state['led']:.2f}  zoom {zoom:.0%}  "
+                f"{1 / state['frame_interval_s']:.0f} fps\n"
                 f"mean {mean_grey:.0f}  sat {saturated:.2%}  black {black:.2%}  "
-                f"focus {focus:.0f}  film side {liquid_film.FILM_SIDE}",
-            ]
-            if roi_error is not None:
-                status.append(roi_error)
-            for line, text in enumerate(status):
-                position = (10, display.shape[0] - 15 - 25 * (len(status) - 1 - line))
-                cv2.putText(display, text, position, cv2.FONT_HERSHEY_SIMPLEX,
-                            0.6, (0, 0, 0), 3, cv2.LINE_AA)
-                cv2.putText(display, text, position, cv2.FONT_HERSHEY_SIMPLEX,
-                            0.6, (0, 255, 255), 1, cv2.LINE_AA)
-            cv2.imshow(VIEW_WINDOW, display)
+                f"focus {focus:.0f}  image {cropped.shape[1]}x{cropped.shape[0]} px")
+            if message is not None:
+                status += f"\n{message}"
+            status_text.set(status)
 
-            # ------------------------------------------------------------------
-            # 5. Keys
-            # ------------------------------------------------------------------
-            key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27):
-                break
-            if cv2.getWindowProperty(VIEW_WINDOW, cv2.WND_PROP_VISIBLE) < 1:
-                break
-            if key == ord("c"):
-                show_cropped = not show_cropped
-            elif key == ord("m"):
-                show_binarised = not show_binarised
-            elif key == ord("p"):
-                print(settings_toml(exposure_us, gain_db, led, roi, flip))
-            elif key == ord("s"):
-                path = snapshot_dir / f"{timestamp_str()}_live_view.tif"
-                tifffile.imwrite(path, crop_to_roi(raw, roi))
-                print(f"Saved {path}")
-            elif key == ord("b"):
-                if plate_measurement is not None:
-                    plate_measurement = None
-                    print("Film measurement off")
-                else:
-                    # The empty channel is measured like in an experiment
-                    path = snapshot_dir / f"{timestamp_str()}_empty_channel.tif"
-                    tifffile.imwrite(path, cropped)
-                    try:
-                        plate_measurement = measure_plate_height(path)
-                        background_view = (roi, flip)
-                        print(f"Film measurement on; empty channel saved as {path}")
-                    except ValueError as exc:
-                        print(f"No plate found in the empty-channel picture: {exc}")
+            # Next frame once Tk has redrawn and handled clicks and keys;
+            # scheduling it directly would starve those
+            root.after_idle(lambda: root.after(1, update))
 
-        # Print the final settings to copy into the experiment TOML
-        print("\nSettings to copy into the experiment TOML:")
-        print(settings_toml(exposure_us, gain_db, led, roi, flip))
+        # ----------------------------------------------------------------------
+        # 7. Keys in the live view window, closing, and start
+        # ----------------------------------------------------------------------
+        def quit_app() -> None:
+            # Print first: the controls cannot be read once the windows are gone
+            print_settings()
+            root.destroy()
+
+        def on_key(event: tk.Event) -> None:
+            actions = {
+                "plus": lambda: change_zoom(1), "equal": lambda: change_zoom(1),
+                "KP_Add": lambda: change_zoom(1), "minus": lambda: change_zoom(-1),
+                "KP_Subtract": lambda: change_zoom(-1), "c": toggle_cropped,
+                "b": toggle_measurement, "m": toggle_binarised, "s": save_snapshot,
+                "p": print_settings, "q": quit_app, "Escape": quit_app,
+            }
+            if event.keysym in actions:
+                actions[event.keysym]()
+
+        # Keys only act in the live view, so typing in a text field is safe
+        root.bind("<Key>", on_key)
+        # Closing any window ends the program
+        for window in (root, controls, film):
+            window.protocol("WM_DELETE_WINDOW", quit_app)
+
+        # Show errors from the live loop and stop, instead of freezing
+        def report_error(*args) -> None:
+            traceback.print_exception(*args)
+            root.destroy()
+        root.report_callback_exception = report_error
+
+        print(__doc__)
+        root.after(1, update)
+        root.mainloop()
 
     # --------------------------------------------------------------------------
-    # 6. Switch off the light and release the devices
+    # 8. Switch off the light and release the devices
     # --------------------------------------------------------------------------
     finally:
         try:
-            cv2.destroyAllWindows()
-            # Let the GUI backend process the close request
-            for _ in range(5):
-                cv2.waitKey(1)
+            tcm.set_light(0)
         finally:
             try:
-                tcm.set_light(0)
+                camera.close()
             finally:
-                try:
-                    camera.close()
-                finally:
-                    tcm.close()
+                tcm.close()

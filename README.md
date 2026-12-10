@@ -679,15 +679,31 @@ validated again before use.
 
 ### Camera ROI
 
-To set up the camera and light, run `python scripts/camera_live_view.py`. It
-shows the live image with sliders for exposure, gain, LED brightness, ROI and
-flip, and the mean grey level, saturated and black pixels, a focus measure and
-the frame rate. Keys switch between the full frame (ROI drawn) and the cropped
-ROI (`c`), take an empty-channel picture and show the live film measurement
-(`b`, then `m` for the binarised view with the contact ROI), save a snapshot
-(`s`) and print the settings as a `[devices.camera]` TOML block (`p`, also on
-quitting with `q` or `Esc`). Set `CONFIG_PATH` at the top of the script to start
-from an experiment TOML; snapshots go to `.temp/camera_live_view`.
+To set up the camera, light and film detection, run
+`python scripts/camera_live_view.py`. It opens three windows:
+
+- **Camera live view**: the image at its true pixel size; the window follows
+  the image and cannot be stretched. `+` and `-` zoom in steps from 25 % to
+  400 %. Below the image: mean grey level, saturated and black pixels, a focus
+  measure (higher is sharper), image size and frame rate.
+- **Camera controls**: exposure, gain, LED brightness, ROI and flip. Drag a
+  slider, or type a value and press Enter. Buttons for zoom, full frame or
+  cropped ROI, and saving a snapshot.
+- **Film measurement**: the detection settings from the top of
+  `liquid_film.py` (film side, plate crop, Canny thresholds, crossing tolerance,
+  averaging and fit widths, background extension, contact ROI) and the scale.
+  Take an empty-channel picture to measure the film live, with the height and
+  angle (or why they failed) shown in the window. Switching the film side
+  mirrors the contact ROI.
+
+Keys in the live view: `c` full frame or cropped ROI, `b` empty-channel
+picture and measurement on or off, `m` binarised view with the contact ROI,
+`s` snapshot, `p` print settings, `q` or `Esc` quit. Printing (and quitting)
+gives a `[devices.camera]` block for the experiment TOML and the detection
+constants to copy to the top of `liquid_film.py`; these changes are not saved
+anywhere else. Set `CONFIG_PATH` at the top of the script to start from an
+experiment TOML; snapshots and empty-channel pictures go to
+`.temp/camera_live_view`.
 
 Set `[devices.camera].led_brightness` between `0` and `1` for the preview,
 film and PIV snapshots, and cleaning checks. The default is `1.0`.
