@@ -838,13 +838,13 @@ if __name__ == "__main__":
     # Images mode: the empty channel, and bursts of film images by name. A
     # burst of one image gives no spread, so no contact-angle error; the glob
     # also picks up bursts saved as <name>_1.tif ... <name>_5.tif
-    TEST_IMAGE_DIR = Path(__file__).parents[2] / "test_images"  # control/test_images
+    TEST_IMAGE_DIR = Path(__file__).parents[2] / "test_images" / "from_run"
     TEST_EMPTY_CHANNEL = TEST_IMAGE_DIR / "261208_102849_empty_channel.tif"
     TEST_BURSTS = {
         "final_film": sorted(TEST_IMAGE_DIR.glob("261208_*_final_film_*.tif")),
         "after_withdrawal": sorted(TEST_IMAGE_DIR.glob("261208_*_film_after_withdrawal.tif")),
     }
-    TEST_OUTPUT_DIR = TEST_IMAGE_DIR / "output"
+    TEST_OUTPUT_DIR = TEST_IMAGE_DIR.parent / "output"  # control/test_images/output
     # Detection settings of the test images (taken with the film on the right);
     # the [film.detection] defaults fill in the rest
     TEST_IMAGE_DETECTION = {"film_side": "right", "contact_point_roi": (256, -64, 15, 640)}

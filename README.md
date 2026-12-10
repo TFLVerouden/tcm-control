@@ -856,7 +856,7 @@ used under `runtime.processing.film_height.detection` in `metadata.json` (with
 a `reprocessed` timestamp; `configuration` keeps the settings the experiment
 was run with) and redraws
 `film_height_contact_angle.pdf`. With `MODE = "images"` it instead measures
-bursts of loose test images from `control/test_images/` (`TEST_BURSTS`, with
+bursts of loose test images from `control/test_images/from_run/` (`TEST_BURSTS`, with
 their detection settings in `TEST_IMAGE_DETECTION`), writing the same CSVs and
 processed images per burst to `test_images/output/`.
 
