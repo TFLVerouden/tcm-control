@@ -6,7 +6,7 @@ Three windows open:
 - "Camera live view": the image at its true pixel size (zoom with + and -),
   with the mean grey level, the share of saturated (255) and black (0) pixels,
   a focus measure (higher is sharper) and the frame rate below it.
-- "Camera controls": exposure, gain, LED light, ROI and flip. Drag a slider,
+- "Camera controls": exposure, gain, LED light, flip and ROI. Drag a slider,
   or type a value and press Enter. Reset goes back to the starting values.
 - "Film measurement": take an empty-channel picture to switch on the live film
   measurement, and set the [film.detection] settings. Changing the film side
@@ -50,6 +50,7 @@ import subprocess
 import sys
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 import tomllib
 import traceback
 from pathlib import Path
@@ -97,12 +98,14 @@ class SliderEntry:
     """
 
     def __init__(self, parent: tk.Misc, row: int, label: str, from_: float,
-                 to: float, resolution: float, value: float, unit: str = ""):
+                 to: float, resolution: float, value: float, unit: str = "",
+                 indent: bool = False):
         self.from_, self.to, self.resolution = from_, to, resolution
         self.var = tk.DoubleVar(value=value)
         self.text = tk.StringVar()
+        # Rows under a header are indented
         tk.Label(parent, text=label, anchor="w").grid(
-            row=row, column=0, sticky="w", padx=(10, 6))
+            row=row, column=0, sticky="w", padx=(26 if indent else 10, 6))
         self.scale = tk.Scale(
             parent, variable=self.var, from_=from_, to=to, resolution=resolution,
             orient="horizontal", length=SLIDER_LENGTH_PX, showvalue=False,
@@ -134,6 +137,26 @@ class SliderEntry:
         except ValueError:
             # Not a number: put the current value back
             self.show()
+
+
+def roi_sliders(parent: tk.Misc, row: int, title: str, roi: tuple[int, int, int, int],
+                height: int, width: int) -> list[SliderEntry]:
+    """Put a bold header and four ROI slider rows in a grid, from row on.
+
+    Negative values count from the far edge, so the ranges go both ways.
+    """
+    bold = tkfont.nametofont("TkDefaultFont").copy()
+    bold.configure(weight="bold")
+    header = tk.Label(parent, text=title, anchor="w", font=bold)
+    header.grid(row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 0))
+    # Keep the font alive as long as the label
+    header.font = bold
+    return [
+        SliderEntry(parent, row + 1, "y start", 1 - height, height - 1, 1, roi[0], "px", indent=True),
+        SliderEntry(parent, row + 2, "y end (0 = full)", 1 - height, height, 1, roi[1], "px", indent=True),
+        SliderEntry(parent, row + 3, "x start", 1 - width, width - 1, 1, roi[2], "px", indent=True),
+        SliderEntry(parent, row + 4, "x end (0 = full)", 1 - width, width, 1, roi[3], "px", indent=True),
+    ]
 
 
 def format_default(value: object) -> str:
@@ -325,26 +348,21 @@ if __name__ == "__main__":
         gain_slider = SliderEntry(controls, 1, "Gain", 0, Camera.MAX_GAIN_DB, 0.1,
                                   gain_db, "dB")
         led_slider = SliderEntry(controls, 2, "LED brightness", 0, 1, 0.01, led)
-        roi_sliders = [
-            SliderEntry(controls, 3, "ROI y start", 1 - height, height - 1, 1, roi[0], "px"),
-            SliderEntry(controls, 4, "ROI y end (0 = full)", 1 - height, height, 1, roi[1], "px"),
-            SliderEntry(controls, 5, "ROI x start", 1 - width, width - 1, 1, roi[2], "px"),
-            SliderEntry(controls, 6, "ROI x end (0 = full)", 1 - width, width, 1, roi[3], "px"),
-        ]
-        # Flip as a row of radio buttons
+        # Flip as a row of radio buttons; it is applied before the ROI
         flip_var = tk.StringVar(value=flip or "none")
         tk.Label(controls, text="Flip", anchor="w").grid(
-            row=7, column=0, sticky="w", padx=(10, 6))
+            row=3, column=0, sticky="w", padx=(10, 6))
         flip_frame = tk.Frame(controls)
-        flip_frame.grid(row=7, column=1, columnspan=3, sticky="w")
+        flip_frame.grid(row=3, column=1, columnspan=3, sticky="w")
         for option in FLIP_OPTIONS:
             tk.Radiobutton(flip_frame, text=option, value=option,
                            variable=flip_var).pack(side="left")
+        camera_roi_sliders = roi_sliders(controls, 4, "ROI", roi, height, width)
 
         # Zoom and view buttons
         zoom_text = tk.StringVar()
         view_frame = tk.Frame(controls)
-        view_frame.grid(row=8, column=0, columnspan=4, sticky="w", padx=10, pady=(6, 10))
+        view_frame.grid(row=9, column=0, columnspan=4, sticky="w", padx=10, pady=(10, 10))
 
         def change_zoom(step: int) -> None:
             index = ZOOM_LEVELS.index(state["zoom"]) + step
@@ -375,7 +393,7 @@ if __name__ == "__main__":
             exposure_slider.set(exposure_us)
             gain_slider.set(gain_db)
             led_slider.set(led)
-            for slider, value in zip(roi_sliders, roi):
+            for slider, value in zip(camera_roi_sliders, roi):
                 slider.set(value)
             flip_var.set(flip or "none")
             state["zoom"] = ZOOM
@@ -398,7 +416,7 @@ if __name__ == "__main__":
         buttons["u"].pack(side="left", padx=(6, 0))
 
         def current_roi() -> tuple[int, int, int, int]:
-            return tuple(slider.get() for slider in roi_sliders)
+            return tuple(slider.get() for slider in camera_roi_sliders)
 
         # ----------------------------------------------------------------------
         # 5. Film measurement window
@@ -407,12 +425,20 @@ if __name__ == "__main__":
         film.title("Film measurement")
         film.resizable(False, False)
 
+        # Camera scale: typed only, no slider
+        scale_var = tk.StringVar(value=repr(float(scale_mm_per_px)))
+        tk.Label(film, text="Scale", anchor="w").grid(
+            row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
+        tk.Entry(film, textvariable=scale_var, width=22).grid(
+            row=0, column=1, sticky="w", pady=(8, 2))
+        tk.Label(film, text="mm/px", anchor="w").grid(row=0, column=2, sticky="w", pady=(8, 2))
+
         # Film side as radio buttons; switching mirrors the contact and edge ROIs
         film_side_var = tk.StringVar(value=detection["film_side"])
         tk.Label(film, text="Film side", anchor="w").grid(
-            row=0, column=0, sticky="w", padx=(10, 6), pady=(8, 2))
+            row=1, column=0, sticky="w", padx=(10, 6), pady=2)
         side_frame = tk.Frame(film)
-        side_frame.grid(row=0, column=1, columnspan=3, sticky="w", pady=(8, 2))
+        side_frame.grid(row=1, column=1, columnspan=3, sticky="w", pady=2)
 
         def mirror_roi(sliders: list[SliderEntry]) -> None:
             # A distance from the left edge becomes the same distance from the
@@ -443,34 +469,15 @@ if __name__ == "__main__":
         ]
         film_sliders = {
             name: SliderEntry(film, row, label, from_, to, step, detection[name], unit)
-            for row, (name, label, from_, to, step, unit) in enumerate(film_settings, start=1)
+            for row, (name, label, from_, to, step, unit) in enumerate(film_settings, start=2)
         }
-        row = len(film_settings) + 1
-        contact_sliders = [
-            SliderEntry(film, row, "Contact ROI y start", 1 - height, height - 1, 1, contact_roi[0], "px"),
-            SliderEntry(film, row + 1, "Contact ROI y end (0 = full)", 1 - height, height, 1, contact_roi[1], "px"),
-            SliderEntry(film, row + 2, "Contact ROI x start", 1 - width, width - 1, 1, contact_roi[2], "px"),
-            SliderEntry(film, row + 3, "Contact ROI x end (0 = full)", 1 - width, width, 1, contact_roi[3], "px"),
-        ]
-        row += 4
+        row = len(film_settings) + 2
+        contact_sliders = roi_sliders(film, row, "Contact ROI", contact_roi, height, width)
+        row += 5
         # Area in which edges are detected; all zeros is the whole image
-        edge_roi = detection["edge_detection_roi"]
-        edge_sliders = [
-            SliderEntry(film, row, "Edge ROI y start", 1 - height, height - 1, 1, edge_roi[0], "px"),
-            SliderEntry(film, row + 1, "Edge ROI y end (0 = full)", 1 - height, height, 1, edge_roi[1], "px"),
-            SliderEntry(film, row + 2, "Edge ROI x start", 1 - width, width - 1, 1, edge_roi[2], "px"),
-            SliderEntry(film, row + 3, "Edge ROI x end (0 = full)", 1 - width, width, 1, edge_roi[3], "px"),
-        ]
-        row += 4
-
-        # Camera scale: typed only, no slider
-        scale_var = tk.StringVar(value=repr(float(scale_mm_per_px)))
-        tk.Label(film, text="Scale", anchor="w").grid(
-            row=row, column=0, sticky="w", padx=(10, 6), pady=2)
-        tk.Entry(film, textvariable=scale_var, width=22).grid(
-            row=row, column=1, sticky="w")
-        tk.Label(film, text="mm/px", anchor="w").grid(row=row, column=2, sticky="w")
-        row += 1
+        edge_sliders = roi_sliders(film, row, "Edge detection ROI",
+                                   detection["edge_detection_roi"], height, width)
+        row += 5
 
         # Result of the latest frame
         film_result = tk.StringVar(value="Measurement off: take an empty-channel picture")

@@ -705,13 +705,14 @@ To set up the camera, light and film detection, run
   the image and cannot be stretched. `+` and `-` zoom in steps from 25 % to
   400 %. Below the image: mean grey level, saturated and black pixels, a focus
   measure (higher is sharper), image size and frame rate.
-- **Camera controls**: exposure, gain, LED brightness, ROI and flip. Drag a
+- **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
   slider, or type a value and press Enter. Buttons for zoom, full frame or
   cropped ROI, saving a snapshot, and **Reset** to go back to the starting
   camera settings.
-- **Film measurement**: the `[film.detection]` settings (film side, Canny
-  thresholds, crossing tolerance, averaging and fit widths,
-  background extension, contact ROI, edge detection ROI) and the scale.
+- **Film measurement**: the scale and the `[film.detection]` settings (film
+  side, Canny thresholds, crossing tolerance, averaging and fit widths,
+  background extension, contact ROI, edge detection ROI), with each ROI
+  grouped under its own header.
   Take an empty-channel picture to measure the film live, with the height and
   angle (or why they failed) shown in the window. Switching the film side
   mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
