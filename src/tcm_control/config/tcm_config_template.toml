@@ -113,8 +113,6 @@ nr_film_images = 5  # optional; default: 5
     # Film height and contact angle detection; tuned on the camera images of December 2026. scripts/camera_live_view.py shows the effect live.
     # Side of the camera image the film is on; the contact point is on the other side. "left" since the camera moved to the other side of the film (10 December 2026), "right" before.
     film_side = "left"  # optional; default: "left"
-    # Columns at the contact-side image edge left out of the plate height, in pixels.
-    image_crop_px = 120  # optional; default: 120
     # Lower threshold for Canny edge detection.
     canny_thr1 = 0  # optional; default: 0
     # Upper threshold for Canny edge detection.

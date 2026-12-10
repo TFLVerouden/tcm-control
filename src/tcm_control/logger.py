@@ -422,7 +422,7 @@ def build_run_metadata(
                         "detection ROI are ignored, and Otsu thresholds use only that ROI",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
-                    "plate_height_selection": "mean rim height excluding the crop at the contact-side image edge",
+                    "plate_height_selection": "mean rim height inside the edge detection ROI",
                     "film_height_selection":
                         "mean around the highest rim point (furthest into the film if tied), with window shifted "
                         "to stay inside the edge detection ROI",

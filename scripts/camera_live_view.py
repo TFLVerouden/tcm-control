@@ -321,7 +321,6 @@ if __name__ == "__main__":
 
         # Detection settings: ([film.detection] key, label, from, to, step, unit)
         film_settings = [
-            ("image_crop_px", "Plate crop at contact-side edge", 0, 640, 1, "px"),
             ("canny_thr1", "Canny lower threshold", 0, 255, 1, ""),
             ("canny_thr2", "Canny upper threshold", 0, 255, 1, ""),
             ("plate_height_crossing_tolerance_px", "Plate crossing tolerance", 0, 20, 1, "px"),
@@ -526,7 +525,7 @@ if __name__ == "__main__":
                     print("ROI or flip changed: film measurement switched off")
                 else:
                     plate_settings = tuple(detection_now[key] for key in (
-                        "film_side", "image_crop_px", "canny_thr1", "canny_thr2",
+                        "film_side", "canny_thr1", "canny_thr2",
                         "edge_detection_roi"))
                     if plate_settings != state["plate_settings"]:
                         try:

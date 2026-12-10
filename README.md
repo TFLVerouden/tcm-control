@@ -199,15 +199,17 @@ The per-picture height error combines plate and film-level standard deviations
 in quadrature; no height error includes camera scale uncertainty.
 
 The detection settings are in the experiment TOML under `[film.detection]`
-(see the template for each key and its default): `film_side`, `image_crop_px`,
-the Canny thresholds, `plate_height_crossing_tolerance_px`,
+(see the template for each key and its default): `film_side`, the Canny
+thresholds, `plate_height_crossing_tolerance_px`,
 `film_height_average_width_px`, `contact_point_roi`, `edge_detection_roi`,
 `plate_background_extension_px`, `contact_angle_fit_width_px` and
 `plate_std_warning_px`. Like the rest of the configuration they are saved in
 `metadata.json` under `configuration.film.detection`; the detection methods are
 described under `runtime.processing.film_height`. Experiments from before
 these settings moved to the TOML have them in `runtime.processing.film_height`
-instead (with `image_crop_left` for `image_crop_px`).
+instead; their `image_crop_left` (or `image_crop_px`) columns at the
+contact-side edge, which were left out of the plate height, become an
+`edge_detection_roi` that leaves them out of all detection when reprocessing.
 
 Since 10 December 2026 the camera is on the other side of the film: the film is
 on the left of the image and the contact point on the right, set by
@@ -215,15 +217,16 @@ on the left of the image and the contact point on the right, set by
 point towards the film: the contact point is the plate crossing nearest the
 film, the contact angle is fitted over `contact_angle_fit_width_px` columns
 into the film, the film height is averaged around the highest rim point (the
-one furthest into the film if several are equally high), and `image_crop_px`
-columns at the contact-side image edge are left out of the plate height.
+one furthest into the film if several are equally high), and the plate height
+is the mean rim height over the whole edge detection ROI.
 `contact_point_roi` is in image coordinates, so mirror it when you change
 `film_side`: `[256, -64, 640, -15]` for the film on the left (the default),
 `[256, -64, 15, 640]` for the film on the right (earlier experiments).
 
 `edge_detection_roi` limits the plate and film edge detection to part of the
 image, for example to leave out the end of the channel, which shows as a
-dark vertical bar at the right of the image. Edges outside it are ignored,
+dark vertical bar at the right of the image. Set it for every setup: the
+default is the whole image. Edges outside it are ignored,
 the Otsu thresholds use only the pixels inside it, and the film-height
 averaging window is shifted to stay inside it. It follows the same rules as
 the other ROIs; `[0, 0, 0, 0]` (the default) is the whole image. The saved
@@ -707,8 +710,8 @@ To set up the camera, light and film detection, run
   slider, or type a value and press Enter. Buttons for zoom, full frame or
   cropped ROI, saving a snapshot, and **Reset** to go back to the starting
   camera settings.
-- **Film measurement**: the `[film.detection]` settings (film side, plate
-  crop, Canny thresholds, crossing tolerance, averaging and fit widths,
+- **Film measurement**: the `[film.detection]` settings (film side, Canny
+  thresholds, crossing tolerance, averaging and fit widths,
   background extension, contact ROI, edge detection ROI) and the scale.
   Take an empty-channel picture to measure the film live, with the height and
   angle (or why they failed) shown in the window. Switching the film side

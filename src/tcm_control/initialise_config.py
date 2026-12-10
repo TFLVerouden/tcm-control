@@ -300,9 +300,6 @@ class FilmDetection(Settings):
         "Side of the camera image the film is on; the contact point is on the other side. "
         "\"left\" since the camera moved to the other side of the film (10 December 2026), "
         "\"right\" before.", default="left")
-    image_crop_px: Annotated[int, Field(ge=0)] = setting(
-        "Columns at the contact-side image edge left out of the plate height, in pixels.",
-        default=120)
     canny_thr1: Annotated[int, Field(ge=0, le=255)] = setting(
         "Lower threshold for Canny edge detection.", default=0)
     canny_thr2: Annotated[int, Field(ge=0, le=255)] = setting(

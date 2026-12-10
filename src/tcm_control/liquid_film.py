@@ -330,26 +330,17 @@ def measure_plate_height(
     edge_y, edge_x = np.where(edge_map != 0)
 
     if edge_x.size == 0:
-        raise ValueError("No film-height edge pixels detected")
-
-    top_x, top_y = detect_film_rim(edge_x, edge_y)
-
-    # Exclude only the configured artifact region at the contact-side image
-    # edge; use the rest of the image width to calculate the plate height.
-    if detection["film_side"] == "left":
-        included = top_x < image_width - detection["image_crop_px"]
-    else:
-        included = top_x >= detection["image_crop_px"]
-    included_y = top_y[included]
-    if included_y.size == 0:
         raise ValueError(
-            "No valid plate height values found; check that edge_detection_roi "
-            "and image_crop_px leave part of the plate")
+            "No plate edge pixels detected; check that edge_detection_roi "
+            "contains part of the plate")
+
+    # The plate height uses every column of the edge ROI
+    top_x, top_y = detect_film_rim(edge_x, edge_y)
 
     # Use the standard deviation of the detected plate rim as the error in
     # plate height; this does not include uncertainty in the film or scale.
-    plate_height = float(np.mean(included_y))
-    plate_std = float(np.std(included_y))
+    plate_height = float(np.mean(top_y))
+    plate_std = float(np.std(top_y))
 
     # Warn if the standard deviation is large, which may indicate a dirty plate
     if plate_std > detection["plate_std_warning_px"]:
@@ -924,10 +915,16 @@ if __name__ == "__main__":
     stored = metadata["configuration"]["film"].get("detection")
     if stored is None:
         old = dict(metadata["runtime"].get("processing", {}).get("film_height", {}))
-        if "image_crop_left" in old:
-            old["image_crop_px"] = old.pop("image_crop_left")
         stored = {"film_side": "right", "contact_point_roi": (256, -64, 15, 640),
-                  **{key: old[key] for key in FilmDetection.model_fields if key in old}}
+                  **{key: old[key] for key in FilmDetection.model_fields if key in old},
+                  "image_crop_px": old.get("image_crop_px", old.get("image_crop_left"))}
+    # Older experiments left image_crop_px columns at the contact-side edge out
+    # of the plate height; the edge ROI now leaves them out of all detection
+    stored = dict(stored)
+    crop = stored.pop("image_crop_px", None)
+    if crop and "edge_detection_roi" not in stored:
+        stored["edge_detection_roi"] = ((0, 0, 0, -crop) if stored["film_side"] == "left"
+                                        else (0, 0, crop, 0))
     detection = FilmDetection.model_validate({**stored, **DETECTION_CHANGES}).model_dump()
     print(f"Detection settings: {detection}")
 
