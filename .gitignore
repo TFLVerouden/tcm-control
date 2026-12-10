@@ -74,3 +74,5 @@ Thumbs.db
 
 # Temporary files
 .temp
+# Output of test runs of post-processing scripts
+test_output/

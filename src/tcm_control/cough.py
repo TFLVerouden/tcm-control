@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from tcm_control.devices import CoughMachine, VerticalStage, SprayTec, Camera, SyringePump, OpticalParticleSizer
+from tcm_control.devices import CoughMachine, VerticalStage, Spraytec, Camera, SyringePump, OpticalParticleSizer
 from tcm_control.devices.ops import resolve_ip_address
 from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long, log_laser_intensity
 from tcm_control import logger
@@ -21,7 +21,13 @@ from tcm_control.post_processing.metadata_summary_plots import (
     plot_temperature_humidity,
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.size_distribution_plots import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.ops_processing import (
+    format_ops_name,
+    plot_accumulated_ops_size_distribution,
+    plot_experiment_ops_counts,
+    plot_experiment_size_distributions,
+)
+from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
@@ -180,7 +186,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         assert series_directory is not None
         assert console_log is not None
         if record_droplet_size_spraytec and experiment_name is not None:
-            # Warn (but proceed) if SprayTec won't be able to display the full name
+            # Warn (but proceed) if Spraytec won't be able to display the full name
             warn_if_experiment_dir_name_too_long(time_start, experiment_name)
         # Create output directory for this experiment.
         output_dir = logger.create_experiment_dir(
@@ -278,7 +284,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     f"Describe the {ops_name} position and press ENTER: ", value_type="string"
                 )
 
-        # Set up SprayTec and position if enabled
+        # Set up Spraytec and position if enabled
         vertical_stage = None
         spraytec = None
         spraytec_x_mm = spraytec_y_mm = spraytec_z_mm = None
@@ -286,7 +292,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         if record_droplet_size_spraytec:
             spraytec_inputs = config["devices"]["spraytec"]
             spraytec_geometry = config["geometry"]["spraytec"]
-            # Vertical stage is only needed when SprayTec measurements are enabled.
+            # Vertical stage is only needed when Spraytec measurements are enabled.
             vertical_stage = VerticalStage()
             spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, x_ruler_mm, y_ruler_mm, spraytec_target_z_mm, z_lift_mm = set_spraytec_pos(
                 vertical_stage,
@@ -302,7 +308,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             spraytec_geometry["position"]["y_ruler_mm"] = y_ruler_mm
             spraytec_geometry["position"]["spraytec_target_z_mm"] = spraytec_target_z_mm
 
-            spraytec = SprayTec(
+            spraytec = Spraytec(
                 append_file_path=spraytec_inputs["append_file_path"],
                 experiment_dir=output_dir,
             )
@@ -311,11 +317,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["append_file_path"]
             )
 
-            print("SprayTec measurement volume position (x, y, z) in mm: ",
+            print("Spraytec measurement volume position (x, y, z) in mm: ",
                   round(spraytec_x_mm, 1), round(spraytec_y_mm, 1),
                   round(spraytec_z_mm, 1))
             print(
-                f"SprayTec append file: {spraytec_inputs['append_file_path']}")
+                f"Spraytec append file: {spraytec_inputs['append_file_path']}")
 
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
@@ -323,16 +329,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
             # The SOP measures its background at the start, so the windows must be clean
             spraytec_windows_clean = prompt_yes_no(
-                "Press ENTER to confirm that the SprayTec windows are clean "
+                "Press ENTER to confirm that the Spraytec windows are clean "
                 "or type 'n' if this was not checked: ",
                 default=True)
 
-            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
+            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter Spraytec laser intensity (%): ",
                                                     value_type="float", min_value=0, max_value=100)
             log_laser_intensity(time_start, spraytec_laser_intensity)
 
             prompt_yes_no(
-                "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",
+                "Press ENTER to confirm that Spraytec SOP is waiting for a trigger...",
                 default=True)
 
         # Record every OPS continuously from here on, then zero-measure each
@@ -372,7 +378,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 plot_accumulated_ops_size_distribution(
                     zero_path, ops.bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
-                    title=f"{ops.name} zero measurement",
+                    title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
                 ops_zero_measurement_this_round[ops.name] = True
@@ -484,7 +490,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                 #         # Save the ambient conditions and plot the run log
                 #         for run_log_path in saved_run_log_paths:
-                #             run_dir = run_log_path.parent
+                #             run_dir = run_log_path.parent.parent
                 #             logger.write_ambient_measurement(
                 #                 run_dir, temperature, humidity)
                 #             plot_run_log(
@@ -567,17 +573,20 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # Create the folder for this run and direct its images there
                     if is_test_run:
-                        run_dir = output_dir / "test_run_after_tube_cleaning" if output_dir is not None else None
+                        run_dir = output_dir / "run0_test" if output_dir is not None else None
                         if run_dir is not None:
                             run_dir.mkdir()
                     else:
                         run_dir = logger.create_run_dir(
                             output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         if not is_test_run:
                             run_dirs.append(run_dir)
                         camera_output_dir = run_dir / "camera"
                         camera.output_dir = camera_output_dir
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
                     empty_channel_image_path = take_snapshot(
@@ -587,13 +596,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     plate_measurement = None
                     if camera_output_dir is not None or live_preview:
                         plate_measurement = measure_plate_height(
-                            empty_channel_image_path)
+                            empty_channel_image_path, config["film"]["detection"])
 
                     # Make a layer, optionally showing a live preview
                     print("Making a liquid film layer...")
                     with layer_preview(
                         camera, tcm, plate_measurement,
-                        camera_inputs["scale_mm_per_px"], enabled=live_preview,
+                        camera_inputs["scale_mm_per_px"], config["film"]["detection"],
+                        enabled=live_preview,
                         brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
@@ -632,7 +642,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         assert plate_measurement is not None
                         film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
                             run_dir, empty_channel_image_path, final_film_image_paths,
-                            plate_measurement, camera_inputs["scale_mm_per_px"])
+                            plate_measurement, camera_inputs["scale_mm_per_px"],
+                            config["film"]["detection"])
                         if film_height_mm is None or contact_angle_deg is None:
                             print("Film measurement failed, check images and logs")
                         else:
@@ -677,7 +688,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run(trigger=False)
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             save_logs=save_data,
                         )
                     elif ops_devices:
@@ -688,7 +699,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run()
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -696,7 +707,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         save_ops_run_data(ops_devices, ops_inputs, run_dir)
                     else:
                         run_log_path = tcm.run(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -807,9 +818,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Create a separate folder for each run when saving is enabled
                     run_dir = logger.create_run_dir(
                         output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         run_dirs.append(run_dir)
                         camera.output_dir = run_dir / "camera"
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
                     take_snapshot(camera, tcm, filename="empty_channel",
@@ -879,7 +893,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Receive the run log first: the MCU sends it directly after the
                         # run, and it would otherwise be read as the reply to the next command
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -995,18 +1009,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Collect comments
             comments = ask_user_for_comments(output_dir=output_dir)
 
-            # Optional SprayTec post-processing.
+            # Optional Spraytec post-processing.
             spraytec_audit_path = None
             if record_droplet_size_spraytec:
                 assert spraytec is not None
                 prompt_yes_no(
-                    "Press ENTER if the SprayTec has finished processing and exporting the measurement(s)...",
+                    "Press ENTER if the Spraytec has finished processing and exporting the measurement(s)...",
                     default=True,
                 )
-                # Copy the SMEA only now, so it contains the completed export
-                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["smea_file_path"], file_type="smea")
-                # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],
                     start_time=time_start,
@@ -1014,6 +1024,15 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     offer_archive_if_large=True,
                     run_dirs=run_dirs,
                 )
+                # Let the user average the scattering of each run in the Spraytec
+                # software and export it; the export is copied into the experiment
+                spraytec.save_averages(
+                    start_time=time_start,
+                    append_file_path=config["devices"]["spraytec"]["append_file_path"],
+                )
+                # Copy the SMEA only now, so it contains the completed export and averages
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
 
             metadata = logger.build_run_metadata(
                 config,
@@ -1051,6 +1070,35 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             plot_temperature_humidity(output_dir)
             if experiment_mode == "film":
                 plot_film_height_contact_angle(output_dir)
+
+            # Process the Spraytec exports of all runs (adds the Spraytec settings to
+            # metadata.json). A failure must not stop the fan reset below, and can be
+            # redone by running post_processing/spraytec_processing.py
+            if record_droplet_size_spraytec:
+                try:
+                    process_spraytec_experiment(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: Spraytec processing failed: {exc}. Run "
+                          "post_processing/spraytec_processing.py on this "
+                          "experiment folder to try again.")
+
+            # Compare the size distributions of all OPS units (and the Spraytec,
+            # after its processing above) in each run folder. Like the Spraytec
+            # processing, a failure must not stop the fan reset below
+            if record_droplet_size_ops:
+                try:
+                    plot_experiment_size_distributions(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: Size distribution comparison failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
+                # The OPS counts in time of all runs together
+                try:
+                    plot_experiment_ops_counts(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: OPS counts plot of all runs failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
 
             # Export all pdfs as pngs for convenience
             export_all_pdfs_to_pngs_in_directory(output_dir)

@@ -109,6 +109,27 @@ nr_film_images = 5  # optional; default: 5
     # Number of tube-cleaning repetitions.
     repetitions = 0  # optional; default: 0
 
+    [film.detection]
+    # Film height and contact angle detection; tuned on the camera images of December 2026. scripts/camera_live_view.py shows the effect live.
+    # Side of the camera image the film is on; the contact point is on the other side. "left" since the camera moved to the other side of the film (10 December 2026), "right" before.
+    film_side = "left"  # optional; default: "left"
+    # Lower threshold for Canny edge detection.
+    canny_thr1 = 0  # optional; default: 0
+    # Upper threshold for Canny edge detection.
+    canny_thr2 = 255  # optional; default: 255
+    # Largest vertical distance between film rim and plate for the contact point, in pixels.
+    plate_height_crossing_tolerance_px = 2  # optional; default: 2
+    # Number of columns around the highest rim point averaged for the film height.
+    film_height_average_width_px = 128  # optional; default: 128
+    # Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means full extent, negative values count from the edge. Mirror it when changing film_side: [256, -64, 15, 640] for the film on the right.
+    contact_point_roi = [158, -42, 512, -31]  # optional; default: [158, -42, 512, -31]
+    # Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film edges are detected, for example to leave out the end of the channel; edges and grey levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the whole image.
+    edge_detection_roi = [0, -42, 0, -31]  # optional; default: [0, -42, 0, -31]
+    # Pixels by which dark plate features of the empty channel are extended before subtracting it from the film image.
+    plate_background_extension_px = 1  # optional; default: 1
+    # Columns from the contact point into the film used for the contact angle fit.
+    contact_angle_fit_width_px = 12  # optional; default: 12
+
 [piv]
 # Settings used in PIV mode.
 
@@ -151,14 +172,14 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # syringe_force_percent =  # prompted when required
 
     [devices.camera]
-    # Cough machine LED lamp brightness (between 0 and 1), default 1.0.
-    led_brightness = 1.0  # optional; default: 1.0
+    # Cough machine LED lamp brightness (between 0 and 1).
+    led_brightness = 0.4  # optional; default: 0.4
     # Camera exposure in microseconds.
-    camera_exposure_us = 4000  # optional; default: 4000
-    # Camera gain in dB; default is 0.0.
-    camera_gain_db = 0.0  # optional; default: 0.0
+    camera_exposure_us = 16000  # optional; default: 16000
+    # Camera gain in dB.
+    camera_gain_db = 1.0  # optional; default: 1.0
     # ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.
-    roi = [0, 0, 0, 0]  # optional; default: [0, 0, 0, 0]
+    roi = [497, -127, 0, 0]  # optional; default: [497, -127, 0, 0]
     # Camera flip; empty disables it.
     flip = "vertical"  # optional; default: "vertical"
     # Camera calibration in mm per pixel.
@@ -167,13 +188,13 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording (any mode).
+    # Enable Spraytec recording (any mode).
     enabled = false  # optional; default: false
-    # SprayTec append file; leave empty to select it.
+    # Spraytec append file; leave empty to select it.
     # append_file_path =  # optional; see description
-    # SprayTec SSOP file; leave empty to select it.
+    # Spraytec SSOP file; leave empty to select it.
     # ssop_file_path =  # optional; see description
-    # SprayTec SMEA file; leave empty to select it.
+    # Spraytec SMEA file; leave empty to select it.
     # smea_file_path =  # optional; see description
 
     [devices.ops]
@@ -210,7 +231,7 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         # x_ruler_mm =  # optional; see description
         # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
         # y_ruler_mm =  # optional; see description
-        # Target SprayTec z (height) in mm; leave empty to prompt.
+        # Target Spraytec z (height) in mm; leave empty to prompt.
         # spraytec_target_z_mm =  # optional; see description
 
     [geometry.ops]

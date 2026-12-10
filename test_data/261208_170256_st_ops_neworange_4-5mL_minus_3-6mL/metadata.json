@@ -1,0 +1,515 @@
+{
+  "schema_version": 1,
+  "configuration": {
+    "experiment": {
+      "name": "st_ops_neworange_4-5mL_minus_3-6mL",
+      "mode": "film",
+      "save_data": true,
+      "series_directory": "C:\\Data\\Tests\\261202_full_layer_tests",
+      "config_file_path": "c:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\src\\tcm_control\\config\\tcm_config_film.toml"
+    },
+    "run": {
+      "nr_runs": 12,
+      "multi_run_interval_s": 0.0,
+      "confirm_before_starting_next_run": false,
+      "test_run": true,
+      "flow_curve_csv_path": "C:\\Users\\local2\\Documents\\GitHub\\twente-cough-machine\\control\\src\\tcm_control\\flow_curves\\from_model\\gupta_71kg_1-94m.csv",
+      "wait_before_run_ms": 0.0,
+      "debug_mode": false,
+      "fan_off_during_experiment": true,
+      "tank": {
+        "pressure_bar": 2.5,
+        "settling_time_s": 60.0,
+        "avg_window_s": 5.0,
+        "tolerance_bar": 0.05,
+        "poll_interval_s": 0.2,
+        "intermediate_diff_bar": -0.1,
+        "intermediate_time_s": 5.0
+      },
+      "clean_channel": {
+        "confirm_clean": true,
+        "auto_approve": true,
+        "auto_approve_pixel_threshold": 20.0,
+        "auto_approve_max_changed_fraction": 0.0001,
+        "wetting": {
+          "wetting_duration_s": 0.0,
+          "wetting_pressure_bar": 2.5,
+          "wetting_valve_current_ma": 14.0,
+          "nebuliser_fill_time_s": 60.0,
+          "nebuliser_pressure_bar": 0.1
+        },
+        "air_bursts": {
+          "burst_repetitions": 5,
+          "burst_duration_s": 2.5,
+          "burst_pressure_bar": 5.0
+        },
+        "drying": {
+          "drying_duration_s": 60.0,
+          "drying_pressure_bar": 2.5,
+          "drying_valve_current_ma": 13.0
+        }
+      },
+      "wait_before_run_us": 0
+    },
+    "film": {
+      "nr_film_images": 5,
+      "layer": {
+        "film_settling_time_s": 30,
+        "infuse_volume_ml": 4.5,
+        "infuse_rate_ml_min": 20.0,
+        "withdraw_volume_ml": 3.6,
+        "withdraw_rate_ml_min": 5.0
+      },
+      "clean_tubes": {
+        "volume_ml_layer": null,
+        "rate_ml_min_layer": null,
+        "volume_ml_repetition": null,
+        "rate_ml_min_repetition": null,
+        "repetitions": 0
+      }
+    },
+    "piv": {
+      "nebuliser": {
+        "nebulisers_enabled": true,
+        "fill_time_s": 60.0,
+        "pressure_bar": 0.1,
+        "pre_run_start_s": 0.0,
+        "post_run_finish_s": 0.0,
+        "flush": {
+          "flush_duration_s": 5.0,
+          "flush_pressure_bar": 0.3
+        }
+      }
+    },
+    "droplet": {
+      "nr_droplets_to_skip_before_recording": 0
+    },
+    "devices": {
+      "syringe_pump": {
+        "syringe_vendor_code": "hm2",
+        "syringe_volume_mL": 100.0,
+        "syringe_diameter_mm": 32.573,
+        "syringe_gang": 1,
+        "syringe_force_percent": 100.0
+      },
+      "camera": {
+        "led_brightness": 0.1,
+        "camera_exposure_us": 16000,
+        "camera_gain_db": 0.0,
+        "roi": [
+          512,
+          0,
+          0,
+          0
+        ],
+        "flip": "vertical",
+        "scale_mm_per_px": 0.016089430575096462,
+        "live_preview": true
+      },
+      "spraytec": {
+        "enabled": true,
+        "append_file_path": "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt",
+        "ssop_file_path": "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\SOP\\261204_full_layer_tests_x12.ssop",
+        "smea_file_path": "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Measurement Data\\261208a.smea"
+      },
+      "ops": {
+        "enabled": true,
+        "pre_run_s": 10.0,
+        "post_run_s": 20.0,
+        "zero_duration_s": 30.0,
+        "zero_max_counts": 20.0,
+        "max_recording_s": 7200,
+        "alarm_threshold": 4000.0,
+        "bin_boundaries_um": [
+          0.3,
+          0.374,
+          0.465,
+          0.579,
+          0.721,
+          0.897,
+          1.117,
+          1.391,
+          1.732,
+          2.156,
+          2.685,
+          3.343,
+          4.162,
+          5.182,
+          6.451,
+          8.031,
+          10.0
+        ]
+      }
+    },
+    "geometry": {
+      "spraytec": {
+        "x_ruler_zero_mm": 1030.3,
+        "y_ruler_zero_mm": 111.6,
+        "z_lift_zero_mm": 339.7,
+        "position": {
+          "x_ruler_mm": 731.0,
+          "y_ruler_mm": 112.0,
+          "spraytec_target_z_mm": -20.0
+        }
+      },
+      "ops": {
+        "position_ops1": "On optical table as reference",
+        "position_ops2": "In-line, 36 cm behind Spraytec laser beam"
+      }
+    }
+  },
+  "runtime": {
+    "status": "completed",
+    "time": {
+      "start": "261208_170256",
+      "finish": "261208_184934"
+    },
+    "output_dir": "C:\\Data\\Tests\\261202_full_layer_tests\\261208_170256_st_ops_neworange_4-5mL_minus_3-6mL",
+    "measurements": {
+      "temperature": {
+        "start": 25.31,
+        "finish": 26.95
+      },
+      "humidity": {
+        "start": 27.51,
+        "finish": 24.42
+      }
+    },
+    "comments": "- withdraw 3.55 mL for 1 mm layer?- increase OPS recording time, or at least check with time per run- spraytec faield....",
+    "preparation": {
+      "spraytec_windows_clean": true,
+      "film_tubes_cleaned": false,
+      "piv_nebuliser_flushed": null
+    },
+    "channel_cleaning": [
+      {
+        "run": "test",
+        "attempts": 1,
+        "auto_approved": false,
+        "changed_pixel_fraction": null
+      },
+      {
+        "run": 1,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 2,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 3,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 4,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 5,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 6,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 7,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 8,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 9,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 10,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 11,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      },
+      {
+        "run": 12,
+        "attempts": 1,
+        "auto_approved": true,
+        "changed_pixel_fraction": 0.0
+      }
+    ],
+    "processing": {
+      "film_height": {
+        "image_crop_left": 120,
+        "canny_thr1": 0,
+        "canny_thr2": 255,
+        "plate_height_crossing_tolerance_px": 3,
+        "film_height_average_width_px": 128,
+        "contact_angle_fit_width_px": 12,
+        "contact_point_roi": [
+          256,
+          -64,
+          15,
+          640
+        ],
+        "plate_background_extension_px": 0,
+        "threshold_method": "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
+        "edge_detection": "OpenCV Canny on vertically flipped binary images",
+        "film_subtraction": "eroded binary background minus binary film image",
+        "rim_selection": "highest edge pixel per image column",
+        "plate_height_selection": "mean rim height excluding left crop",
+        "film_height_selection": "mean around rightmost highest rim point, with window clipped to image",
+        "contact_point_selection": "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
+        "contact_angle": "acute angle of linear rim fit",
+        "film_height_error": "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; burst: root-sum-square of the mean per-image error and the sample standard deviation of the heights",
+        "contact_angle_error": "sample standard deviation over the burst images"
+      }
+    },
+    "devices": {
+      "cough_machine": {
+        "name": "CoughMachine_MCU",
+        "protocol_version": 8,
+        "connection": {
+          "port": "COM16",
+          "baudrate": 115200,
+          "timeout_s": 1
+        },
+        "settings": {
+          "max_pressure_bar": 7.2,
+          "fan_speed_off": 0.0,
+          "fan_speed_max": 1.0,
+          "fan_speed_default": 0.5,
+          "cleaning_settling": {
+            "timeout_s": 120.0,
+            "avg_window_s": 5.0,
+            "tolerance_bar": 0.05,
+            "poll_interval_s": 0.2
+          }
+        }
+      },
+      "pump": {
+        "pump_address": 0,
+        "connection": {
+          "port": "COM4",
+          "baudrate": 115200,
+          "timeout_s": 0.2
+        },
+        "settings": {
+          "rate_unit": "m/m",
+          "volume_unit": "m",
+          "status_poll_s": 1.0,
+          "phase_timeout_s": 3600.0,
+          "command_delay_s": 0.2,
+          "connection_settle_s": 2.0
+        }
+      },
+      "camera": {
+        "limits": {
+          "min_exposure_us": 0,
+          "max_exposure_us": 100000,
+          "max_gain_db": 20.0
+        }
+      },
+      "ops": {
+        "OPS1": {
+          "name": "OPS1",
+          "model": "3330",
+          "serial_number": "3330202201",
+          "firmware_version": "1.4",
+          "calibration_info": "3/21/2023,68,711",
+          "log_set_name": "TEST_001",
+          "connection": {
+            "ip": "192.168.10.11",
+            "port": 3602,
+            "timeout_s": 5.0,
+            "idle_gap_s": 0.25
+          },
+          "instrument_settings": {
+            "channels": "16,0.300,0.374,0.465,0.579,0.721,0.897,1.117,1.391,1.732,2.156,2.685,3.343,4.162,5.182,6.451,8.031,10.000,",
+            "logging": "0:0,1/1/2026,0:0:1,7200,1,0:0:1,0,0,1,1,0,1,",
+            "alarm": "1,0,0,1,4000.000",
+            "user_calibration": "0,1,1.000,1.500,0.000,0.000",
+            "flow_calibration": "1.000,0"
+          },
+          "settings": {
+            "bin_boundaries_um": [
+              0.3,
+              0.374,
+              0.465,
+              0.579,
+              0.721,
+              0.897,
+              1.117,
+              1.391,
+              1.732,
+              2.156,
+              2.685,
+              3.343,
+              4.162,
+              5.182,
+              6.451,
+              8.031,
+              10.0
+            ],
+            "alarm_threshold": 4000.0,
+            "sample_interval_s": 1,
+            "max_recording_s": 7200,
+            "poll_interval_s": 0.05,
+            "start_timeout_s": 30.0,
+            "number_of_channels": 16,
+            "start_time": "00:00",
+            "start_date": "01/01/2026",
+            "number_of_sets": 1,
+            "repeat_interval": "0:00:01",
+            "use_start_time": false,
+            "use_start_date": false,
+            "logging_enabled": true,
+            "log_to_single_file": true,
+            "survey_mode": false,
+            "keep_pump_running": true,
+            "alarm_visible": true,
+            "alarm_audible": false,
+            "alarm_relay": false,
+            "alarm_measurement_dn": true,
+            "external_flow_control": false,
+            "user_calibration_enabled": false,
+            "dead_time_correction_enabled": true,
+            "density": 1.0,
+            "refractive_index_real": 1.5,
+            "refractive_index_imaginary": 0.0,
+            "shape_correction_factor": 0.0,
+            "flow_calibration_factor": 1.0
+          },
+          "position": "On optical table as reference",
+          "zero_measurement_this_round": true
+        },
+        "OPS2": {
+          "name": "OPS2",
+          "model": "3330",
+          "serial_number": "3330202506",
+          "firmware_version": "1.4",
+          "calibration_info": "6/27/2020,624,629",
+          "log_set_name": "TEST_007",
+          "connection": {
+            "ip": "192.168.10.12",
+            "port": 3602,
+            "timeout_s": 5.0,
+            "idle_gap_s": 0.25
+          },
+          "instrument_settings": {
+            "channels": "16,0.300,0.374,0.465,0.579,0.721,0.897,1.117,1.391,1.732,2.156,2.685,3.343,4.162,5.182,6.451,8.031,10.000,",
+            "logging": "0:0,1/1/2026,0:0:1,7200,1,0:0:1,0,0,1,1,0,1,",
+            "alarm": "1,0,0,1,4000.000",
+            "user_calibration": "0,1,1.000,1.500,0.000,0.000",
+            "flow_calibration": "1.000,0"
+          },
+          "settings": {
+            "bin_boundaries_um": [
+              0.3,
+              0.374,
+              0.465,
+              0.579,
+              0.721,
+              0.897,
+              1.117,
+              1.391,
+              1.732,
+              2.156,
+              2.685,
+              3.343,
+              4.162,
+              5.182,
+              6.451,
+              8.031,
+              10.0
+            ],
+            "alarm_threshold": 4000.0,
+            "sample_interval_s": 1,
+            "max_recording_s": 7200,
+            "poll_interval_s": 0.05,
+            "start_timeout_s": 30.0,
+            "number_of_channels": 16,
+            "start_time": "00:00",
+            "start_date": "01/01/2026",
+            "number_of_sets": 1,
+            "repeat_interval": "0:00:01",
+            "use_start_time": false,
+            "use_start_date": false,
+            "logging_enabled": true,
+            "log_to_single_file": true,
+            "survey_mode": false,
+            "keep_pump_running": true,
+            "alarm_visible": true,
+            "alarm_audible": false,
+            "alarm_relay": false,
+            "alarm_measurement_dn": true,
+            "external_flow_control": false,
+            "user_calibration_enabled": false,
+            "dead_time_correction_enabled": true,
+            "density": 1.0,
+            "refractive_index_real": 1.5,
+            "refractive_index_imaginary": 0.0,
+            "shape_correction_factor": 0.0,
+            "flow_calibration_factor": 1.0
+          },
+          "position": "In-line, 36 cm behind Spraytec laser beam",
+          "zero_measurement_this_round": true
+        }
+      },
+      "spraytec": {
+        "settings": {
+          "max_append_file_size_bytes": 524288000,
+          "offer_archive_if_large": true
+        },
+        "ssop_copy_path": "C:\\Data\\Tests\\261202_full_layer_tests\\261208_170256_st_ops_neworange_4-5mL_minus_3-6mL\\spraytec\\261204_full_layer_tests_x12.ssop",
+        "smea_copy_path": "C:\\Data\\Tests\\261202_full_layer_tests\\261208_170256_st_ops_neworange_4-5mL_minus_3-6mL\\spraytec\\261208a.smea",
+        "averages_source_path": null,
+        "averages_copy_path": null,
+        "measurement_position_mm": {
+          "x": 299.3,
+          "y": 0.4,
+          "z": -20.1
+        },
+        "z_lift_mm": 319.6,
+        "audit_csv": "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\spraytec_parsing_audit.csv",
+        "laser_intensity": 84.26
+      },
+      "vertical_stage": {
+        "name": "vertical_stage",
+        "port": "COM18",
+        "baudrate": 9600,
+        "timeout_s": 1,
+        "z_lift_mm": null,
+        "move_settings": {
+          "wait_for_target": true,
+          "tolerance_mm": 0.3,
+          "timeout_s": 30.0,
+          "poll_interval_s": 0.2
+        }
+      }
+    }
+  }
+}

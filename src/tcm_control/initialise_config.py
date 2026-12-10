@@ -295,12 +295,53 @@ class CleanTubes(Settings):
         "Number of tube-cleaning repetitions.", default=0)
 
 
+class FilmDetection(Settings):
+    film_side: Literal["left", "right"] = setting(
+        "Side of the camera image the film is on; the contact point is on the other side. "
+        "\"left\" since the camera moved to the other side of the film (10 December 2026), "
+        "\"right\" before.", default="left")
+    canny_thr1: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Lower threshold for Canny edge detection.", default=0)
+    canny_thr2: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Upper threshold for Canny edge detection.", default=255)
+    plate_height_crossing_tolerance_px: Annotated[int, Field(ge=0)] = setting(
+        "Largest vertical distance between film rim and plate for the contact point, in pixels.",
+        default=2)
+    film_height_average_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Number of columns around the highest rim point averaged for the film height.",
+        default=128)
+    contact_point_roi: tuple[int, int, int, int] = setting(
+        "Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means "
+        "full extent, negative values count from the edge. Mirror it when changing film_side: "
+        "[256, -64, 15, 640] for the film on the right.", default=(158, -42, 512, -31))
+    edge_detection_roi: tuple[int, int, int, int] = setting(
+        "Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film "
+        "edges are detected, for example to leave out the end of the channel; edges and grey "
+        "levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the "
+        "whole image.", default=(0, -42, 0, -31))
+    plate_background_extension_px: Annotated[int, Field(ge=0)] = setting(
+        "Pixels by which dark plate features of the empty channel are extended before "
+        "subtracting it from the film image.", default=1)
+    contact_angle_fit_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Columns from the contact point into the film used for the contact angle fit.",
+        default=12)
+
+    @field_validator("contact_point_roi", "edge_detection_roi", mode="before")
+    @classmethod
+    def check_contact_roi(cls, value: object) -> tuple[int, int, int, int]:
+        return validate_roi(value)
+
+
 class Film(Settings):
     nr_film_images: Annotated[int, Field(ge=1)] = setting(
         "Number of film pictures taken right after each other; film height and "
         "contact angle are averaged over them, with their spread as error.", default=5)
     layer: Layer = Field(default_factory=Layer)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
+    detection: FilmDetection = Field(
+        default_factory=FilmDetection,
+        description="Film height and contact angle detection; tuned on the camera images of "
+                    "December 2026. scripts/camera_live_view.py shows the effect live.")
 
 
 class PIV(Settings):
@@ -309,13 +350,13 @@ class PIV(Settings):
 
 class CameraInputs(Settings):
     led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
-        "Cough machine LED lamp brightness (between 0 and 1), default 1.0.", default=1.0)
+        "Cough machine LED lamp brightness (between 0 and 1).", default=0.4)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
-        "Camera exposure in microseconds.", default=4000)
+        "Camera exposure in microseconds.", default=16000)
     camera_gain_db: float | None = setting(
-        "Camera gain in dB; default is 0.0.", default=0.0)
+        "Camera gain in dB.", default=1.0)
     roi: tuple[int, int, int, int] = setting(
-        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(0, 0, 0, 0))
+        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(497, -127, 0, 0))
     flip: Literal["vertical", "horizontal", "both"] | None = setting(
         "Camera flip; empty disables it.", default="vertical")
     scale_mm_per_px: Positive | None = setting(
@@ -339,34 +380,34 @@ class CameraInputs(Settings):
         return validate_gain(value)
 
 
-class SprayTecPosition(Settings):
+class SpraytecPosition(Settings):
     x_ruler_mm: float | None = setting(
         "Stage x (along-airflow) ruler reading in mm; leave empty to prompt.")
     y_ruler_mm: float | None = setting(
         "Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.")
     spraytec_target_z_mm: float | None = setting(
-        "Target SprayTec z (height) in mm; leave empty to prompt.")
+        "Target Spraytec z (height) in mm; leave empty to prompt.")
 
 
-class SprayTecGeometry(Settings):
+class SpraytecGeometry(Settings):
     x_ruler_zero_mm: float | None = setting(
         "Stage x (along-airflow) ruler zero reading in mm.", required_for="spraytec")
     y_ruler_zero_mm: float | None = setting(
         "Stage y (cross-airflow) ruler zero reading in mm.", required_for="spraytec")
     z_lift_zero_mm: float | None = setting(
         "Lift z (height) screen zero reading in mm.", required_for="spraytec")
-    position: SprayTecPosition = Field(default_factory=SprayTecPosition)
+    position: SpraytecPosition = Field(default_factory=SpraytecPosition)
 
 
-class SprayTec(Settings):
+class Spraytec(Settings):
     enabled: StrictBool = setting(
-        "Enable SprayTec recording (any mode).", default=False)
+        "Enable Spraytec recording (any mode).", default=False)
     append_file_path: str | None = setting(
-        "SprayTec append file; leave empty to select it.")
+        "Spraytec append file; leave empty to select it.")
     ssop_file_path: str | None = setting(
-        "SprayTec SSOP file; leave empty to select it.")
+        "Spraytec SSOP file; leave empty to select it.")
     smea_file_path: str | None = setting(
-        "SprayTec SMEA file; leave empty to select it.")
+        "Spraytec SMEA file; leave empty to select it.")
 
     @field_validator("append_file_path", "ssop_file_path", "smea_file_path")
     @classmethod
@@ -444,12 +485,12 @@ class OPS(Settings):
 class Devices(Settings):
     syringe_pump: Syringe = Field(default_factory=Syringe)
     camera: CameraInputs = Field(default_factory=CameraInputs)
-    spraytec: SprayTec = Field(default_factory=SprayTec)
+    spraytec: Spraytec = Field(default_factory=Spraytec)
     ops: OPS = Field(default_factory=OPS)
 
 
 class Geometry(Settings):
-    spraytec: SprayTecGeometry = Field(default_factory=SprayTecGeometry)
+    spraytec: SpraytecGeometry = Field(default_factory=SpraytecGeometry)
     ops: OPSGeometry = Field(default_factory=OPSGeometry)
 
 
@@ -568,7 +609,7 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
-    # OPS and SprayTec can be enabled in every mode
+    # OPS and Spraytec can be enabled in every mode
     if config.devices.ops.enabled:
         contexts.add("ops")
         # At least one OPS must be listed for OPS recording to make sense

@@ -16,6 +16,9 @@ from tcm_utils.time_utils import timestamp_str, timestamp_from_file
 
 RUN_LOGS_SUBDIR = "run_logs"
 CONSOLE_LOGS_SUBDIR = "host_console_logs"
+# Subfolder of each run folder for the cough machine's own data files: the run
+# log, film measurement and temperature/humidity CSVs (plots stay in the run folder)
+TCM_SUBDIR = "tcm"
 
 # In the destination folder, put several files: metadata (json),
 # cough machine event log (csv, multiple in case of droplet detection),
@@ -68,9 +71,13 @@ def write_film_measurement(
     run_dir: Path, rows: list[dict[str, int | float | str | None]],
     filename: str = "film_measurement.csv",
 ) -> None:
-    """Save film measurement rows (with equal keys) in their run directory."""
+    """Save film measurement rows (with equal keys) in the tcm subfolder of their
+    run directory."""
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+
     # Keep column names and values together in the run's CSV
-    with (run_dir / filename).open("w", newline="", encoding="utf-8") as file:
+    with (tcm_dir / filename).open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
@@ -79,8 +86,13 @@ def write_film_measurement(
 def write_ambient_measurement(
     run_dir: Path, temperature_degC: float | None, relative_humidity_percent: float | None
 ) -> None:
-    """Save the ambient conditions in the run directory, empty if unavailable."""
-    with (run_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
+    """Save the ambient conditions in the tcm subfolder of the run directory.
+
+    Unavailable values are left empty.
+    """
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+    with (tcm_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(
             ["time", "temperature_degC", "relative_humidity_percent"])
@@ -381,9 +393,6 @@ def build_run_metadata(
     channel_cleaning: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
-    # Device modules import logger, so defer this device-dependent module.
-    from tcm_control import liquid_film
-
     return {
         "schema_version": 1,
         "configuration": config,
@@ -404,29 +413,21 @@ def build_run_metadata(
             # One entry per channel cleaning in film and PIV runs
             "channel_cleaning": list(channel_cleaning),
             "processing": {
+                # The detection settings are in configuration.film.detection
                 "film_height": {
-                    "image_crop_left": liquid_film.IMAGE_CROP_LEFT,
-                    "canny_thr1": liquid_film.CANNY_THR1,
-                    "canny_thr2": liquid_film.CANNY_THR2,
-                    "plate_height_crossing_tolerance_px":
-                        liquid_film.PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
-                    "film_height_average_width_px":
-                        liquid_film.FILM_HEIGHT_AVERAGE_WIDTH_PX,
-                    "contact_angle_fit_width_px":
-                        liquid_film.CONTACT_ANGLE_FIT_WIDTH_PX,
-                    "contact_point_roi": liquid_film.CONTACT_POINT_ROI,
-                    "plate_background_extension_px":
-                        liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
                     "threshold_method":
                         "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
-                    "edge_detection": "OpenCV Canny on vertically flipped binary images",
+                    "edge_detection":
+                        "OpenCV Canny on vertically flipped binary images; edges outside the edge "
+                        "detection ROI are ignored, and Otsu thresholds use only that ROI",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
-                    "plate_height_selection": "mean rim height excluding left crop",
+                    "plate_height_selection": "mean rim height inside the edge detection ROI",
                     "film_height_selection":
-                        "mean around rightmost highest rim point, with window clipped to image",
+                        "mean around the highest rim point (furthest into the film if tied), with window shifted "
+                        "to stay inside the edge detection ROI",
                     "contact_point_selection":
-                        "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
+                        "crossing nearest the film: near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",
                     "film_height_error":
                         "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; "
