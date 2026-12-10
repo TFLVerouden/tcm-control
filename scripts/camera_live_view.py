@@ -14,7 +14,8 @@ Three windows open, the control windows to the right of the live view:
 - "Film measurement": greyed out while the measurement is off. Switched on,
   take an empty-channel picture or open one from a file, after which the
   [film.detection] settings are usable too. Switching off and on again uses
-  the last empty-channel picture. Changing the film side mirrors the contact
+  the last empty-channel picture. Measure burst measures a burst of
+  pictures as an experiment does. Changing the film side mirrors the contact
   and edge ROIs. Reset goes back to the starting values.
 
 The program starts from the config defaults in initialise_config.py (or the
@@ -40,6 +41,9 @@ button has its key underlined:
     t      take an empty-channel picture (measurement on)
     o      open an empty-channel image from a file instead (taken with the
            current ROI and flip)
+    m      measure a burst of film pictures like an experiment does (the
+           [film] nr_film_images, saved and measured in a new folder in
+           SNAPSHOT_DIR with the processed images and CSVs)
     b      show the measurement on the binarised image (with the contact ROI)
            or on the camera image
     p      print the settings as [devices.camera] and [film.detection]
@@ -55,6 +59,7 @@ cropped image.
 """
 
 import ast
+import shutil
 import subprocess
 import sys
 import time
@@ -73,8 +78,10 @@ from tcm_control import initialise_config
 from tcm_control.camera_window import CameraWindow, shortcut, to_uint8
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
-from tcm_control.initialise_config import CameraInputs, FilmDetection
-from tcm_control.liquid_film import draw_film_rois, measure_film_frame, measure_plate_height
+from tcm_control.imaging import take_snapshot
+from tcm_control.initialise_config import CameraInputs, Film, FilmDetection
+from tcm_control.liquid_film import (draw_film_rois, measure_film_frame, measure_plate_height,
+                                     record_film_measurement)
 from tcm_utils.file_dialogs import find_repo_root, pick_file
 from tcm_utils.io_utils import prompt_yes_no
 from tcm_utils.time_utils import timestamp_str
@@ -236,6 +243,8 @@ if __name__ == "__main__":
         config.get("devices", {}).get("camera", {})).model_dump()
     detection = FilmDetection.model_validate(
         config.get("film", {}).get("detection", {})).model_dump()
+    # Pictures in a burst, as in an experiment
+    nr_film_images = Film.model_validate(config.get("film", {})).nr_film_images
     exposure_us = camera_config["camera_exposure_us"]
     # None: the camera's current gain
     gain_db = camera_config["camera_gain_db"]
@@ -509,6 +518,78 @@ if __name__ == "__main__":
         film_result_label.grid(
             row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(8, 2))
         row += 1
+        # Result of the latest burst (Measure burst)
+        burst_result = tk.StringVar(value="")
+        burst_result_label = tk.Label(film, textvariable=burst_result, anchor="w",
+                                      justify="left", font=("Courier", 10))
+        burst_result_label.grid(
+            row=row, column=0, columnspan=4, sticky="w", padx=10, pady=(0, 2))
+        row += 1
+
+        def current_detection() -> dict:
+            """The [film.detection] settings as set in the film window."""
+            return {
+                **detection,
+                "film_side": film_side_var.get(),
+                **{name: slider.get() for name, slider in film_sliders.items()},
+                "contact_point_roi": tuple(slider.get() for slider in contact_sliders),
+                "edge_detection_roi": tuple(slider.get() for slider in edge_sliders),
+            }
+
+        def measure_burst() -> None:
+            """Take a burst of film pictures and measure it like an experiment.
+
+            As in cough.py after making a layer: nr_film_images pictures right
+            after each other (take_snapshot, light kept on), measured by
+            record_film_measurement. Everything goes to a new folder in the
+            snapshot folder: the pictures and a copy of the empty-channel
+            picture in camera/, the processed images, and the CSVs in tcm/.
+            The windows wait meanwhile.
+            """
+            if state["plate_measurement"] is None:
+                burst_result.set("Burst: no plate found in the empty-channel picture")
+                return
+            try:
+                scale = float(scale_var.get())
+            except ValueError:
+                burst_result.set(f"Burst: scale {scale_var.get()!r} is not a number")
+                return
+            burst_dir = snapshot_dir / f"{timestamp_str()}_film_burst"
+            camera_dir = burst_dir / "camera"
+            camera_dir.mkdir(parents=True)
+            empty_path = Path(shutil.copy2(state["empty_path"], camera_dir))
+
+            # Experiments let the camera crop; the live view crops itself, so
+            # the camera gets the ROI for the burst only
+            live_roi, live_dir = camera.roi, camera.output_dir
+            camera.roi, camera.output_dir = current_roi(), camera_dir
+            try:
+                film_paths = [
+                    take_snapshot(camera, tcm,
+                                  filename=("final_film" if nr_film_images == 1
+                                            else f"final_film_{number}"),
+                                  brightness=state["led"], leave_light_on=True)
+                    for number in range(1, nr_film_images + 1)]
+            finally:
+                camera.roi, camera.output_dir = live_roi, live_dir
+
+            try:
+                height_mm, height_error_mm, angle_deg, angle_error_deg = (
+                    record_film_measurement(burst_dir, empty_path, film_paths,
+                                            state["plate_measurement"], scale,
+                                            current_detection()))
+            except (OSError, ValueError, RuntimeError, cv2.error) as exc:
+                burst_result.set(f"Burst failed: {exc}")
+                print(f"Burst measurement failed: {exc}")
+                return
+            height_text = ("-" if height_mm is None
+                           else f"{height_mm:.3f} ± {height_error_mm:.3f} mm")
+            angle_text = ("-" if angle_deg is None else f"{angle_deg:.2f}"
+                          + ("" if angle_error_deg is None else f" ± {angle_error_deg:.2f}")
+                          + " deg")
+            burst_result.set(f"Burst of {nr_film_images}: {height_text}, {angle_text}")
+            print(f"Burst of {nr_film_images} in {burst_dir}\n"
+                  f"Film height: {height_text}; contact angle: {angle_text}")
 
         def take_empty_channel() -> None:
             # The empty channel is saved and measured like in an experiment
@@ -572,7 +653,7 @@ if __name__ == "__main__":
                 f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
 
         # Buttons in two rows, so the window is no wider than the camera
-        # controls: the measurement on top, the settings below
+        # controls: the pictures and burst on top, the view and settings below
         button_frame = tk.Frame(film)
         button_frame.grid(row=row, column=0, columnspan=4,
                           sticky="w", padx=10, pady=(6, 10))
@@ -586,12 +667,15 @@ if __name__ == "__main__":
         buttons["o"] = tk.Button(measurement_row, **shortcut("&Open empty channel"),
                                  command=open_empty_channel)
         buttons["o"].pack(side="left", padx=(6, 0))
+        buttons["m"] = tk.Button(measurement_row, **shortcut("&Measure burst"),
+                                 command=measure_burst)
+        buttons["m"].pack(side="left", padx=(6, 0))
         buttons["b"] = tk.Button(
-            measurement_row, **shortcut("&Binarised view"), command=toggle_binarised)
-        buttons["b"].pack(side="left", padx=(6, 0))
+            settings_row, **shortcut("&Binarised view"), command=toggle_binarised)
+        buttons["b"].pack(side="left")
         buttons["p"] = tk.Button(
             settings_row, **shortcut("&Print settings"), command=print_settings)
-        buttons["p"].pack(side="left")
+        buttons["p"].pack(side="left", padx=(6, 0))
 
         def reset_film() -> None:
             # Back to the detection settings and scale the program started with;
@@ -724,7 +808,7 @@ if __name__ == "__main__":
             button and the result line always stay usable; greyed-out buttons
             ignore their keys too.
             """
-            always = {buttons["p"], film_result_label}
+            always = {buttons["p"], film_result_label, burst_result_label}
             picture = {buttons["t"], buttons["o"]}
             widgets = list(film.winfo_children())
             while widgets:
@@ -777,13 +861,7 @@ if __name__ == "__main__":
                 state["crop"] = crop_now
 
             # Detection settings from the film measurement window
-            detection_now = {
-                **detection,
-                "film_side": film_side_var.get(),
-                **{name: slider.get() for name, slider in film_sliders.items()},
-                "contact_point_roi": tuple(slider.get() for slider in contact_sliders),
-                "edge_detection_roi": tuple(slider.get() for slider in edge_sliders),
-            }
+            detection_now = current_detection()
             try:
                 scale_now = float(scale_var.get())
             except ValueError:

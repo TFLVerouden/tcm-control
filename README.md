@@ -728,7 +728,13 @@ controls to its right and the film measurement window below those:
   and flip), to measure the film live, with the height and angle (or why they
   failed) shown in the window; the other settings are usable from then on.
   Switching the measurement off and on again uses the last empty-channel
-  picture. With another camera ROI or flip than the picture was taken with,
+  picture. **Measure burst** takes `[film] nr_film_images` pictures
+  right after each other and measures them as an experiment does
+  (`record_film_measurement`): a new `<time>_film_burst` folder in the
+  snapshot folder gets the pictures and a copy of the empty-channel picture in
+  `camera/`, the processed images, and `film_measurement.csv` and
+  `film_measurement_images.csv` in `tcm/`. The mean height and contact angle
+  with their spread show in the window. With another camera ROI or flip than the picture was taken with,
   the measurement pauses until they are set back or a new picture is taken.
   Switching the film side
   mirrors the contact and edge ROIs. **Reset** goes back to the starting detection
@@ -749,7 +755,7 @@ windows except while typing in a text field: `+`/`-` zoom, `f` full frame or
 cropped ROI, `s` snapshot, `a` snapshot with or without annotations, `r`/`u`
 reset or update defaults of the camera controls, `l` film measurement on or
 off, `t` take an empty-channel picture, `o` open an empty-channel image from a
-file, `b` binarised view with the contact ROI, `p` print settings, `e`/`d`
+file, `m` measure a burst, `b` binarised view with the contact ROI, `p` print settings, `e`/`d`
 reset or update defaults of the
 film measurement settings, and `q` or `Esc` quit. Printing (and quitting)
 gives `[devices.camera]` and `[film.detection]` blocks to copy into the
