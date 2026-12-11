@@ -21,11 +21,13 @@ Choose a test with TEST below. Run them in this order:
    measurement.
 
 Every test saves its data (CSV, plot, images) in a timestamped subfolder of
-OUTPUT_DIR.
+OUTPUT_DIR. Tests 3 and 4 also save the frames around the stop in frames/
+and, at the end of the script, turn them into detection.mp4.
 """
 
 import re
 import time
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -44,6 +46,7 @@ from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import wait_for_enter
 from tcm_utils.plot_style import set_grid, use_tcm_poster_style
 from tcm_utils.time_utils import timestamp_str
+from tcm_utils.video_maker import make_video
 
 # ------------------------------------------------------------------------------
 # Settings
@@ -103,6 +106,16 @@ CONSECUTIVE_FRAMES = 2
 BASELINE_S = 1.0
 # Time to keep watching after the stop
 WATCH_AFTER_STOP_S = 5.0
+# Save every frame from FRAMES_BEFORE_STOP_S before the stop until the end of
+# the watch as numbered TIFFs in frames/ (about 0.5 MB each, so ~200 MB for
+# 2 s + 5 s). The number in each filename is the "frame" column of
+# changed_fraction.csv
+SAVE_FRAMES = True
+FRAMES_BEFORE_STOP_S = 2.0
+# Turn the saved frames into detection.mp4 at the end of the script (needs
+# FFmpeg); the video plays this many times slower than real time
+MAKE_VIDEO = True
+VIDEO_SLOWDOWN = 4.0
 
 # Test 4: layer protocol after the liquid is seen
 PAUSE_AFTER_DETECTION = False
@@ -147,8 +160,9 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     """Infuse slowly until the camera sees a change, then stop the pump.
 
     Keeps watching for WATCH_AFTER_STOP_S after the stop. Saves a CSV and plot
-    of the changed fraction over time and the detection and final frames.
-    Returns the timings and volumes.
+    of the changed fraction over time, the detection and final frames, and
+    (with SAVE_FRAMES) every frame around the stop. Returns the timings and
+    volumes, and what make_detection_video needs.
     """
     y0, y1, x0, x1 = resolve_roi(DETECTION_ROI, *background.shape[:2])
     ksize = (BLUR_KSIZE, BLUR_KSIZE)
@@ -156,8 +170,13 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
         to_uint8(background)[y0:y1, x0:x1], ksize, 0)
     window = CameraWindow("Liquid detection", out_dir) if SHOW_LIVE else None
 
-    # Rows of (time since pump start, changed fraction, phase)
+    # Rows of (time since pump start, changed fraction, phase); a row's index
+    # is its frame number
     log: list[tuple[float, float, str]] = []
+    # Frames kept for saving, as (frame number, frame). Before the stop only
+    # the last FRAMES_BEFORE_STOP_S are kept, so a long infusion does not fill
+    # the memory
+    kept_frames: deque[tuple[int, np.ndarray]] = deque()
 
     # Grab one frame, compare it with the background and show it
     def grab() -> tuple[np.ndarray, float]:
@@ -210,6 +229,10 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
         frame, fraction = grab()
         t = time.perf_counter() - t_run
         log.append((t, fraction, "infusing"))
+        if SAVE_FRAMES:
+            kept_frames.append((len(log) - 1, frame))
+            while log[kept_frames[0][0]][0] < t - FRAMES_BEFORE_STOP_S:
+                kept_frames.popleft()
         nr_in_a_row = nr_in_a_row + 1 if fraction >= MIN_CHANGED_FRACTION else 0
         if t > timeout_s:
             write_now(pump, "stop")
@@ -229,6 +252,8 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     while time.perf_counter() - t_run - t_stop < WATCH_AFTER_STOP_S:
         frame, fraction = grab()
         log.append((time.perf_counter() - t_run, fraction, "stopped"))
+        if SAVE_FRAMES:
+            kept_frames.append((len(log) - 1, frame))
     if window is not None:
         window.close()
 
@@ -242,9 +267,15 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     fractions = np.array([row[1] for row in log])
     phases = np.array([row[2] for row in log])
     with open(out_dir / "changed_fraction.csv", "w") as file:
-        file.write("time_since_irun_s,changed_fraction,phase\n")
-        for t, fraction, phase in log:
-            file.write(f"{t:.4f},{fraction:.6f},{phase}\n")
+        file.write("frame,time_since_irun_s,changed_fraction,phase\n")
+        for frame_number, (t, fraction, phase) in enumerate(log):
+            file.write(f"{frame_number},{t:.4f},{fraction:.6f},{phase}\n")
+    frames_dir = out_dir / "frames"
+    if SAVE_FRAMES:
+        print(f"Saving {len(kept_frames)} frames to {frames_dir}...")
+        frames_dir.mkdir()
+        for frame_number, kept in kept_frames:
+            tifffile.imwrite(frames_dir / f"frame_{frame_number:06d}.tif", kept)
 
     # Frame intervals during infusion show how fast the loop really ran
     intervals = np.diff(times[phases == "infusing"])
@@ -257,6 +288,12 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
         "fraction_after_watch": float(fractions[stopped][-1]),
         "median_frame_interval_ms": float(np.median(intervals) * 1000)
         if intervals.size else float("nan"),
+    }
+    # For make_detection_video: frame times, so its labels show time since irun
+    video_info = {
+        "frames_dir": frames_dir,
+        "first_frame_s": log[kept_frames[0][0]][0] if kept_frames else 0.0,
+        "frame_rate_hz": 1 / float(np.median(np.diff(times[~(phases == "baseline")]))),
     }
     for key, value in result.items():
         print(f"  {key}: {value}")
@@ -276,7 +313,31 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     ax.legend()
     # Saved only; the caller shows it at the end, so the layer is not held up
     fig.savefig(out_dir / "changed_fraction.png", bbox_inches="tight")
-    return result
+    return result | video_info
+
+
+def make_detection_video(result: dict, out_dir: Path) -> None:
+    """Turn the frames saved by infuse_until_detected into detection.mp4.
+
+    The label on each frame is the time since irun; the stop was sent at
+    result["time_to_detection_s"].
+    """
+    if not (SAVE_FRAMES and MAKE_VIDEO):
+        return
+    print(f"Making a video; the pump stop was sent at "
+          f"{result['time_to_detection_s']:.2f} s")
+    make_video(
+        result["frames_dir"],
+        recording_frame_rate=result["frame_rate_hz"],
+        time_offset_s=result["first_frame_s"],
+        # make_video plays at recording rate x this value, so a fraction
+        # slows the video down
+        time_stretch_s_per_s=1 / VIDEO_SLOWDOWN,
+        time_label_unit="s",
+        output_path=out_dir / "detection.mp4",
+        confirm=False,
+        show_preview=False,
+    )
 
 
 # ------------------------------------------------------------------------------
@@ -417,7 +478,8 @@ if __name__ == "__main__":
 
         elif TEST == "detect_and_stop":
             tifffile.imwrite(out_dir / "background.tif", background)
-            infuse_until_detected(pump, camera, background, out_dir)
+            detection = infuse_until_detected(pump, camera, background, out_dir)
+            make_detection_video(detection, out_dir)
             plt.show()
 
         elif TEST == "film":
@@ -427,7 +489,7 @@ if __name__ == "__main__":
             plate_measurement = measure_plate_height(empty_path, DETECTION)
 
             # Fill the tubes up to the substrate
-            infuse_until_detected(pump, camera, background, out_dir)
+            detection = infuse_until_detected(pump, camera, background, out_dir)
             if PAUSE_AFTER_DETECTION:
                 wait_for_enter("Press ENTER to start the layer or press Ctrl+C to cancel...")
 
@@ -450,6 +512,8 @@ if __name__ == "__main__":
                 DETECTION)
             print(f"Film height: {film_height_mm} ± {film_error_mm} mm; "
                   f"contact angle: {contact_angle_deg} deg")
+            # Only now, so making the video does not hold up the layer
+            make_detection_video(detection, out_dir)
             plt.show()
 
         else:
