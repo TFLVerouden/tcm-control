@@ -6,12 +6,12 @@ from tcm_control.devices import Camera, CoughMachine
 from tcm_control.clean_channel import clean_channel
 
 # Strong Cough
-PRESSURE_BAR = 5
+PRESSURE_BAR = 4
 OPEN_DURATION_S = 5
 DRYING_PRESSURE_BAR = 2
-DRYING_DURATION_S = 0
+DRYING_DURATION_S = 30
 DRYING_VALVE_CURRENT_MA = 13
-REPETITIONS = 2
+REPETITIONS = 3
 USE_CAMERA = True
 
 if __name__ == "__main__":

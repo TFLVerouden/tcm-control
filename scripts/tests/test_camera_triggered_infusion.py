@@ -53,10 +53,10 @@ from tcm_utils.video_maker import make_video
 # ------------------------------------------------------------------------------
 
 # Which test to run: "camera_speed", "pump_response", "detect_and_stop", "film"
-TEST = "camera_speed"
+TEST = "detect_and_stop"
 
 # Folder for the results; None opens a folder picker
-OUTPUT_DIR = None
+OUTPUT_DIR = "C:\\Data\\Tests\\261210_camera_triggered_infusion"
 
 # Camera, light and film detection: the config defaults, as set with
 # "Update defaults" in scripts/camera_live_view.py. Change a value here with,
@@ -87,7 +87,7 @@ PUMP_TEST_WATCH_AFTER_STOP_S = 2.0
 PUMP_POLL_DELAY_S = 0.1
 
 # Tests 3 and 4: slow "priming" infusion until the liquid is seen
-PRIME_RATE_ML_MIN = 2.0
+PRIME_RATE_ML_MIN = 1.0
 # The pump stops by itself at this volume if nothing is seen
 PRIME_MAX_VOLUME_ML = 3.0
 # Part of the camera image (after the camera ROI) to watch: (y_start, y_end,
@@ -200,7 +200,8 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     start = time.perf_counter()
     while time.perf_counter() - start < BASELINE_S:
         _, fraction = grab()
-        log.append((time.perf_counter() - start - BASELINE_S, fraction, "baseline"))
+        log.append((time.perf_counter() - start -
+                   BASELINE_S, fraction, "baseline"))
     baseline_max = max(row[1] for row in log)
     print(f"Image noise: up to {baseline_max:.4%} of pixels changed "
           f"(detection limit {MIN_CHANGED_FRACTION:.4%})")
@@ -275,7 +276,8 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
         print(f"Saving {len(kept_frames)} frames to {frames_dir}...")
         frames_dir.mkdir()
         for frame_number, kept in kept_frames:
-            tifffile.imwrite(frames_dir / f"frame_{frame_number:06d}.tif", kept)
+            tifffile.imwrite(
+                frames_dir / f"frame_{frame_number:06d}.tif", kept)
 
     # Frame intervals during infusion show how fast the loop really ran
     intervals = np.diff(times[phases == "infusing"])
@@ -330,6 +332,10 @@ def make_detection_video(result: dict, out_dir: Path) -> None:
         result["frames_dir"],
         recording_frame_rate=result["frame_rate_hz"],
         time_offset_s=result["first_frame_s"],
+        scale_bar_calibration_path="calibration//camera//calibration_grid_500um_261210_151150_metadata.json",
+        scale_bar_length=1.0,
+        scale_bar_unit="mm",
+        scale_bar_location="upper right",
         # make_video plays at recording rate x this value, so a fraction
         # slows the video down
         time_stretch_s_per_s=1 / VIDEO_SLOWDOWN,
@@ -397,7 +403,8 @@ if __name__ == "__main__":
             # Time frames without and with the live view
             for show in [False, True]:
                 intervals = []
-                window = CameraWindow("Camera speed", out_dir) if show else None
+                window = CameraWindow(
+                    "Camera speed", out_dir) if show else None
                 previous = time.perf_counter()
                 for _ in range(NR_SPEED_FRAMES):
                     frame = to_uint8(camera.capture_frame())
@@ -448,7 +455,8 @@ if __name__ == "__main__":
             volume_at_stop = slope * t_stop + intercept
             # The last time the volume still went up shows when it stopped
             increased = np.flatnonzero(np.diff(volumes) > 0)
-            last_increase_s = times[increased[-1] + 1] if increased.size else float("nan")
+            last_increase_s = times[increased[-1] +
+                                    1] if increased.size else float("nan")
             print(f"Polled {len(samples)} samples "
                   f"({len(samples) / times[-1]:.1f} per second)")
             print(f"Rate: set {PUMP_TEST_RATE_ML_MIN:g} mL/min, "
@@ -467,7 +475,8 @@ if __name__ == "__main__":
             fig, ax = plt.subplots()
             ax.plot(times, volumes * 1000, ".", label="pump ivolume")
             fit_t = np.array([start_delay_s, t_stop])
-            ax.plot(fit_t, (slope * fit_t + intercept) * 1000, "-", label="fit")
+            ax.plot(fit_t, (slope * fit_t + intercept)
+                    * 1000, "-", label="fit")
             ax.axvline(t_stop, color="black", linestyle=":", label="stop sent")
             ax.set_xlabel("Time since irun (s)")
             ax.set_ylabel("Infused volume (uL)")
@@ -478,7 +487,8 @@ if __name__ == "__main__":
 
         elif TEST == "detect_and_stop":
             tifffile.imwrite(out_dir / "background.tif", background)
-            detection = infuse_until_detected(pump, camera, background, out_dir)
+            detection = infuse_until_detected(
+                pump, camera, background, out_dir)
             make_detection_video(detection, out_dir)
             plt.show()
 
@@ -489,9 +499,11 @@ if __name__ == "__main__":
             plate_measurement = measure_plate_height(empty_path, DETECTION)
 
             # Fill the tubes up to the substrate
-            detection = infuse_until_detected(pump, camera, background, out_dir)
+            detection = infuse_until_detected(
+                pump, camera, background, out_dir)
             if PAUSE_AFTER_DETECTION:
-                wait_for_enter("Press ENTER to start the layer or press Ctrl+C to cancel...")
+                wait_for_enter(
+                    "Press ENTER to start the layer or press Ctrl+C to cancel...")
 
             # Normal layer protocol, counted from the moment liquid was seen
             make_liquid_film(
