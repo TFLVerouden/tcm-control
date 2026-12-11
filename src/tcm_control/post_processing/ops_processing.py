@@ -3,8 +3,10 @@
 Each run folder holds the OPS data in its ``ops`` subfolder (``ops<N>.csv`` and
 ``ops<N>_accumulated.pdf``). After the experiment, ``plot_experiment_size_distributions``
 compares all OPS units with the Spraytec in ``size_distributions.pdf`` in each
-run folder, and ``plot_experiment_ops_counts`` plots the counts in time of all runs
-in ``ops_counts_all_runs.pdf`` in the experiment folder.
+run folder, ``plot_experiment_ops_counts`` plots the counts in time of all runs
+in ``ops_counts_all_runs.pdf`` in the experiment folder, and
+``plot_experiment_ops_size_distributions`` the counts per bin of all OPS units and
+runs in ``ops_size_distributions_all_runs.pdf``.
 """
 
 import csv
@@ -19,6 +21,7 @@ from matplotlib.ticker import (FixedLocator, FixedFormatter, FuncFormatter, LogL
                                MaxNLocator, NullFormatter)
 from matplotlib.markers import TICKUP
 from matplotlib.colors import to_rgb
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from natsort import natsorted
 
@@ -682,6 +685,84 @@ def plot_experiment_ops_counts(experiment_dir: Path, *, show: bool = False) -> P
         plt.close(fig)
     return saved_path
 
+def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
+                                           show: bool = False) -> Path | None:
+    """Plot the counts per bin of all OPS units and all runs together in
+    ``ops_size_distributions_all_runs.pdf`` in the experiment folder, on log-log
+    axes.
+
+    Each run is a transparent area in the colour of its OPS, with the median per
+    bin of the runs of each OPS as a line. The counts are summed over each run's
+    ``ops<N>.csv`` and not normalised. Test runs (a folder with "test" in its
+    name) are left out, as in ``size_distributions_all_runs.pdf``.
+    """
+    experiment_dir = Path(experiment_dir)
+
+    # ------------------------------------------------------------------
+    # 1. Counts per bin of every run, per OPS unit
+    # ------------------------------------------------------------------
+    with (experiment_dir / "metadata.json").open(encoding="utf-8") as file:
+        metadata = json.load(file)
+    edges = np.array(
+        metadata["configuration"]["devices"]["ops"]["bin_boundaries_um"], dtype=float)
+    counts_per_ops: dict[str, list[np.ndarray]] = {}
+    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+        if "test" in ops_dir.parent.name:
+            continue
+        # Only the ops<N>.csv files, not other CSVs in the folder
+        for ops_csv in natsorted(ops_dir.glob("ops*.csv")):
+            if re.fullmatch(r"ops\d+", ops_csv.stem):
+                counts, _, _ = read_bin_counts(ops_csv)
+                counts_per_ops.setdefault(ops_csv.stem, []).append(counts)
+    if not counts_per_ops:
+        print(f"No OPS data in the run folders of {experiment_dir}.")
+        return None
+
+    # ------------------------------------------------------------------
+    # 2. Runs as transparent areas and the median per bin as a line, per OPS
+    # ------------------------------------------------------------------
+    use_tcm_poster_style()
+    fig, ax = plt.subplots()
+    # Set the log scale first, so the filled areas reach down to the axis. From
+    # just below a single count to two decades above the highest bin (room for
+    # the two-row legend)
+    highest = max(np.max(runs) for runs in counts_per_ops.values())
+    ax.set_yscale("log")
+    ax.set_ylim(0.5, LOG_LEGEND_HEADROOM ** 2 * max(highest, 1))
+    handles = []
+    for ops_name, runs in counts_per_ops.items():
+        color = ops_color(ops_name)
+        for counts in runs:
+            plot_binned_area(ax, edges, counts, color=color, alpha=0.15,
+                             white_underlay=False, outline=False)
+        ax.stairs(np.median(runs, axis=0), edges, color=color, linewidth=2, zorder=5)
+        name = format_ops_name(ops_name)
+        handles += [Patch(facecolor=(*to_rgb(color), 0.25), edgecolor="none",
+                          label=f"{name}, runs ({len(runs)})"),
+                    Line2D([], [], color=color, linewidth=2,
+                           label=f"{name}, median per bin")]
+    style_diameter_axis(ax, list(edges))
+    ax.set_xlabel("Droplet diameter (µm)")
+    ax.set_ylabel("Counts per bin")
+    set_title_with_subtitle(ax, "OPS size distributions, all runs",
+                            "Counts summed over each run, not normalised")
+    ax.legend(handles=handles, loc="upper right", ncol=len(counts_per_ops))
+    raise_axis_frame(ax)
+    set_grid(ax)
+    fig.tight_layout()
+
+    # ------------------------------------------------------------------
+    # 3. Save and/or show the figure
+    # ------------------------------------------------------------------
+    saved_path = experiment_dir / "ops_size_distributions_all_runs.pdf"
+    fig.savefig(saved_path)
+    print(f"Plot saved to {saved_path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return saved_path
+
 
 if __name__ == "__main__":
     # Select an experiment folder and make the size distribution comparison of
@@ -693,3 +774,4 @@ if __name__ == "__main__":
         raise SystemExit("No experiment folder selected.")
     plot_experiment_size_distributions(experiment_dir, show=False)
     plot_experiment_ops_counts(experiment_dir, show=False)
+    plot_experiment_ops_size_distributions(experiment_dir, show=False)

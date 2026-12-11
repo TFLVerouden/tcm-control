@@ -25,6 +25,7 @@ from tcm_control.post_processing.ops_processing import (
     format_ops_name,
     plot_accumulated_ops_size_distribution,
     plot_experiment_ops_counts,
+    plot_experiment_ops_size_distributions,
     plot_experiment_size_distributions,
 )
 from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
@@ -1098,6 +1099,13 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     plot_experiment_ops_counts(output_dir)
                 except Exception as exc:
                     print(f"WARNING: OPS counts plot of all runs failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
+                # The counts per bin of all OPS units and runs together
+                try:
+                    plot_experiment_ops_size_distributions(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: OPS size distributions of all runs failed: {exc}. "
                           "Run post_processing/ops_processing.py on this "
                           "experiment folder to try again.")
 

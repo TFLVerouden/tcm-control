@@ -109,6 +109,7 @@ experiment_dir/
 |-- temperature_humidity.pdf
 |-- size_distributions_all_runs[_log].pdf  (OPS, with the Spraytec when recorded)
 |-- ops_counts_all_runs.pdf        (OPS)
+|-- ops_size_distributions_all_runs.pdf  (OPS)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
 |   |-- ops<N>_zero.csv
@@ -401,7 +402,11 @@ dashed line at t = 0 and the median of the runs per time step. The OPS samples o
 per second at a different fraction of a second in each run, so the median groups
 the samples by the whole second in which they end and is drawn at their mean time;
 test runs are drawn but left out of the median. Running `ops_processing.py` directly
-makes this plot as well. Device identity, settings,
+makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
+`ops_size_distributions_all_runs.pdf` in the experiment folder: the counts per bin
+of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
+normalised. Each run is a transparent area in the colour of its OPS, and the median
+per bin of each OPS is a line; test runs are left out. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
 the data set it also logs to its own memory (for example `TEST_012`), so a file
