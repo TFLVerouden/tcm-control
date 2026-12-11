@@ -621,7 +621,9 @@ spans 9 decades between 1 and 1000 µm, so with fewer decades the number distrib
 of the large droplets falls below the axis). Like all log-log plots (also those of
 the OPS), the log axis runs from one power of ten to another: its top is the power
 of ten at or above the highest bin, peaks included (`decade_above()`), so no bin is
-cut off and no value is printed. On the linear axis, bins
+cut off and no value is printed. The log range is shared by the same plots as the
+linear one (all plots of a run, or all plots of all runs, per distribution kind),
+but set apart from it. On the linear axis, bins
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
 do not set the y-range: they are cut off at the frame, with an arrow in the bin
