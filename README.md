@@ -406,7 +406,10 @@ makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
 `ops_size_distributions_all_runs.pdf` in the experiment folder: the counts per bin
 of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
 normalised. Each run is a transparent area in the colour of its OPS, and the median
-per bin of each OPS is a line; test runs are left out. Device identity, settings,
+per bin of each OPS is a line; test runs are left out. Its y-axis runs from 0.1 (so
+a single count shows) to two decades above the power of ten at or above the highest
+bin (room for the legend); the log y-axis of `size_distributions_all_runs_log.pdf`
+runs from one power of ten to another in the same way. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
 the data set it also logs to its own memory (for example `TEST_012`), so a file
@@ -615,7 +618,10 @@ The averaged size distribution of each run is shown unweighted, weighted by Cv, 
 weighted by the number concentration of each sample, on a linear and a log y-axis
 (the log axis spans `LOG_DISTRIBUTION_DECADES` (8) decades: dividing by d^3 alone
 spans 9 decades between 1 and 1000 µm, so with fewer decades the number distribution
-of the large droplets falls below the axis). On the linear axis, bins
+of the large droplets falls below the axis). Like all log-log plots (also those of
+the OPS), the log axis runs from one power of ten to another: its top is the power
+of ten at or above the highest bin, peaks included (`decade_above()`), so no bin is
+cut off and no value is printed. On the linear axis, bins
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
 do not set the y-range: they are cut off at the frame, with an arrow in the bin

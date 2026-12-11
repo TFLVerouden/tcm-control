@@ -431,6 +431,13 @@ def _save(fig, path: Path, show: bool, tight: bool = True) -> Path:
     return path
 
 
+def decade_above(value: float) -> float:
+    """Return the power of ten at or above ``value`` (e.g. 37 -> 100, 10 -> 10).
+    The log-log distribution plots (also those in ops_processing.py) run from one
+    power of ten to another."""
+    return 10.0 ** math.ceil(math.log10(value))
+
+
 def _weighted_average(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     """Average the rows of ``values``, skipping rows with a missing value or weight."""
     if weights is None:
@@ -723,19 +730,23 @@ def _plot_average_distributions(
     "linewidth", "linestyle", "filled" (a transparent area without outline, as
     ``plot_binned_area`` draws it) and "alpha" (of a filled area). The log version
     is saved in ``log_dir``, with "_log" added to the name; with ``log_only``, only
-    the log version is made. ``y_max`` should leave out the peaks that are cut off
-    (see ``max_without_peaks``): bins above the top of the axis are cut off, with
-    their value printed (see ``annotate_cut_off_bins``). The plot area is at
-    AVERAGE_AXES_RECT in every figure.
+    the log version is made. On the linear axis, ``y_max`` should leave out the
+    peaks that are cut off (see ``max_without_peaks``): bins above the top of the
+    axis are cut off, with their value printed (see ``annotate_cut_off_bins``). The
+    log axis needs no cut-off peaks: it runs from the power of ten at or above the
+    highest bin of all curves (peaks included) down LOG_DISTRIBUTION_DECADES
+    decades. The plot area is at AVERAGE_AXES_RECT in every figure.
     """
     saved = []
     for log in ((True,) if log_only else (False, True)):
         fig = plt.figure(figsize=FIGURE_SIZE)
         ax = fig.add_axes(AVERAGE_AXES_RECT)
         if log:
-            # Set the log scale first, so filled areas reach down to the axis
+            # Set the log scale first, so filled areas reach down to the axis.
+            # From one power of ten to another, with every bin inside
             ax.set_yscale("log")
-            ax.set_ylim(y_max * 10.0 ** -LOG_DISTRIBUTION_DECADES, y_max * 1.5)
+            log_top = decade_above(max(np.nanmax(curve["values"]) for curve in curves))
+            ax.set_ylim(log_top * 10.0 ** -LOG_DISTRIBUTION_DECADES, log_top)
         else:
             ax.set_ylim(0, y_max * 1.05)
 
@@ -764,12 +775,14 @@ def _plot_average_distributions(
         set_grid(ax)
         ax.legend(handles=legend_handles)
 
-        # Bins that are cut off at the top: their value in the colour of the curve
-        for curve in curves:
-            annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
-                                  obstacles=[other["values"]
-                                             for other in curves],
-                                  linewidth=curve.get("linewidth", 2))
+        # Linear axis only: bins that are cut off at the top get their value in
+        # the colour of the curve (on the log axis every bin is inside)
+        if not log:
+            for curve in curves:
+                annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
+                                      obstacles=[other["values"]
+                                                 for other in curves],
+                                      linewidth=curve.get("linewidth", 2))
         log_path = log_dir / f"{path.stem}_log{path.suffix}"
         saved.append(_save(fig, log_path if log else path, show, tight=False))
     return saved

@@ -30,6 +30,7 @@ from tcm_control.post_processing.spraytec_processing import (
     DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
     MAX_RUNS_IN_COLOUR,
     OVERLAY_LINE_ALPHA,
+    decade_above,
     read_spraytec_averages,
 )
 from tcm_utils.file_dialogs import pick_folder
@@ -59,7 +60,8 @@ LOG_DISTRIBUTION_DECADES = 4
 # The y-axis of the comparison plot runs to this factor times the highest bin, so
 # that the legend fits above the distributions
 LEGEND_HEADROOM = 1.6
-# The same on a logarithmic y-axis: one decade above the highest bin
+# The same on a logarithmic y-axis: one decade above the power of ten at or above
+# the highest bin (a power of ten, so the axis runs from decade to decade)
 LOG_LEGEND_HEADROOM = 10.0
 
 
@@ -370,8 +372,8 @@ def plot_size_distribution_curves(
     """Plot curves from ``size_distribution_curves`` (or their medians) together:
     the distributions on the left, and a thin panel on the right with one bar per
     instrument for the particles above the OPS range. With ``log_y``, the
-    distributions have a logarithmic y-axis too, down to LOG_DISTRIBUTION_DECADES
-    below the highest bin."""
+    distributions have a logarithmic y-axis too, from LOG_DISTRIBUTION_DECADES
+    below the power of ten at or above the highest bin to one decade above it."""
     edges = np.array(bin_boundaries_um, dtype=float)
     lo, hi = edges[0], edges[-1]
 
@@ -385,9 +387,13 @@ def plot_size_distribution_curves(
     # Set the log scale first, so the filled areas reach down to the axis
     y_max = max(curve["density"].max() for curve in curves)
     if log_y:
+        # From one power of ten to another: LOG_DISTRIBUTION_DECADES below the
+        # power of ten at or above the highest bin, and one decade above it for
+        # the legend
         ax.set_yscale("log")
-        ax.set_ylim(y_max * 10.0 ** -LOG_DISTRIBUTION_DECADES,
-                    y_max * LOG_LEGEND_HEADROOM)
+        log_top = decade_above(y_max)
+        ax.set_ylim(log_top * 10.0 ** -LOG_DISTRIBUTION_DECADES,
+                    log_top * LOG_LEGEND_HEADROOM)
     handles = []
     for curve in curves:
         plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
@@ -729,11 +735,12 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
     use_tcm_poster_style()
     fig, ax = plt.subplots()
     # Set the log scale first, so the filled areas reach down to the axis. From
-    # just below a single count to two decades above the highest bin (room for
-    # the two-row legend)
+    # one power of ten to another: from 0.1, so a single count still shows as a
+    # bar, to two decades above the power of ten at or above the highest bin
+    # (room for the two-row legend)
     highest = max(np.max(runs) for runs in counts_per_ops.values())
     ax.set_yscale("log")
-    ax.set_ylim(0.5, LOG_LEGEND_HEADROOM ** 2 * max(highest, 1))
+    ax.set_ylim(0.1, LOG_LEGEND_HEADROOM ** 2 * decade_above(max(highest, 1)))
     handles = []
     for ops_name, runs in counts_per_ops.items():
         color = ops_color(ops_name)
