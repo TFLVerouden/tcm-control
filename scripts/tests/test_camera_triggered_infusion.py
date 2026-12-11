@@ -19,6 +19,12 @@ Choose a test with TEST below. Run them in this order:
    droplet keeps growing after the stop.
 4. "film": test 3 followed by the normal layer protocol, then a film height
    measurement.
+5. "rate_switch": no camera. Infuses slowly, then switches to the layer rate
+   and a new target volume without stopping first (or with a quick stop and
+   restart, see SWITCH_METHOD). Shows whether the pump accepts the change while
+   running, how long the switch takes, and whether it stops at the new target.
+   The idea: in the film test, switch at the moment of detection instead of
+   stopping, so the liquid never pulls back.
 
 Every test saves its data (CSV, plot, images) in a timestamped subfolder of
 OUTPUT_DIR. Tests 3 and 4 also save the frames around the stop in frames/
@@ -52,7 +58,8 @@ from tcm_utils.video_maker import make_video
 # Settings
 # ------------------------------------------------------------------------------
 
-# Which test to run: "camera_speed", "pump_response", "detect_and_stop", "film"
+# Which test to run: "camera_speed", "pump_response", "detect_and_stop", "film",
+# "rate_switch"
 TEST = "detect_and_stop"
 
 # Folder for the results; None opens a folder picker
@@ -124,6 +131,17 @@ INFUSE_RATE_ML_MIN = 20.0
 WITHDRAW_VOLUME_ML = 3.55
 WITHDRAW_RATE_ML_MIN = 5.0
 FILM_SETTLING_TIME_S = 30.0
+
+# Test 5: infuse at the slow rate, switch after SWITCH_AFTER_S to the fast rate
+# and infuse SWITCH_EXTRA_VOLUME_ML more. This liquid ends up on the substrate,
+# so keep it small (0.5 mL takes 1.5 s at 20 mL/min) and clean afterwards
+SWITCH_SLOW_RATE_ML_MIN = 0.25
+SWITCH_AFTER_S = 3.0
+SWITCH_FAST_RATE_ML_MIN = INFUSE_RATE_ML_MIN
+SWITCH_EXTRA_VOLUME_ML = 0.5
+# "on_the_fly": send the new rate and target while the pump runs
+# "stop_restart": stop, send the new rate and target, then irun again
+SWITCH_METHOD = "on_the_fly"
 
 
 # ------------------------------------------------------------------------------
@@ -368,7 +386,7 @@ if __name__ == "__main__":
         # ----------------------------------------------------------------------
         # 2. Connect to the devices this test needs
         # ----------------------------------------------------------------------
-        if TEST != "pump_response":
+        if TEST not in ["pump_response", "rate_switch"]:
             tcm = CoughMachine()
             camera = Camera(exposure_us=CAMERA["camera_exposure_us"],
                             output_dir=out_dir, roi=CAMERA["roi"],
@@ -528,9 +546,148 @@ if __name__ == "__main__":
             make_detection_video(detection, out_dir)
             plt.show()
 
+        elif TEST == "rate_switch":
+            # Poll the infused volume until a given time since irun
+            def poll_volume_until(end_s: float) -> None:
+                while time.perf_counter() - t_run < end_s:
+                    volume = read_infused_volume_ml(pump)
+                    if volume is not None:
+                        samples.append((time.perf_counter() - t_run, volume))
+
+            # Start slowly, as in the detection step, with the same safety
+            # target; shorter reply delay for more samples
+            pump.command_delay_s = PUMP_POLL_DELAY_S
+            pump.clear_previous_command_state()
+            pump._send(f"{CMD_SET_IRATE} {SWITCH_SLOW_RATE_ML_MIN:g} m/m")
+            pump._send(f"{CMD_SET_TVOLUME} {PRIME_MAX_VOLUME_ML:g} m")
+            samples: list[tuple[float, float]] = []
+            t_run = time.perf_counter()
+            write_now(pump, "irun")
+            print(f"Infusing at {SWITCH_SLOW_RATE_ML_MIN:g} mL/min for "
+                  f"{SWITCH_AFTER_S:g} s...")
+            poll_volume_until(SWITCH_AFTER_S)
+
+            # ------------------------------------------------------------------
+            # Switch: the new target counts from the first irun, so it is the
+            # volume so far plus the extra volume. The volume so far is the
+            # last sample plus what the slow rate added since
+            # ------------------------------------------------------------------
+            t_switch = time.perf_counter() - t_run
+            t_last, v_last = samples[-1]
+            v_switch = v_last + SWITCH_SLOW_RATE_ML_MIN / 60 * (t_switch - t_last)
+            target_ml = v_switch + SWITCH_EXTRA_VOLUME_ML
+            if SWITCH_METHOD == "on_the_fly":
+                commands = [f"{CMD_SET_IRATE} {SWITCH_FAST_RATE_ML_MIN:g} m/m",
+                            f"{CMD_SET_TVOLUME} {target_ml:.4f} m"]
+            elif SWITCH_METHOD == "stop_restart":
+                commands = ["stop",
+                            f"{CMD_SET_IRATE} {SWITCH_FAST_RATE_ML_MIN:g} m/m",
+                            f"{CMD_SET_TVOLUME} {target_ml:.4f} m",
+                            "irun"]
+            else:
+                raise ValueError(f"Unknown SWITCH_METHOD {SWITCH_METHOD!r}; "
+                                 "choose on_the_fly or stop_restart.")
+            # Send each command and keep the pump's reply, to see whether it
+            # refused anything while running
+            replies: list[tuple[float, str, str]] = []
+            for command in commands:
+                reply = pump._send(command)
+                replies.append((time.perf_counter() - t_run, command,
+                                pump._decode_response(reply)[0]))
+            t_switch_done = time.perf_counter() - t_run
+            print(f"Switch sent at {t_switch:.2f} s (took "
+                  f"{(t_switch_done - t_switch) * 1000:.0f} ms); new target "
+                  f"{target_ml * 1000:.1f} uL")
+            for t, command, reply in replies:
+                print(f"  {t:.3f} s  {command!r}: {reply}")
+
+            # Keep polling until the pump should have stopped by itself, plus
+            # a little; then stop it anyway, in case it ignored the new target
+            t_expected_end = t_switch + SWITCH_EXTRA_VOLUME_ML / SWITCH_FAST_RATE_ML_MIN * 60
+            poll_volume_until(t_expected_end + PUMP_TEST_WATCH_AFTER_STOP_S)
+            write_now(pump, "stop")
+            t_safety_stop = time.perf_counter() - t_run
+
+            # Save the samples and the replies
+            times = np.array([s[0] for s in samples])
+            volumes = np.array([s[1] for s in samples])
+            np.savetxt(out_dir / "pump_volume.csv", np.column_stack([times, volumes]),
+                       delimiter=",", header="time_since_irun_s,infused_ml",
+                       comments="")
+            with open(out_dir / "switch_replies.csv", "w") as file:
+                file.write("time_since_irun_s,command,reply\n")
+                for t, command, reply in replies:
+                    file.write(f"{t:.4f},{command},\"{reply}\"\n")
+
+            # ------------------------------------------------------------------
+            # Analyse: a line through the slow part and one through the fast
+            # part; where they cross is when the new rate took over
+            # ------------------------------------------------------------------
+            slow = (volumes > 0) & (times < t_switch)
+            slow_slope, slow_intercept = np.polyfit(times[slow], volumes[slow], 1)
+            # Fast part: from a little after the switch until 90% of the extra
+            # volume, so the start and end ramps are left out
+            fast = ((times > t_switch_done + 0.2)
+                    & (volumes < v_switch + 0.9 * SWITCH_EXTRA_VOLUME_ML))
+            print(f"Polled {len(samples)} samples "
+                  f"({len(samples) / times[-1]:.1f} per second)")
+            print(f"Slow rate: set {SWITCH_SLOW_RATE_ML_MIN:g} mL/min, "
+                  f"measured {slow_slope * 60:.3f} mL/min")
+            fast_slope = None
+            if np.count_nonzero(fast) >= 3:
+                fast_slope, fast_intercept = np.polyfit(times[fast], volumes[fast], 1)
+            # Only count it as sped up if it clearly went faster than before
+            if fast_slope is not None and fast_slope > 2 * slow_slope:
+                t_takeover = (slow_intercept - fast_intercept) / (fast_slope - slow_slope)
+                print(f"Fast rate: set {SWITCH_FAST_RATE_ML_MIN:g} mL/min, "
+                      f"measured {fast_slope * 60:.3f} mL/min")
+                print(f"New rate took over {(t_takeover - t_switch) * 1000:.0f} ms "
+                      "after the switch was sent")
+            else:
+                fast_slope = None
+                print("The pump did not speed up. Check the replies above.")
+
+            # Did the pump stop by itself at the new target?
+            increased = np.flatnonzero(np.diff(volumes) > 0)
+            last_increase_s = times[increased[-1] + 1] if increased.size else float("nan")
+            if last_increase_s < t_safety_stop - 0.3:
+                print(f"Pump stopped by itself at {last_increase_s:.2f} s "
+                      f"(expected {t_expected_end:.2f} s)")
+            else:
+                print("Pump was still running when the safety stop was sent: "
+                      "it did not use the new target.")
+            print(f"Volume: target {target_ml * 1000:.1f} uL, final "
+                  f"{volumes[-1] * 1000:.1f} uL "
+                  f"({(volumes[-1] - target_ml) * 1000:+.1f} uL)")
+
+            # Plot volume over time with the fits, switch and target marked
+            use_tcm_poster_style()
+            fig, ax = plt.subplots()
+            ax.plot(times, volumes * 1000, ".", label="pump ivolume")
+            fit_t = np.array([0, t_switch])
+            ax.plot(fit_t, (slow_slope * fit_t + slow_intercept) * 1000, "-",
+                    label="slow fit")
+            if fast_slope is not None:
+                # From the takeover until the line reaches the target
+                fit_t = np.array([t_takeover,
+                                  (target_ml - fast_intercept) / fast_slope])
+                ax.plot(fit_t, (fast_slope * fit_t + fast_intercept) * 1000, "-",
+                        label="fast fit")
+            ax.axvline(t_switch, color="black", linestyle=":", label="switch sent")
+            ax.axhline(target_ml * 1000, color="grey", linestyle="--",
+                       label="new target")
+            ax.set_xlabel("Time since irun (s)")
+            ax.set_ylabel("Infused volume (uL)")
+            ax.set_title(SWITCH_METHOD)
+            set_grid(ax)
+            ax.legend()
+            fig.savefig(out_dir / "pump_volume.png", bbox_inches="tight")
+            plt.show()
+
         else:
             raise ValueError(f"Unknown TEST {TEST!r}; choose camera_speed, "
-                             "pump_response, detect_and_stop or film.")
+                             "pump_response, detect_and_stop, film or "
+                             "rate_switch.")
 
     # --------------------------------------------------------------------------
     # 4. Always stop the pump, switch off the light and release the devices
