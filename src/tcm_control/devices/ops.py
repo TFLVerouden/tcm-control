@@ -26,6 +26,10 @@ DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
 # Concentration alarm threshold in particles/cm3, used when the config sets none
 DEFAULT_ALARM_THRESHOLD = 4000.0
+# Particle refractive index (real and imaginary part), used when the config sets
+# none: water, as set in the Spraytec software
+DEFAULT_REFRACTIVE_INDEX_REAL = 1.33
+DEFAULT_REFRACTIVE_INDEX_IMAGINARY = 0.0
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
 START_TIMEOUT_S = 30.0
@@ -47,8 +51,6 @@ ALARM_MEASUREMENT_DN = 1
 USER_CALIBRATION_ENABLED = 0
 DEAD_TIME_CORRECTION_ENABLED = 1
 DENSITY = 1.0
-REFRACTIVE_INDEX_REAL = 1.5
-REFRACTIVE_INDEX_IMAGINARY = 0.0
 SHAPE_CORRECTION_FACTOR = 0.0
 FLOW_CALIBRATION_FACTOR = 1.0
 EXTERNAL_FLOW_CONTROL = 0
@@ -102,6 +104,8 @@ class OpticalParticleSizer:
         *,
         name: str = "OPS",
         max_recording_s: int = DEFAULT_MAX_RECORDING_S,
+        refractive_index_real: float = DEFAULT_REFRACTIVE_INDEX_REAL,
+        refractive_index_imaginary: float = DEFAULT_REFRACTIVE_INDEX_IMAGINARY,
         ip: str,
         port: int = DEFAULT_PORT,
         timeout_s: float = 5.0,
@@ -120,6 +124,8 @@ class OpticalParticleSizer:
         if max_recording_s <= 0:
             raise ValueError("OPS max_recording_s must be positive.")
         self.max_recording_s = int(max_recording_s)
+        self.refractive_index_real = refractive_index_real
+        self.refractive_index_imaginary = refractive_index_imaginary
         self._socket: socket.socket | None = None
         self._record_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -236,7 +242,7 @@ class OpticalParticleSizer:
         )
         self._write(
             f"WMODEUSERCAL {USER_CALIBRATION_ENABLED},{DEAD_TIME_CORRECTION_ENABLED},"
-            f"{DENSITY:g},{REFRACTIVE_INDEX_REAL:g},{REFRACTIVE_INDEX_IMAGINARY:g},"
+            f"{DENSITY:g},{self.refractive_index_real:g},{self.refractive_index_imaginary:g},"
             f"{SHAPE_CORRECTION_FACTOR:g}"
         )
         self._write(
@@ -511,8 +517,8 @@ class OpticalParticleSizer:
                 "user_calibration_enabled": bool(USER_CALIBRATION_ENABLED),
                 "dead_time_correction_enabled": bool(DEAD_TIME_CORRECTION_ENABLED),
                 "density": DENSITY,
-                "refractive_index_real": REFRACTIVE_INDEX_REAL,
-                "refractive_index_imaginary": REFRACTIVE_INDEX_IMAGINARY,
+                "refractive_index_real": self.refractive_index_real,
+                "refractive_index_imaginary": self.refractive_index_imaginary,
                 "shape_correction_factor": SHAPE_CORRECTION_FACTOR,
                 "flow_calibration_factor": FLOW_CALIBRATION_FACTOR,
             },

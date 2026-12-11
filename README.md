@@ -337,10 +337,12 @@ address, which is also saved there. After moving a USB connection from another
 PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
-the 16 size channels, the number-concentration alarm threshold, and the pre-
-and post-run times around the cough trigger. The alarm threshold is optional;
-without it, `DEFAULT_ALARM_THRESHOLD` in `devices/ops.py` (4000 particles/cm3)
-is used. After all devices are connected,
+the 16 size channels, the number-concentration alarm threshold, the particle
+refractive index, and the pre- and post-run times around the cough trigger. The
+alarm threshold is optional; without it, `DEFAULT_ALARM_THRESHOLD` in
+`devices/ops.py` (4000 particles/cm3) is used. The refractive index
+(`refractive_index_real`, `refractive_index_imaginary`) is optional too; it
+defaults to water (1.33 + 0.0i), as set in the Spraytec software. After all devices are connected,
 every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:

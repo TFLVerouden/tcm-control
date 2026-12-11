@@ -212,6 +212,10 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     max_recording_s = 7200  # optional; default: 7200
     # Concentration alarm threshold for OPS in particles/cm3.
     alarm_threshold = 4000.0  # optional; default: 4000.0
+    # Particle refractive index (real part) for OPS; 1.33 is water, as in the Spraytec.
+    refractive_index_real = 1.33  # optional; default: 1.33
+    # Particle refractive index (imaginary part, absorption) for OPS.
+    refractive_index_imaginary = 0.0  # optional; default: 0.0
     # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
 
