@@ -28,7 +28,6 @@ from natsort import natsorted
 from tcm_control.devices.ops import DO_NOT_TRUST_ABOVE_UM
 from tcm_control.post_processing.spraytec_processing import (
     DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
-    LOG_DISTRIBUTION_DECADES,
     MAX_RUNS_IN_COLOUR,
     OVERLAY_LINE_ALPHA,
     read_spraytec_averages,
@@ -50,6 +49,12 @@ OPS_DIRNAME = "ops"
 # Colour of the Spraytec in the comparison plot: the colour of its number
 # distributions in the Spraytec plots
 SPRAYTEC_COLOR = SPRAYTEC_DISTRIBUTION_COLORS[1]
+
+# The log-scale comparison plots show this many decades below their highest bin.
+# Fewer than the Spraytec's own log plots (LOG_DISTRIBUTION_DECADES in
+# spraytec_processing.py): within the OPS range (0.3-10 µm) there is no d^3 tail
+# of large droplets that needs the extra decades
+LOG_DISTRIBUTION_DECADES = 4
 
 # The y-axis of the comparison plot runs to this factor times the highest bin, so
 # that the legend fits above the distributions

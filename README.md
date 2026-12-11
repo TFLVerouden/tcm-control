@@ -386,7 +386,7 @@ the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
 the experiment folder shows the same for the median per bin of each instrument over
 the runs (test runs left out; the legend gives the number of runs, and the medians
 are not normalised again), and `size_distributions_all_runs_log.pdf` the same on a
-logarithmic y-axis. Each OPS has the same colour in all
+logarithmic y-axis (4 decades, `LOG_DISTRIBUTION_DECADES` in `ops_processing.py`). Each OPS has the same colour in all
 OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Spraytec
 has the blue of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
@@ -484,6 +484,7 @@ experiment_dir/
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
 |   |-- spraytec_background_light.pdf
 |   |-- spraytec_background_dark.pdf
+|   |-- spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf  (number, area and volume together)
 |   `-- averaged_distributions/         (own averages and comparisons)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs.pdf           (comparison of the four averages)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf
@@ -553,6 +554,13 @@ run's scatter-averaged distribution as an area and their median per bin as a bla
 line, so one deviating run does not set its shape (the medians are not scaled, so
 they need not add up to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
 compares that median with the pooled own averages of the three selections.
+`spraytec/spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf` shows that median
+as a number, surface area and volume distribution on one log-log plot (only a log
+version). They are the same distribution weighted by d^0, d^2 and d^3, so it shows
+how the weighting moves the peak: a volume peak at large droplets is no number peak,
+because dividing by d^3 is a line of slope -3 on log-log axes, and the number only
+rises where the volume rises faster than d^3 (in the test data only at the foot of
+the large-droplet mode, around 30-40 µm).
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering, the share of samples used, the Cv and the fit residual,
 with the range (min to max) of the samples used as a separate bar. The value can lie
@@ -596,13 +604,18 @@ number-based percentiles (Dn): D[4,3] computed from the bins as volume fractions
 equals the exported D[4,3]. Every distribution plot is made twice: as a volume
 distribution (`vol`, the bins as they are) and as a number distribution (`nr`, the
 bins converted when they are read, n_i ~ v_i / d_i^3 with d_i the geometric bin
-centre; this reproduces the exported Dn(10), Dn(50) and Dn(90)). The percentiles in
+centre; this reproduces the exported Dn(10), Dn(50) and Dn(90)). The surface area
+distribution (a_i ~ v_i / d_i) is only used in the plot of all three. The bins are
+equally wide in log d (15 per decade), so the percentage per bin is proportional to
+dN/dlog10 d (and dV/dlog10 d). The percentiles in
 `spraytec_percentiles_moments.pdf` are those of the SOP (Dn or Dv). Samples without a
 distribution (all bins zero) are left out of the averages.
 
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
-(the log axis spans `LOG_DISTRIBUTION_DECADES` decades). On the linear axis, bins
+(the log axis spans `LOG_DISTRIBUTION_DECADES` (8) decades: dividing by d^3 alone
+spans 9 decades between 1 and 1000 µm, so with fewer decades the number distribution
+of the large droplets falls below the axis). On the linear axis, bins
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
 do not set the y-range: they are cut off at the frame, with an arrow in the bin

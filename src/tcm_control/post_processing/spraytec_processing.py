@@ -81,8 +81,11 @@ POST_COUGH_WINDOW_S = 0.08
 # scattering is more than this many standard deviations above the pre-cough mean
 ARRIVAL_NR_STD = 5
 
-# The log-scale average distributions show this many decades below their maximum
-LOG_DISTRIBUTION_DECADES = 4
+# The log-scale average distributions show this many decades below their maximum.
+# The number per bin is the volume per bin divided by d^3, which alone spans 9
+# decades between 1 and 1000 µm, so with fewer decades the number distribution of
+# the large droplets (where most of the volume is) falls below the axis
+LOG_DISTRIBUTION_DECADES = 8
 
 # Scattering below this value (in scattering units) is shown as white in the
 # scattering-in-time plot; the Spraytec's default scattering threshold is 1
@@ -572,19 +575,23 @@ def read_spraytec_run(csv_path: Path) -> dict:
 
 def _exported_bins_to_distributions(volume_percent: np.ndarray,
                                     bin_edges_um: np.ndarray) -> dict:
-    """Return the volume ("vol") and number ("nr") distribution per bin (%).
+    """Return the volume ("vol"), surface area ("area") and number ("nr")
+    distribution per bin (%).
 
     The export always holds the volume per bin (%), also when the SOP reports
     number-based percentiles (Dn): D[4,3] computed from the bins as volume
     fractions equals the exported D[4,3]. The number per bin follows from it as
     n_i ~ v_i / d_i^3 (d_i the geometric centre of bin i), which reproduces the
-    exported Dn(10), Dn(50) and Dn(90). Samples without a distribution (all bins
-    zero) become NaN in both.
+    exported Dn(10), Dn(50) and Dn(90), and the surface area per bin as
+    a_i ~ v_i / d_i. Samples without a distribution (all bins zero) become NaN in
+    all three.
     """
     centres_um = np.sqrt(bin_edges_um[:-1] * bin_edges_um[1:])
     number = volume_percent / centres_um ** 3
+    area = volume_percent / centres_um
     with np.errstate(divide="ignore", invalid="ignore"):
         return {"nr": 100 * number / number.sum(axis=-1, keepdims=True),
+                "area": 100 * area / area.sum(axis=-1, keepdims=True),
                 "vol": 100 * volume_percent / volume_percent.sum(axis=-1, keepdims=True)}
 
 
@@ -1796,6 +1803,30 @@ def process_spraytec_experiment(
             y_max, handles,
             experiment_own_dir / f"spraytec_distr_{kind}_avg_all_runs.pdf",
             experiment_log_dir, show)
+
+    # Number, surface area and volume distribution on one log-log plot, in the
+    # experiment's spraytec folder: the median per bin of the scatter-averaged
+    # distributions of all runs. They are the same distribution weighted by d^0,
+    # d^2 and d^3, so this shows how the weighting moves the peak: the large
+    # droplets that hold most of the volume are few in number. Only a log version
+    # (a linear axis would hide the number tail and the volume of the small droplets)
+    area_median = np.nanmedian(
+        [run["scatter_average"]["distributions"]["area"] for run in runs], axis=0)
+    weighted_curves = [
+        ("Number", scatter_average_median["nr"], DISTRIBUTION_COLORS[0]),
+        ("Surface area", area_median, DISTRIBUTION_COLORS[1]),
+        ("Volume", scatter_average_median["vol"], DISTRIBUTION_COLORS[2]),
+    ]
+    saved += _plot_average_distributions(
+        [{"values": values, "color": color} for _, values, color in weighted_curves],
+        runs[0]["bin_edges_um"], "Per bin (%)",
+        "Scatter-averaged distributions by weighting, all runs",
+        f"Median per bin of {len(runs)} runs",
+        max(np.nanmax(values) for _, values, _ in weighted_curves),
+        [Line2D([], [], color=color, linewidth=2, label=label)
+         for label, _, color in weighted_curves],
+        experiment_spraytec_dir / "spraytec_distr_nr_area_vol_avg_all_runs_scatter.pdf",
+        experiment_spraytec_dir, show, log_only=True)
 
     # ----- 8d. Pre- and post-cough values of all runs ------------------------
     # Mean and standard deviation (error bars) of the first (pre-cough) and last
