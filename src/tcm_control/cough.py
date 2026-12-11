@@ -103,7 +103,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         raise ValueError(
             "OPS recording requires an experiment output directory.")
 
-    fan_off = config["run"]["fan_off_during_experiment"]
+    fan_speed = config["run"]["fan_speed_during_experiment"]
 
     # Cleaning settings
     cleaning_inputs = config["run"]["clean_channel"]
@@ -121,12 +121,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     cough_inputs = config["run"]
     tcm = CoughMachine(debug=cough_inputs["debug_mode"])
 
-    # If set up, turn off fan during experiment to prevent extra airflow
-    if fan_off:
-        print("Turning off electronics box fan during experiment")
-        tcm.set_fan_speed(CoughMachine.FAN_SPEED_OFF)
-    else:
-        tcm.set_fan_speed(CoughMachine.FAN_SPEED_DEFAULT)
+    # Set the fan speed for the experiment (by default off, to prevent extra airflow)
+    print(f"Setting electronics box fan speed to {fan_speed:g} during experiment")
+    tcm.set_fan_speed(fan_speed)
 
     # Register device so interrupt cleanup can stop it
     set_active_tcm(tcm)
@@ -391,7 +388,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # 5) Configure cough machine
         # ----------------------------------------------------------------------
 
-        # Clear memory before starting the experiment; turn off fan
+        # Clear memory before starting the experiment
         tcm.clear_memory()
 
         # Load flow curve
@@ -733,7 +730,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                   brightness=camera_inputs["led_brightness"])
 
                     # Clean the channel
-                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    # (the fan keeps its experiment speed until the final cleaning, then
+                    # runs at full speed to get rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning = clean_channel(
@@ -953,7 +951,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     tcm.set_nebuliser_pressure(0.0)
 
                     # Run cleaning routine every run
-                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    # (the fan keeps its experiment speed until the final cleaning, then
+                    # runs at full speed to get rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
                     cleaning = clean_channel(

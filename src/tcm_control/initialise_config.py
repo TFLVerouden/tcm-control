@@ -85,8 +85,9 @@ class Run(Settings):
         "Controller pre-trigger wait in milliseconds.", default=0.0)
     debug_mode: StrictBool = setting(
         "Enable cough-machine debug mode.", default=False)
-    fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
+    fan_speed_during_experiment: Annotated[float, Field(ge=0, le=1)] = setting(
+        "Speed (0-1) of the fan in the electronics box during the experiment, until the "
+        "final cleaning; 0 turns it off.", default=0.0)
 
     @field_validator("nr_runs")
     @classmethod
