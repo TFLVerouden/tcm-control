@@ -27,7 +27,7 @@ DEFAULT_SETTLE_AVG_WINDOW_S = 5.0
 DEFAULT_SETTLE_TOLERANCE_BAR = 0.05
 DEFAULT_SETTLE_POLL_INTERVAL_S = 0.2
 # Keep protocol version as a single integer. Bump only for breaking serial changes.
-DEFAULT_SUPPORTED_PROTOCOL_VERSION = 8
+DEFAULT_SUPPORTED_PROTOCOL_VERSION = 9
 
 
 class CoughMachine(PoFSerialDevice):
@@ -398,8 +398,47 @@ class CoughMachine(PoFSerialDevice):
         )
         return reply or ""
 
+    def open_cleaning_nozzle(
+        self, duration_s: Optional[float] = None, *, echo: Optional[bool] = None
+    ) -> str:
+        """Open the cleaning nozzle valve ("Henry") at the front of the machine.
+
+        With `duration_s`, this sends `H <ms>`: the firmware closes the valve
+        by itself after that time, also when this script stalls. Without it,
+        this sends `H!`: the valve stays open until `close_cleaning_nozzle` or
+        `quit`. Sending a new duration while open restarts the firmware timer.
+
+        Expects `CLEANING_NOZZLE_OPENED`.
+        """
+        if duration_s is None:
+            cmd = "H!"
+        else:
+            # The firmware takes whole milliseconds; H 0 would close the valve
+            duration_ms = round(duration_s * 1000)
+            if duration_ms <= 0:
+                raise ValueError(
+                    f"Cleaning nozzle duration must be at least 1 ms, got {duration_s} s. "
+                    "Use close_cleaning_nozzle() to close it.")
+            cmd = f"H {duration_ms}"
+        reply, _lines = self._query_and_drain(
+            cmd, expected_prefix="CLEANING_NOZZLE_OPENED", echo=echo
+        )
+        return reply or ""
+
+    def close_cleaning_nozzle(self, *, echo: Optional[bool] = None) -> str:
+        """Close the cleaning nozzle valve ("Henry") using `H 0`.
+
+        Expects `CLEANING_NOZZLE_CLOSED`.
+        """
+        reply, _lines = self._query_and_drain(
+            "H 0", expected="CLEANING_NOZZLE_CLOSED", echo=echo
+        )
+        return reply or ""
+
     def quit(self, *, echo: Optional[bool] = None) -> str:
         """Abort active MCU modes and return to idle using `Q`.
+
+        This also closes the cleaning nozzle valve and turns off the nebuliser.
 
         Expects `RETURNED_TO_IDLE`.
         """

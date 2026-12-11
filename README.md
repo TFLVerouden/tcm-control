@@ -304,6 +304,21 @@ printed each time, so you can tune both thresholds. Each cleaning is recorded in
 the film test run), the number of `attempts`, whether it was `auto_approved`,
 and the last `changed_pixel_fraction` (`null` when no comparison was made).
 
+The cleaning nozzle ("Henry", a second solenoid valve on firmware pin A3) blows
+air at the front of the machine to remove droplets there, which the airflow
+from the channel does not reach. Turn it on for each air burst with
+`[run.clean_channel.air_bursts].cleaning_nozzle_enabled = true` (default
+`false`). It opens `cleaning_nozzle_lead_s` before the main valves (default
+`0.0`; because of serial overhead the main valves then follow about 0.2 s
+later) and closes `cleaning_nozzle_close_before_end_s` before they close
+(default `0.5`), so it does not blow droplets back into the channel. Values for
+which the nozzle would never open are rejected when the config is loaded. The
+nozzle is opened with a firmware timer that closes it by itself 1 s after the
+burst should have ended, in case the script stalls; `Q` (and so an interrupt)
+also closes it. To switch it by hand, use `tcm.open_cleaning_nozzle(duration_s)`
+for a timed burst, `tcm.open_cleaning_nozzle()` to keep it open, and
+`tcm.close_cleaning_nozzle()`.
+
 For direct use, `clean_channel(tcm, camera=...)` displays snapshots; omit
 `camera` to inspect without one. Set `redo_on_request=False` to skip the
 confirmation; close the snapshot window (or press `Esc`) in that case. The

@@ -33,6 +33,11 @@ DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
 # cleaning check, so camera noise does not count as changed pixels
 AUTO_APPROVE_BLUR_KSIZE = 5
 
+# The cleaning nozzle ("Henry") is opened with a firmware timer as a backstop:
+# should this script stall, the firmware closes it this long after the burst
+# was meant to end. Normally the script closes it earlier itself.
+CLEANING_NOZZLE_BACKSTOP_EXTRA_S = 1.0
+
 
 def clean_channel(
     tcm: CoughMachine,
@@ -45,6 +50,9 @@ def clean_channel(
     burst_repetitions: int = DEFAULT_CLEAN_CYCLE_COUNT,
     burst_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     burst_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    cleaning_nozzle_enabled: bool = False,
+    cleaning_nozzle_lead_s: float = 0.0,
+    cleaning_nozzle_close_before_end_s: float = 0.5,
     drying_duration_s: float = DEFAULT_CLEAN_DRYING_DURATION_S,
     drying_pressure_bar: float | None = None,
     drying_valve_current_ma: float = DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
@@ -88,6 +96,9 @@ def clean_channel(
             burst_pressure_bar=burst_pressure_bar,
             burst_duration_s=burst_duration_s,
             burst_repetitions=burst_repetitions,
+            cleaning_nozzle_enabled=cleaning_nozzle_enabled,
+            cleaning_nozzle_lead_s=cleaning_nozzle_lead_s,
+            cleaning_nozzle_close_before_end_s=cleaning_nozzle_close_before_end_s,
             drying_pressure_bar=drying_pressure_bar,
             drying_duration_s=drying_duration_s,
             drying_valve_current_ma=drying_valve_current_ma,
@@ -175,6 +186,9 @@ def _clean_once(
     burst_repetitions: int = DEFAULT_CLEAN_CYCLE_COUNT,
     burst_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     burst_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    cleaning_nozzle_enabled: bool = False,
+    cleaning_nozzle_lead_s: float = 0.0,
+    cleaning_nozzle_close_before_end_s: float = 0.5,
     drying_duration_s: float = DEFAULT_CLEAN_DRYING_DURATION_S,
     drying_pressure_bar: float | None = None,
     drying_valve_current_ma: float = DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
@@ -193,6 +207,12 @@ def _clean_once(
 
     `burst_repetitions` may be zero. In that case, bursts are skipped and
     only the optional drying phase is executed.
+
+    With `cleaning_nozzle_enabled`, each burst also blows air through the
+    cleaning nozzle ("Henry") at the front of the machine. It opens
+    `cleaning_nozzle_lead_s` before the main valves and closes
+    `cleaning_nozzle_close_before_end_s` before they close, so it does not blow
+    droplets back into the channel.
 
     If `drying_duration_s` is greater than zero, a final drying phase is run at
     `drying_pressure_bar` when provided, otherwise at `burst_pressure_bar`, with
@@ -215,6 +235,12 @@ def _clean_once(
         raise ValueError("wetting_duration_s must be >= 0")
     if burst_repetitions < 0:
         raise ValueError("repetitions must be >= 0")
+    if cleaning_nozzle_enabled and (
+        cleaning_nozzle_lead_s + burst_duration_s - cleaning_nozzle_close_before_end_s <= 0
+    ):
+        raise ValueError(
+            "cleaning_nozzle_close_before_end_s must be smaller than "
+            "cleaning_nozzle_lead_s + burst_duration_s, otherwise the cleaning nozzle never opens")
     if wetting_duration_s > 0 and (
         wetting_pressure_bar < 0 or wetting_pressure_bar > MAX_PRESSURE_BAR
     ):
@@ -309,11 +335,37 @@ def _clean_once(
 
             countdown_beep()
             try:
+                # Open the proportional valve fully; air flows once the solenoid opens
                 tcm.set_valve_current(20, echo=echo)
+
+                # Open the cleaning nozzle ("Henry") first, then wait the lead time.
+                # Its firmware timer is only a backstop; we close it ourselves below.
+                if cleaning_nozzle_enabled:
+                    nozzle_opened_at = time.monotonic()
+                    tcm.open_cleaning_nozzle(
+                        cleaning_nozzle_lead_s + burst_duration_s + CLEANING_NOZZLE_BACKSTOP_EXTRA_S,
+                        echo=echo)
+                    time.sleep(max(0.0, nozzle_opened_at + cleaning_nozzle_lead_s
+                                   - time.monotonic()))
+
+                # Open the main solenoid; the burst is timed from its reply
                 tcm.open_solenoid(echo=echo)
-                time.sleep(burst_duration_s)
+                solenoid_opened_at = time.monotonic()
+
+                # Close the cleaning nozzle shortly before the main valves, so it
+                # does not blow droplets from the front back into the channel
+                if cleaning_nozzle_enabled:
+                    time.sleep(max(0.0, solenoid_opened_at + burst_duration_s
+                                   - cleaning_nozzle_close_before_end_s - time.monotonic()))
+                    tcm.close_cleaning_nozzle(echo=echo)
+
+                # Close the main solenoid at the end of the burst
+                time.sleep(max(0.0, solenoid_opened_at + burst_duration_s - time.monotonic()))
                 tcm.close_solenoid(echo=echo)
             finally:
+                # Make sure the cleaning nozzle is closed, also after an error
+                if cleaning_nozzle_enabled:
+                    tcm.close_cleaning_nozzle(echo=echo)
                 tcm.set_valve_current(12, echo=echo)
 
         if drying_duration_s > 0:

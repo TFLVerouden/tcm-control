@@ -140,6 +140,27 @@ class AirBursts(Settings):
         "Burst duration in seconds.", default=DEFAULT_CLEAN_VALVE_OPEN_DURATION_S)
     burst_pressure_bar: Pressure = setting(
         "Burst pressure in bar.", default=DEFAULT_CLEAN_PRESSURE_BAR)
+    cleaning_nozzle_enabled: StrictBool = setting(
+        "Also blow air through the cleaning nozzle (\"Henry\") at the front of the machine "
+        "during each burst, to remove droplets there.", default=False)
+    cleaning_nozzle_lead_s: NonNegative = setting(
+        "Time in seconds that the cleaning nozzle opens before the main valves; with 0 "
+        "the main valves follow after about 0.2 s of serial overhead.", default=0.0)
+    cleaning_nozzle_close_before_end_s: NonNegative = setting(
+        "Time in seconds that the cleaning nozzle closes before the main valves, so it "
+        "does not blow droplets back into the channel.", default=0.5)
+
+    @model_validator(mode="after")
+    def cleaning_nozzle_opens(self) -> AirBursts:
+        # The nozzle must be open for some time: it opens lead_s before the main
+        # valves and closes close_before_end_s before they close
+        if (self.cleaning_nozzle_enabled and self.cleaning_nozzle_lead_s + self.burst_duration_s
+                - self.cleaning_nozzle_close_before_end_s <= 0):
+            raise ValueError(
+                "cleaning_nozzle_close_before_end_s must be smaller than "
+                "cleaning_nozzle_lead_s + burst_duration_s, otherwise the cleaning nozzle "
+                "never opens")
+        return self
 
 
 class Drying(Settings):
