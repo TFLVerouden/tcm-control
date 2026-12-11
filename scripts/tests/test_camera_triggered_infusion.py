@@ -110,6 +110,11 @@ CLEAN_BURST_REPETITIONS = 3
 CLEAN_DRYING_PRESSURE_BAR = 2
 CLEAN_DRYING_DURATION_S = 30
 CLEAN_DRYING_VALVE_CURRENT_MA = 13
+# Cleaning nozzle ("Henry") at the front: opens LEAD_S before the main valves
+# and closes CLOSE_BEFORE_END_S before them
+CLEAN_NOZZLE_ENABLED = True
+CLEAN_NOZZLE_LEAD_S = 0.0
+CLEAN_NOZZLE_CLOSE_BEFORE_END_S = 0.5
 # The cleaned channel is compared with the run's background (the empty channel
 # before the infusion), using the config's auto-approve settings; if it differs
 # too much, you are asked whether it is clean (after a double beep)
@@ -679,6 +684,9 @@ if __name__ == "__main__":
                         burst_pressure_bar=CLEAN_BURST_PRESSURE_BAR,
                         burst_duration_s=CLEAN_BURST_DURATION_S,
                         burst_repetitions=CLEAN_BURST_REPETITIONS,
+                        cleaning_nozzle_enabled=CLEAN_NOZZLE_ENABLED,
+                        cleaning_nozzle_lead_s=CLEAN_NOZZLE_LEAD_S,
+                        cleaning_nozzle_close_before_end_s=CLEAN_NOZZLE_CLOSE_BEFORE_END_S,
                         drying_pressure_bar=CLEAN_DRYING_PRESSURE_BAR,
                         drying_duration_s=CLEAN_DRYING_DURATION_S,
                         drying_valve_current_ma=CLEAN_DRYING_VALVE_CURRENT_MA,

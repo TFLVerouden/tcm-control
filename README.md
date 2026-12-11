@@ -328,7 +328,7 @@ subfolder), also while the terminal asks whether the channel is clean. Pass
 enable the automatic check. The function returns a dict with `attempts`,
 `auto_approved` and `changed_pixel_fraction`. With both the
 cycle count and drying duration set to zero, cleaning and inspection are
-skipped. The standalone `scripts/clean_channel.py` uses the camera by default;
+skipped. The standalone `scripts/run_cleaning_routine.py` uses the camera by default;
 set `USE_CAMERA = False` to disable snapshots.
 
 ### Optical particle sizer
