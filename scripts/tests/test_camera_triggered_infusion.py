@@ -18,7 +18,8 @@ Choose a test with TEST below. Run them in this order:
    pump at once, then keep watching. Shows the detection delay and whether the
    droplet keeps growing after the stop.
 4. "film": test 3 followed by the normal layer protocol, then a film height
-   measurement.
+   measurement. With SWITCH_AT_DETECTION the pump does not stop at detection
+   but switches straight to the layer infusion (see test 5).
 5. "rate_switch": no camera. Infuses slowly, then switches to the layer rate
    and a new target volume without stopping first (or with a quick stop and
    restart, see SWITCH_METHOD). Shows whether the pump accepts the change while
@@ -45,11 +46,12 @@ from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices import Camera, CoughMachine, SyringePump
 from tcm_control.devices.camera import resolve_roi
 from tcm_control.devices.syringe_pump import CMD_SET_IRATE, CMD_SET_TVOLUME
+from tcm_control.imaging import take_snapshot
 from tcm_control.initialise_config import CameraInputs, FilmDetection
 from tcm_control.liquid_film import (make_liquid_film, measure_film_properties,
                                      measure_plate_height)
 from tcm_utils.file_dialogs import pick_folder
-from tcm_utils.io_utils import wait_for_enter
+from tcm_utils.io_utils import wait_for_enter, wait_with_progress
 from tcm_utils.plot_style import set_grid, use_tcm_poster_style
 from tcm_utils.time_utils import timestamp_str
 from tcm_utils.video_maker import make_video
@@ -125,6 +127,11 @@ MAKE_VIDEO = True
 VIDEO_SLOWDOWN = 4.0
 
 # Test 4: layer protocol after the liquid is seen
+# True: at detection, switch straight to the layer rate and volume without
+# stopping (the 4.5 mL counts from the moment liquid is seen). False: stop at
+# detection, watch for WATCH_AFTER_STOP_S, then run the normal layer protocol
+SWITCH_AT_DETECTION = True
+# Only without SWITCH_AT_DETECTION: wait for ENTER before the layer starts
 PAUSE_AFTER_DETECTION = False
 INFUSE_VOLUME_ML = 4.5
 INFUSE_RATE_ML_MIN = 20.0
@@ -174,12 +181,17 @@ def read_infused_volume_ml(pump: SyringePump) -> float | None:
 
 
 def infuse_until_detected(pump: SyringePump, camera: Camera,
-                          background: np.ndarray, out_dir: Path) -> dict:
+                          background: np.ndarray, out_dir: Path,
+                          switch: bool = False) -> dict:
     """Infuse slowly until the camera sees a change, then stop the pump.
 
-    Keeps watching for WATCH_AFTER_STOP_S after the stop. Saves a CSV and plot
-    of the changed fraction over time, the detection and final frames, and
-    (with SAVE_FRAMES) every frame around the stop. Returns the timings and
+    With switch=True the pump does not stop: it switches to INFUSE_RATE_ML_MIN
+    with a target of INFUSE_VOLUME_ML more than it has infused so far, and is
+    still running when this function returns.
+
+    Keeps watching for WATCH_AFTER_STOP_S after the stop or switch. Saves a CSV
+    and plot of the changed fraction over time, the detection and final frames,
+    and (with SAVE_FRAMES) every frame around the stop. Returns the timings and
     volumes, and what make_detection_video needs.
     """
     y0, y1, x0, x1 = resolve_roi(DETECTION_ROI, *background.shape[:2])
@@ -259,18 +271,42 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
                 f"Nothing seen after {PRIME_MAX_VOLUME_ML:g} mL. Check "
                 "DETECTION_ROI and the thresholds, or the tubes.")
 
-    # Stop the pump straight away, before anything else
-    write_now(pump, "stop")
-    t_stop = time.perf_counter() - t_run
     detection_frame = frame
-    print(f"Liquid seen after {t_stop:.2f} s; pump stopped.")
+    if not switch:
+        # Stop the pump straight away, before anything else
+        write_now(pump, "stop")
+        t_stop = time.perf_counter() - t_run
+        target_ml = None
+        print(f"Liquid seen after {t_stop:.2f} s; pump stopped.")
+    else:
+        # Ask how much is infused so far, and add what the slow rate added
+        # while the pump answered. The new target counts from the first irun,
+        # so it is that volume plus the layer volume
+        t_query = time.perf_counter() - t_run
+        v_query = read_infused_volume_ml(pump)
+        t_stop = time.perf_counter() - t_run
+        v_switch = v_query + PRIME_RATE_ML_MIN / 60 * (t_stop - t_query)
+        target_ml = v_switch + INFUSE_VOLUME_ML
+        # Rate first, so the layer infusion starts as early as possible; the
+        # rate_switch test showed the pump accepts both while running
+        for command in [f"{CMD_SET_IRATE} {INFUSE_RATE_ML_MIN:g} m/m",
+                        f"{CMD_SET_TVOLUME} {target_ml:.4f} m"]:
+            reply = pump._decode_response(pump._send(command))[0]
+            if pump._is_error_text(reply):
+                write_now(pump, "stop")
+                raise RuntimeError(f"The pump refused {command!r} while "
+                                   f"running ({reply}); it has been stopped.")
+        print(f"Liquid seen after {t_stop:.2f} s at {v_switch * 1000:.1f} uL; "
+              f"switched to {INFUSE_RATE_ML_MIN:g} mL/min until "
+              f"{target_ml * 1000:.1f} uL.")
+    after_phase = "switched" if switch else "stopped"
 
     # --------------------------------------------------------------------------
-    # 4. Keep watching after the stop
+    # 4. Keep watching after the stop or switch
     # --------------------------------------------------------------------------
     while time.perf_counter() - t_run - t_stop < WATCH_AFTER_STOP_S:
         frame, fraction = grab()
-        log.append((time.perf_counter() - t_run, fraction, "stopped"))
+        log.append((time.perf_counter() - t_run, fraction, after_phase))
         if SAVE_FRAMES:
             kept_frames.append((len(log) - 1, frame))
     if window is not None:
@@ -279,7 +315,9 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     # --------------------------------------------------------------------------
     # 5. Ask the pump what it infused, then save and report
     # --------------------------------------------------------------------------
-    infused_ml = read_infused_volume_ml(pump)
+    # After a switch the pump may still be running, so keep the volume at
+    # the switch instead
+    infused_ml = v_switch if switch else read_infused_volume_ml(pump)
     tifffile.imwrite(out_dir / "detection_frame.tif", detection_frame)
     tifffile.imwrite(out_dir / "after_stop_frame.tif", frame)
     times = np.array([row[0] for row in log])
@@ -299,9 +337,10 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
 
     # Frame intervals during infusion show how fast the loop really ran
     intervals = np.diff(times[phases == "infusing"])
-    stopped = phases == "stopped"
+    stopped = phases == after_phase
     result = {
         "time_to_detection_s": t_stop,
+        "target_ml": target_ml,
         "volume_from_rate_ml": PRIME_RATE_ML_MIN * t_stop / 60,
         "volume_from_pump_ml": infused_ml,
         "fraction_at_stop": float(fractions[~stopped][-1]),
@@ -321,12 +360,13 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
     # Plot the changed fraction over time with the stop marked
     use_tcm_poster_style()
     fig, ax = plt.subplots()
-    for phase in ["baseline", "infusing", "stopped"]:
+    for phase in ["baseline", "infusing", after_phase]:
         ax.plot(times[phases == phase], fractions[phases == phase] * 100,
                 ".-", label=phase)
     ax.axhline(MIN_CHANGED_FRACTION * 100, color="grey", linestyle="--",
                label="detection limit")
-    ax.axvline(t_stop, color="black", linestyle=":", label="stop sent")
+    ax.axvline(t_stop, color="black", linestyle=":",
+               label="switch sent" if switch else "stop sent")
     ax.set_xlabel("Time since irun (s)")
     ax.set_ylabel("Changed pixels (%)")
     set_grid(ax)
@@ -344,7 +384,7 @@ def make_detection_video(result: dict, out_dir: Path) -> None:
     """
     if not (SAVE_FRAMES and MAKE_VIDEO):
         return
-    print(f"Making a video; the pump stop was sent at "
+    print(f"Making a video; the pump stop or switch was sent at "
           f"{result['time_to_detection_s']:.2f} s")
     make_video(
         result["frames_dir"],
@@ -517,22 +557,58 @@ if __name__ == "__main__":
             plate_measurement = measure_plate_height(empty_path, DETECTION)
 
             # Fill the tubes up to the substrate
-            detection = infuse_until_detected(
-                pump, camera, background, out_dir)
-            if PAUSE_AFTER_DETECTION:
-                wait_for_enter(
-                    "Press ENTER to start the layer or press Ctrl+C to cancel...")
+            detection = infuse_until_detected(pump, camera, background, out_dir,
+                                              switch=SWITCH_AT_DETECTION)
 
-            # Normal layer protocol, counted from the moment liquid was seen
-            make_liquid_film(
-                pump, camera, tcm,
-                infuse_volume_ml=INFUSE_VOLUME_ML,
-                infuse_rate_ml_min=INFUSE_RATE_ML_MIN,
-                withdraw_volume_ml=WITHDRAW_VOLUME_ML,
-                withdraw_rate_ml_min=WITHDRAW_RATE_ML_MIN,
-                settling_time_s=FILM_SETTLING_TIME_S,
-                brightness=CAMERA["led_brightness"],
-            )
+            if SWITCH_AT_DETECTION:
+                # The layer infusion is already running: wait until the pump
+                # reaches its target, judged by its infused volume (that is
+                # what the rate_switch test checked)
+                target_ml = detection["target_ml"]
+                timeout_s = INFUSE_VOLUME_ML / INFUSE_RATE_ML_MIN * 60 + 10
+                t_wait = time.perf_counter()
+                while (read_infused_volume_ml(pump) or 0.0) < target_ml - 0.001:
+                    if time.perf_counter() - t_wait > timeout_s:
+                        raise RuntimeError(
+                            f"The pump did not reach {target_ml * 1000:.1f} uL "
+                            "in time; check the pump and the syringe.")
+                    time.sleep(0.2)
+                print(f"Layer infusion done ({INFUSE_VOLUME_ML:g} mL since the "
+                      "liquid was seen)")
+
+                # Rest of the normal layer protocol (as in make_liquid_film):
+                # settle, withdraw, settle, with a snapshot after each step
+                brightness = CAMERA["led_brightness"]
+                take_snapshot(camera, tcm, filename="film_after_infusion",
+                              brightness=brightness)
+                wait_with_progress(FILM_SETTLING_TIME_S,
+                                   label="Waiting for layer to settle...")
+                take_snapshot(camera, tcm, filename="film_after_settling",
+                              brightness=brightness)
+                print(f"Withdrawing {WITHDRAW_VOLUME_ML:g} mL at "
+                      f"{WITHDRAW_RATE_ML_MIN:g} mL/min")
+                if not pump.withdraw(volume_ml=WITHDRAW_VOLUME_ML,
+                                     rate_ml_min=WITHDRAW_RATE_ML_MIN):
+                    raise RuntimeError("Layer creation aborted: withdrawal failed.")
+                take_snapshot(camera, tcm, filename="film_after_withdrawal",
+                              brightness=brightness)
+                wait_with_progress(FILM_SETTLING_TIME_S,
+                                   label="Waiting for layer to settle...")
+            else:
+                if PAUSE_AFTER_DETECTION:
+                    wait_for_enter("Press ENTER to start the layer or press "
+                                   "Ctrl+C to cancel...")
+
+                # Normal layer protocol, counted from the moment liquid was seen
+                make_liquid_film(
+                    pump, camera, tcm,
+                    infuse_volume_ml=INFUSE_VOLUME_ML,
+                    infuse_rate_ml_min=INFUSE_RATE_ML_MIN,
+                    withdraw_volume_ml=WITHDRAW_VOLUME_ML,
+                    withdraw_rate_ml_min=WITHDRAW_RATE_ML_MIN,
+                    settling_time_s=FILM_SETTLING_TIME_S,
+                    brightness=CAMERA["led_brightness"],
+                )
 
             # Measure the layer
             tcm.set_light(CAMERA["led_brightness"])
