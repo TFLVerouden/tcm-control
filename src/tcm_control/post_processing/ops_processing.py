@@ -25,6 +25,7 @@ from natsort import natsorted
 from tcm_control.devices.ops import DO_NOT_TRUST_ABOVE_UM
 from tcm_control.post_processing.spraytec_processing import (
     DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
+    LOG_DISTRIBUTION_DECADES,
     MAX_RUNS_IN_COLOUR,
     OVERLAY_LINE_ALPHA,
     read_spraytec_averages,
@@ -50,6 +51,8 @@ SPRAYTEC_COLOR = SPRAYTEC_DISTRIBUTION_COLORS[1]
 # The y-axis of the comparison plot runs to this factor times the highest bin, so
 # that the legend fits above the distributions
 LEGEND_HEADROOM = 1.6
+# The same on a logarithmic y-axis: one decade above the highest bin
+LOG_LEGEND_HEADROOM = 10.0
 
 
 def ops_color(name: str) -> str:
@@ -354,10 +357,13 @@ def plot_size_distribution_curves(
     *,
     output_path: Path | None = None,
     show: bool = False,
+    log_y: bool = False,
 ) -> Path | None:
     """Plot curves from ``size_distribution_curves`` (or their medians) together:
     the distributions on the left, and a thin panel on the right with one bar per
-    instrument for the particles above the OPS range."""
+    instrument for the particles above the OPS range. With ``log_y``, the
+    distributions have a logarithmic y-axis too, down to LOG_DISTRIBUTION_DECADES
+    below the highest bin."""
     edges = np.array(bin_boundaries_um, dtype=float)
     lo, hi = edges[0], edges[-1]
 
@@ -368,6 +374,12 @@ def plot_size_distribution_curves(
     use_tcm_poster_style()
     fig, (ax, ax_over) = plt.subplots(
         1, 2, gridspec_kw={"width_ratios": [12, 2]})
+    # Set the log scale first, so the filled areas reach down to the axis
+    y_max = max(curve["density"].max() for curve in curves)
+    if log_y:
+        ax.set_yscale("log")
+        ax.set_ylim(y_max * 10.0 ** -LOG_DISTRIBUTION_DECADES,
+                    y_max * LOG_LEGEND_HEADROOM)
     handles = []
     for curve in curves:
         plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
@@ -377,8 +389,8 @@ def plot_size_distribution_curves(
                              label=curve["label"]))
     style_diameter_axis(ax, list(edges))
     # Headroom above the highest bin, so the legend never covers the data
-    ax.set_ylim(0, LEGEND_HEADROOM *
-                max(curve["density"].max() for curve in curves))
+    if not log_y:
+        ax.set_ylim(0, LEGEND_HEADROOM * y_max)
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
     # Title above the left subplot, centred over both after the layout (below)
     ax.set_title(title)
@@ -555,10 +567,12 @@ def plot_experiment_size_distributions(
             "oversize_percent": float(np.median(
                 [curve["oversize_percent"] for curve in runs]))})
     if median_curves:
-        saved.append(plot_size_distribution_curves(
-            median_curves, bin_boundaries_um, "Size distributions, median of runs",
-            output_path=experiment_dir / "size_distributions_all_runs.pdf",
-            show=show))
+        # On a linear and on a logarithmic y-axis
+        for log_y, suffix in ((False, ""), (True, "_log")):
+            saved.append(plot_size_distribution_curves(
+                median_curves, bin_boundaries_um, "Size distributions, median of runs",
+                output_path=experiment_dir / f"size_distributions_all_runs{suffix}.pdf",
+                show=show, log_y=log_y))
     progress.update(1)
     progress.close()
     print(f"{len(saved)} size distribution plots saved in {experiment_dir}")

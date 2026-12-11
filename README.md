@@ -107,7 +107,7 @@ experiment_dir/
 |-- metadata.json
 |-- film_height_contact_angle.pdf  (film mode)
 |-- temperature_humidity.pdf
-|-- size_distributions_all_runs.pdf (OPS, with the Spraytec when recorded)
+|-- size_distributions_all_runs[_log].pdf  (OPS, with the Spraytec when recorded)
 |-- ops_counts_all_runs.pdf        (OPS)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
@@ -384,7 +384,8 @@ shows, per instrument, the particles above 10 µm as a percentage of those withi
 the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
 the experiment folder shows the same for the median per bin of each instrument over
 the runs (test runs left out; the legend gives the number of runs, and the medians
-are not normalised again). Each OPS has the same colour in all
+are not normalised again), and `size_distributions_all_runs_log.pdf` the same on a
+logarithmic y-axis. Each OPS has the same colour in all
 OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Spraytec
 has the blue of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
@@ -472,7 +473,7 @@ experiment_dir/
 |-- spraytec_pre_post_cough.pdf
 |-- spraytec_cough_arrival_time.pdf
 |-- spraytec_scatter_averages_in_time.pdf
-|-- spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf
+|-- spraytec_distr_<nr|vol>_avg_all_runs_scatter[_log].pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
 |   |-- <experiment>_averages.csv       (scatter-data averages of all runs)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
@@ -482,7 +483,7 @@ experiment_dir/
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs.pdf           (comparison of the four averages)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf
 |       `-- log/                        (log versions of all distributions above)
-|           `-- spraytec_distr_<nr|vol>_avg_all_runs[_<filter>|_scatter]_log.pdf
+|           `-- spraytec_distr_<nr|vol>_avg_all_runs[_<filter>]_log.pdf
 `-- run1/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
@@ -508,8 +509,10 @@ Distribution plots are named `spraytec_distr_<nr|vol>_<avg|in_time>[_<filter>][_
 three own sample selections below, and `scatter` for the Spraytec's own average. The
 plots of all runs have `_all_runs` after `avg`. Only the Spraytec's own
 scatter-averaged results are outside `averaged_distributions`; the comparisons are
-named without a filter, so they are listed first. All `_log` versions are in the
-`log` folder of `averaged_distributions`.
+named without a filter, so they are listed first. The `_log` versions are in the
+`log` folder of `averaged_distributions`, except the one of
+`spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf`, which is next to it in the
+experiment folder.
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:

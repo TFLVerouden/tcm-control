@@ -1771,7 +1771,8 @@ def process_spraytec_experiment(
             run_handles + [Line2D([], [], color="#000000", linewidth=2,
                                   label="Median per bin")],
             output_dir / f"spraytec_distr_{kind}_avg_all_runs_scatter.pdf",
-            experiment_log_dir, show)
+            # Its log version next to it in the experiment folder
+            output_dir, show)
 
         # Comparison of the four ways to average all runs: the median per bin of the
         # scatter-averaged distributions, and the pooled own averages of each
