@@ -28,11 +28,14 @@ Choose a test with TEST below. Run them in this order:
    stopping, so the liquid never pulls back.
 
 Every test saves its data (CSV, plot, images) in a timestamped subfolder of
-OUTPUT_DIR. Tests 3 and 4 also save the frames around the stop in frames/
-and, at the end of the script, turn them into detection.mp4.
+OUTPUT_DIR. Tests 3 and 4 do NR_RUNS runs in a row, each in its own run<N>/
+folder, and clean the channel between runs. They save the frames around the
+stop in frames/, turn them into detection.mp4 at the end of each run, and then
+delete the frames (unless KEEP_FRAMES).
 """
 
 import re
+import shutil
 import time
 from collections import deque
 from pathlib import Path
@@ -43,11 +46,13 @@ import numpy as np
 import tifffile
 
 from tcm_control.camera_window import CameraWindow, to_uint8
+from tcm_control.clean_channel import clean_channel
 from tcm_control.devices import Camera, CoughMachine, SyringePump
 from tcm_control.devices.camera import resolve_roi
 from tcm_control.devices.syringe_pump import CMD_SET_IRATE, CMD_SET_TVOLUME
 from tcm_control.imaging import take_snapshot
-from tcm_control.initialise_config import CameraInputs, FilmDetection
+from tcm_control.initialise_config import (CameraInputs, CleanChannel,
+                                           FilmDetection)
 from tcm_control.liquid_film import (make_liquid_film, measure_film_properties,
                                      measure_plate_height)
 from tcm_utils.file_dialogs import pick_folder
@@ -95,6 +100,21 @@ PUMP_TEST_WATCH_AFTER_STOP_S = 2.0
 # default is 0.2 s); shorter gives more volume samples per second
 PUMP_POLL_DELAY_S = 0.1
 
+# Tests 3 and 4: number of runs in a row, with a channel cleaning in between
+# (not after the last run)
+NR_RUNS = 3
+# Cleaning between runs (same as scripts/run_cleaning_routine.py)
+CLEAN_BURST_PRESSURE_BAR = 4
+CLEAN_BURST_DURATION_S = 5
+CLEAN_BURST_REPETITIONS = 3
+CLEAN_DRYING_PRESSURE_BAR = 2
+CLEAN_DRYING_DURATION_S = 30
+CLEAN_DRYING_VALVE_CURRENT_MA = 13
+# The cleaned channel is compared with the run's background (the empty channel
+# before the infusion), using the config's auto-approve settings; if it differs
+# too much, you are asked whether it is clean (after a double beep)
+CLEANING = CleanChannel().model_dump()
+
 # Tests 3 and 4: slow "priming" infusion until the liquid is seen
 PRIME_RATE_ML_MIN = 1.0
 # The pump stops by itself at this volume if nothing is seen
@@ -125,6 +145,10 @@ FRAMES_BEFORE_STOP_S = 2.0
 # FFmpeg); the video plays this many times slower than real time
 MAKE_VIDEO = True
 VIDEO_SLOWDOWN = 4.0
+# Keep the frame TIFFs after the video is made; False deletes frames/ once
+# detection.mp4 exists (detection_frame.tif, after_stop_frame.tif and
+# background.tif are always kept)
+KEEP_FRAMES = False
 
 # Test 4: layer protocol after the liquid is seen
 # True: at detection, switch straight to the layer rate and volume without
@@ -386,7 +410,7 @@ def make_detection_video(result: dict, out_dir: Path) -> None:
         return
     print(f"Making a video; the pump stop or switch was sent at "
           f"{result['time_to_detection_s']:.2f} s")
-    make_video(
+    video_path = make_video(
         result["frames_dir"],
         recording_frame_rate=result["frame_rate_hz"],
         time_offset_s=result["first_frame_s"],
@@ -402,6 +426,12 @@ def make_detection_video(result: dict, out_dir: Path) -> None:
         confirm=False,
         show_preview=False,
     )
+
+    # Only delete the frames once the video is really there
+    if not KEEP_FRAMES and video_path is not None and Path(video_path).exists():
+        shutil.rmtree(result["frames_dir"])
+        print(f"Deleted the frames in {result['frames_dir']}; the video is "
+              f"{Path(video_path).name}")
 
 
 # ------------------------------------------------------------------------------
@@ -543,84 +573,119 @@ if __name__ == "__main__":
             fig.savefig(out_dir / "pump_volume.png", bbox_inches="tight")
             plt.show()
 
-        elif TEST == "detect_and_stop":
-            tifffile.imwrite(out_dir / "background.tif", background)
-            detection = infuse_until_detected(
-                pump, camera, background, out_dir)
-            make_detection_video(detection, out_dir)
-            plt.show()
+        elif TEST in ["detect_and_stop", "film"]:
+            for run in range(1, NR_RUNS + 1):
+                # Each run gets its own folder; camera snapshots go there too
+                run_dir = out_dir / f"run{run}"
+                run_dir.mkdir()
+                camera.output_dir = run_dir
+                print(f"\n===== Run {run} of {NR_RUNS} =====")
 
-        elif TEST == "film":
-            # Use the background as the empty-channel image for the plate
-            empty_path = out_dir / "empty_channel.tif"
-            tifffile.imwrite(empty_path, background)
-            plate_measurement = measure_plate_height(empty_path, DETECTION)
+                # Fresh background of the empty channel; the previous run's
+                # snapshots and cleaning switched the light off
+                tcm.set_light(CAMERA["led_brightness"])
+                background = camera.capture_frame()
+                background_path = run_dir / "background.tif"
+                tifffile.imwrite(background_path, background)
 
-            # Fill the tubes up to the substrate
-            detection = infuse_until_detected(pump, camera, background, out_dir,
-                                              switch=SWITCH_AT_DETECTION)
+                if TEST == "detect_and_stop":
+                    detection = infuse_until_detected(
+                        pump, camera, background, run_dir)
+                else:
+                    # The background is the empty-channel image for the plate
+                    plate_measurement = measure_plate_height(
+                        background_path, DETECTION)
 
-            if SWITCH_AT_DETECTION:
-                # The layer infusion is already running: wait until the pump
-                # reaches its target, judged by its infused volume (that is
-                # what the rate_switch test checked)
-                target_ml = detection["target_ml"]
-                timeout_s = INFUSE_VOLUME_ML / INFUSE_RATE_ML_MIN * 60 + 10
-                t_wait = time.perf_counter()
-                while (read_infused_volume_ml(pump) or 0.0) < target_ml - 0.001:
-                    if time.perf_counter() - t_wait > timeout_s:
-                        raise RuntimeError(
-                            f"The pump did not reach {target_ml * 1000:.1f} uL "
-                            "in time; check the pump and the syringe.")
-                    time.sleep(0.2)
-                print(f"Layer infusion done ({INFUSE_VOLUME_ML:g} mL since the "
-                      "liquid was seen)")
+                    # Fill the tubes up to the substrate
+                    detection = infuse_until_detected(pump, camera, background, run_dir,
+                                                      switch=SWITCH_AT_DETECTION)
 
-                # Rest of the normal layer protocol (as in make_liquid_film):
-                # settle, withdraw, settle, with a snapshot after each step
-                brightness = CAMERA["led_brightness"]
-                take_snapshot(camera, tcm, filename="film_after_infusion",
-                              brightness=brightness)
-                wait_with_progress(FILM_SETTLING_TIME_S,
-                                   label="Waiting for layer to settle...")
-                take_snapshot(camera, tcm, filename="film_after_settling",
-                              brightness=brightness)
-                print(f"Withdrawing {WITHDRAW_VOLUME_ML:g} mL at "
-                      f"{WITHDRAW_RATE_ML_MIN:g} mL/min")
-                if not pump.withdraw(volume_ml=WITHDRAW_VOLUME_ML,
-                                     rate_ml_min=WITHDRAW_RATE_ML_MIN):
-                    raise RuntimeError("Layer creation aborted: withdrawal failed.")
-                take_snapshot(camera, tcm, filename="film_after_withdrawal",
-                              brightness=brightness)
-                wait_with_progress(FILM_SETTLING_TIME_S,
-                                   label="Waiting for layer to settle...")
-            else:
-                if PAUSE_AFTER_DETECTION:
-                    wait_for_enter("Press ENTER to start the layer or press "
-                                   "Ctrl+C to cancel...")
+                    if SWITCH_AT_DETECTION:
+                        # The layer infusion is already running: wait until the pump
+                        # reaches its target, judged by its infused volume (that is
+                        # what the rate_switch test checked)
+                        target_ml = detection["target_ml"]
+                        timeout_s = INFUSE_VOLUME_ML / INFUSE_RATE_ML_MIN * 60 + 10
+                        t_wait = time.perf_counter()
+                        while (read_infused_volume_ml(pump) or 0.0) < target_ml - 0.001:
+                            if time.perf_counter() - t_wait > timeout_s:
+                                raise RuntimeError(
+                                    f"The pump did not reach {target_ml * 1000:.1f} uL "
+                                    "in time; check the pump and the syringe.")
+                            time.sleep(0.2)
+                        print(f"Layer infusion done ({INFUSE_VOLUME_ML:g} mL since the "
+                              "liquid was seen)")
 
-                # Normal layer protocol, counted from the moment liquid was seen
-                make_liquid_film(
-                    pump, camera, tcm,
-                    infuse_volume_ml=INFUSE_VOLUME_ML,
-                    infuse_rate_ml_min=INFUSE_RATE_ML_MIN,
-                    withdraw_volume_ml=WITHDRAW_VOLUME_ML,
-                    withdraw_rate_ml_min=WITHDRAW_RATE_ML_MIN,
-                    settling_time_s=FILM_SETTLING_TIME_S,
-                    brightness=CAMERA["led_brightness"],
-                )
+                        # Rest of the normal layer protocol (as in make_liquid_film):
+                        # settle, withdraw, settle, with a snapshot after each step
+                        brightness = CAMERA["led_brightness"]
+                        take_snapshot(camera, tcm, filename="film_after_infusion",
+                                      brightness=brightness)
+                        wait_with_progress(FILM_SETTLING_TIME_S,
+                                           label="Waiting for layer to settle...")
+                        take_snapshot(camera, tcm, filename="film_after_settling",
+                                      brightness=brightness)
+                        print(f"Withdrawing {WITHDRAW_VOLUME_ML:g} mL at "
+                              f"{WITHDRAW_RATE_ML_MIN:g} mL/min")
+                        if not pump.withdraw(volume_ml=WITHDRAW_VOLUME_ML,
+                                             rate_ml_min=WITHDRAW_RATE_ML_MIN):
+                            raise RuntimeError("Layer creation aborted: withdrawal failed.")
+                        take_snapshot(camera, tcm, filename="film_after_withdrawal",
+                                      brightness=brightness)
+                        wait_with_progress(FILM_SETTLING_TIME_S,
+                                           label="Waiting for layer to settle...")
+                    else:
+                        if PAUSE_AFTER_DETECTION:
+                            wait_for_enter("Press ENTER to start the layer or press "
+                                           "Ctrl+C to cancel...")
 
-            # Measure the layer
-            tcm.set_light(CAMERA["led_brightness"])
-            final_path = camera.snapshot(filename="final_film")
-            film_height_mm, film_error_mm, contact_angle_deg, _ = measure_film_properties(
-                final_path, plate_measurement, CAMERA["scale_mm_per_px"], out_dir,
-                DETECTION)
-            print(f"Film height: {film_height_mm} ± {film_error_mm} mm; "
-                  f"contact angle: {contact_angle_deg} deg")
-            # Only now, so making the video does not hold up the layer
-            make_detection_video(detection, out_dir)
-            plt.show()
+                        # Normal layer protocol, counted from the moment liquid was seen
+                        make_liquid_film(
+                            pump, camera, tcm,
+                            infuse_volume_ml=INFUSE_VOLUME_ML,
+                            infuse_rate_ml_min=INFUSE_RATE_ML_MIN,
+                            withdraw_volume_ml=WITHDRAW_VOLUME_ML,
+                            withdraw_rate_ml_min=WITHDRAW_RATE_ML_MIN,
+                            settling_time_s=FILM_SETTLING_TIME_S,
+                            brightness=CAMERA["led_brightness"],
+                        )
+
+                    # Measure the layer
+                    tcm.set_light(CAMERA["led_brightness"])
+                    final_path = camera.snapshot(filename="final_film")
+                    film_height_mm, film_error_mm, contact_angle_deg, _ = measure_film_properties(
+                        final_path, plate_measurement, CAMERA["scale_mm_per_px"], run_dir,
+                        DETECTION)
+                    print(f"Film height: {film_height_mm} ± {film_error_mm} mm; "
+                          f"contact angle: {contact_angle_deg} deg")
+
+                # Only now, so making the video does not hold up the layer
+                make_detection_video(detection, run_dir)
+                # Show the plots of a single run; with several, only save them
+                if NR_RUNS == 1:
+                    plt.show()
+                else:
+                    plt.close("all")
+
+                # ------------------------------------------------------------
+                # Clean the channel before the next run
+                # ------------------------------------------------------------
+                if run < NR_RUNS:
+                    print("Cleaning the channel before the next run...")
+                    clean_channel(
+                        tcm,
+                        camera=camera,
+                        brightness=CAMERA["led_brightness"],
+                        burst_pressure_bar=CLEAN_BURST_PRESSURE_BAR,
+                        burst_duration_s=CLEAN_BURST_DURATION_S,
+                        burst_repetitions=CLEAN_BURST_REPETITIONS,
+                        drying_pressure_bar=CLEAN_DRYING_PRESSURE_BAR,
+                        drying_duration_s=CLEAN_DRYING_DURATION_S,
+                        drying_valve_current_ma=CLEAN_DRYING_VALVE_CURRENT_MA,
+                        reference_image_path=background_path,
+                        pixel_threshold=CLEANING["auto_approve_pixel_threshold"],
+                        max_changed_fraction=CLEANING["auto_approve_max_changed_fraction"],
+                    )
 
         elif TEST == "rate_switch":
             # Poll the infused volume until a given time since irun
