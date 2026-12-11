@@ -1,19 +1,22 @@
 """Live camera view with controls for the camera, light and film measurement.
 
 Use it to set up the camera, lighting and film detection before an experiment.
-Three windows open, the control windows to the right of the live view:
+The live view opens first; the two control windows open to the right of it:
 
 - "Camera live view": the image at its true pixel size, with the mean grey
   level, the share of saturated (255) and black (0) pixels, a focus measure
-  (higher is sharper) and the frame rate below it, and buttons to zoom and save
-  a snapshot. The other camera views (layer preview, cleaning check) use the
-  same window, from tcm_control.camera_window.
-- "Camera controls": exposure, gain, LED light, flip and ROI, and the film
-  measurement on/off switch. Drag a slider, or type a value and press Enter.
-  Reset goes back to the starting values.
-- "Film measurement": greyed out while the measurement is off. Switched on,
-  take an empty-channel picture or open one from a file, after which the
-  [film.detection] settings are usable too. Switching off and on again uses
+  (higher is sharper) and the frame rate below it, and buttons to zoom, save
+  a snapshot and open the camera controls. The other camera views (layer
+  preview, cleaning check) use the same window, from tcm_control.camera_window.
+  Closing it ends the program.
+- "Camera controls": opened with the Controls button. Exposure, gain, LED
+  light, flip and ROI, and the film measurement on/off switch. Drag a slider,
+  or type a value and press Enter. Reset goes back to the starting values.
+  Closing it only hides it.
+- "Film measurement": opens when the film measurement is switched on; closing
+  it hides it and switches the measurement off. Take an empty-channel picture
+  or open one from a file, after which the [film.detection] settings are
+  usable too. Switching off and on again uses
   the last empty-channel picture. Measure burst measures a burst of
   pictures as an experiment does. Changing the film side mirrors the contact
   and edge ROIs. Reset goes back to the starting values.
@@ -31,6 +34,7 @@ move and shrink with the camera ROI, so they stay on the same part of the image.
 Keys (in any of the windows, but not while typing in a text field); each
 button has its key underlined:
     + / -  zoom in or out
+    c      open the camera controls
     f      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
     s      save a snapshot as TIFF in SNAPSHOT_DIR: the image as shown, or
@@ -64,7 +68,6 @@ import subprocess
 import sys
 import time
 import tkinter as tk
-import tkinter.font as tkfont
 import tomllib
 import traceback
 from pathlib import Path
@@ -75,7 +78,8 @@ import tifffile
 
 import tcm_control.devices.camera as camera_module
 from tcm_control import initialise_config
-from tcm_control.camera_window import CameraWindow, shortcut, to_uint8
+from tcm_control.camera_window import (CameraWindow, SliderEntry, move_window, roi_sliders,
+                                      shortcut, to_uint8)
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
 from tcm_control.imaging import take_snapshot
@@ -99,86 +103,6 @@ ZOOM = 1.0
 
 # Snapshots and the empty-channel picture go here; None uses .temp/camera_live_view
 SNAPSHOT_DIR: str | None = None
-
-FLIP_OPTIONS = ["none", "vertical", "horizontal", "both"]
-SLIDER_LENGTH_PX = 320
-
-
-class SliderEntry:
-    """A labelled slider with a text field, in one row of a grid.
-
-    Dragging the slider updates the text; typing a value and pressing Enter
-    (or leaving the field) moves the slider. Values outside the range are
-    clamped to it.
-    """
-
-    def __init__(self, parent: tk.Misc, row: int, label: str, from_: float,
-                 to: float, resolution: float, value: float, unit: str = "",
-                 indent: bool = False):
-        self.from_, self.to, self.resolution = from_, to, resolution
-        self.var = tk.DoubleVar(value=value)
-        self.text = tk.StringVar()
-        # Rows under a header are indented
-        tk.Label(parent, text=label, anchor="w").grid(
-            row=row, column=0, sticky="w", padx=(26 if indent else 10, 6))
-        self.scale = tk.Scale(
-            parent, variable=self.var, from_=from_, to=to, resolution=resolution,
-            orient="horizontal", length=SLIDER_LENGTH_PX, showvalue=False,
-            command=lambda _: self.show())
-        self.scale.grid(row=row, column=1, pady=2)
-        entry = tk.Entry(parent, textvariable=self.text,
-                         width=9, justify="right")
-        entry.grid(row=row, column=2, padx=6)
-        entry.bind("<Return>", lambda _: self.apply_text())
-        entry.bind("<FocusOut>", lambda _: self.apply_text())
-        tk.Label(parent, text=unit, anchor="w").grid(
-            row=row, column=3, sticky="w", padx=(0, 10))
-        self.show()
-
-    def get(self) -> float | int:
-        """Return the value; whole-number sliders return an int."""
-        value = self.var.get()
-        return int(round(value)) if self.resolution >= 1 else round(value, 6)
-
-    def set(self, value: float) -> None:
-        self.var.set(min(max(value, self.from_), self.to))
-        self.show()
-
-    def show(self) -> None:
-        self.text.set(f"{self.get():g}")
-
-    def apply_text(self) -> None:
-        try:
-            self.set(float(self.text.get()))
-        except ValueError:
-            # Not a number: put the current value back
-            self.show()
-
-
-def roi_sliders(parent: tk.Misc, row: int, title: str, roi: tuple[int, int, int, int],
-                height: int, width: int) -> list[SliderEntry]:
-    """Put a bold header and four ROI slider rows in a grid, from row on.
-
-    Negative values count from the far edge, so the ranges go both ways.
-    """
-    bold = tkfont.nametofont("TkDefaultFont").copy()
-    bold.configure(weight="bold")
-    header = tk.Label(parent, text=title, anchor="w", font=bold)
-    header.grid(row=row, column=0, columnspan=4,
-                sticky="w", padx=10, pady=(8, 0))
-    # Keep the font alive as long as the label
-    header.font = bold
-    return [
-        SliderEntry(parent, row + 1, "y start", 1 - height,
-                    height - 1, 1, roi[0], "px", indent=True),
-        SliderEntry(parent, row + 2, "y end (0 = full)", 1 -
-                    height, height, 1, roi[1], "px", indent=True),
-        SliderEntry(parent, row + 3, "x start", 1 - width,
-                    width - 1, 1, roi[2], "px", indent=True),
-        SliderEntry(parent, row + 4, "x end (0 = full)", 1 -
-                    width, width, 1, roi[3], "px", indent=True),
-    ]
-
 
 def format_default(value: object) -> str:
     """Write a value as Python source, with double-quoted strings."""
@@ -297,7 +221,7 @@ if __name__ == "__main__":
             "film_side": detection["film_side"],
             # Which film window controls are usable (see set_film_controls)
             "film_controls": None,
-            # Whether the windows have been put in place (after the first frame)
+            # Whether the live view has been put in place (after the first frame)
             "windows_placed": False,
             "frame_interval_s": None, "previous_time": time.perf_counter(),
             "exposure_us": exposure_us, "gain_db": gain_db, "led": led,
@@ -363,29 +287,17 @@ if __name__ == "__main__":
         # ----------------------------------------------------------------------
         # 4. Camera controls window
         # ----------------------------------------------------------------------
-        controls = tk.Toplevel(root)
-        controls.title("Controls")
-        controls.resizable(False, False)
-        exposure_slider = SliderEntry(controls, 0, "Exposure", 10,
-                                      Camera.MAX_EXPOSURE_US, 1, exposure_us, "us")
-        gain_slider = SliderEntry(controls, 1, "Gain", 0, Camera.MAX_GAIN_DB, 0.1,
-                                  gain_db, "dB")
-        led_slider = SliderEntry(
-            controls, 2, "LED brightness", 0, 1, 0.01, led)
-        # Flip as a row of radio buttons; it is applied before the ROI
-        flip_var = tk.StringVar(value=flip or "none")
-        tk.Label(controls, text="Flip", anchor="w").grid(
-            row=3, column=0, sticky="w", padx=(10, 6))
-        flip_frame = tk.Frame(controls)
-        flip_frame.grid(row=3, column=1, columnspan=3, sticky="w")
-        for option in FLIP_OPTIONS:
-            tk.Radiobutton(flip_frame, text=option, value=option,
-                           variable=flip_var).pack(side="left")
-        camera_roi_sliders = roi_sliders(
-            controls, 4, "ROI", roi, height, width)
+        # The shared camera controls (camera_window.py), hidden until the
+        # Controls button (c) in the live view opens them. They start from the
+        # config ROI; the camera itself captures the full frame (see above)
+        controls = window.add_controls(camera, tcm, led_brightness=led, roi=roi)
+        exposure_slider, gain_slider, led_slider = (
+            controls.exposure, controls.gain, controls.led)
+        flip_var = controls.flip_var
+        camera_roi_sliders = controls.roi_sliders
 
         # View buttons
-        view_frame = tk.Frame(controls)
+        view_frame = tk.Frame(controls.window)
         view_frame.grid(row=9, column=0, columnspan=4,
                         sticky="w", padx=10, pady=(10, 10))
 
@@ -407,6 +319,9 @@ if __name__ == "__main__":
                 film_result.set("Take or open an empty-channel picture")
             else:
                 print(f"Film measurement on; empty channel {state['empty_path']}")
+            # Switching on opens the film window (switching off leaves it open)
+            if state["measuring"]:
+                show_film_window()
 
         buttons["l"] = tk.Button(view_frame, **shortcut("Fi&lm on / off"),
                                  command=toggle_measurement)
@@ -414,12 +329,7 @@ if __name__ == "__main__":
 
         def reset_camera() -> None:
             # Back to the values the program started with
-            exposure_slider.set(exposure_us)
-            gain_slider.set(gain_db)
-            led_slider.set(led)
-            for slider, value in zip(camera_roi_sliders, roi):
-                slider.set(value)
-            flip_var.set(flip or "none")
+            controls.reset()
 
         def update_camera_defaults() -> None:
             flip_value = flip_var.get()
@@ -446,6 +356,8 @@ if __name__ == "__main__":
         # 5. Film measurement window
         # ----------------------------------------------------------------------
         film = tk.Toplevel(root)
+        # Hidden until the film measurement is switched on
+        film.withdraw()
         film.title("Film measurement")
         film.resizable(False, False)
 
@@ -777,39 +689,30 @@ if __name__ == "__main__":
             for slider, value in zip(sliders, new_values):
                 slider.set(value)
 
-        def place_windows() -> None:
-            """Put the live view at the top left of the screen and the camera
-            controls to its right, in front (on a narrow screen they overlap
-            the live view); the film measurement window follows below them.
-            """
-            # Use the sizes the windows ask for: their actual sizes may not be
-            # known yet (on Windows they read as 1 px this early)
+        def place_live_view() -> None:
+            """Put the live view at the top left of the screen; the control
+            windows open to its right."""
+            root.update_idletasks()
+            move_window(root, 0, 0)
+
+        def show_film_window() -> None:
+            """Show the film measurement window to the right of the live view,
+            below the camera controls when they are open, in front."""
+            film.deiconify()
             root.update_idletasks()
             # Window borders on Windows are a few pixels wider than the content
-            x = min(root.winfo_reqwidth() + 16,
-                    root.winfo_screenwidth() - controls.winfo_reqwidth())
-            move_window(root, 0, 0)
-            move_window(controls, x, 0)
-            controls.lift()
-            # The system may move a window (e.g. below the macOS menu bar), so
-            # place the film window once the camera controls have moved
-            root.after(200, lambda: place_film_window(x))
-
-        def place_film_window(x: int) -> None:
-            move_window(film, x, controls.winfo_rooty() +
-                        controls.winfo_reqheight() + 8)
+            x = min(root.winfo_x() + root.winfo_width() + 16,
+                    root.winfo_screenwidth() - film.winfo_reqwidth())
+            y = (controls.window.winfo_y() + controls.window.winfo_height() + 8
+                 if controls.visible() else root.winfo_y())
+            move_window(film, x, y)
             film.lift()
 
-        def move_window(window: tk.Misc, x: int, y: int) -> None:
-            """Move a window's top left corner to (x, y) on the screen.
-
-            On Windows, Tk ignores the first position given to a window that
-            is already shown (it stays where Windows put it); giving it again
-            once Tk has handled the first works.
-            """
-            window.geometry(f"+{x}+{y}")
-            window.update_idletasks()
-            window.geometry(f"+{x}+{y}")
+        def hide_film_window() -> None:
+            # Closing the film window switches the measurement off
+            film.withdraw()
+            if state["measuring"]:
+                toggle_measurement()
 
         def set_film_controls(level: str) -> None:
             """Grey out (parts of) the film measurement window.
@@ -985,10 +888,10 @@ if __name__ == "__main__":
                 status += f"\n{message}"
             window.show(display, cropped_raw, status)
 
-            # Once the live view has its size, put the windows in place
+            # Once the live view has its size, put it in place
             if not state["windows_placed"]:
                 state["windows_placed"] = True
-                root.after(200, place_windows)
+                root.after(200, place_live_view)
 
             # Next frame once Tk has redrawn and handled clicks and keys;
             # scheduling it directly would starve those
@@ -1002,11 +905,11 @@ if __name__ == "__main__":
             print_settings()
             window.close()
 
-        # The keys work in all three windows (the live view window has them
-        # already), and closing any window ends the program
-        for other in (controls, film):
-            window.bind_keys(other)
-            other.protocol("WM_DELETE_WINDOW", quit_app)
+        # The keys work in all three windows (the live view and camera controls
+        # have them already). Closing the live view ends the program; closing
+        # the camera controls or the film window only hides them
+        window.bind_keys(film)
+        film.protocol("WM_DELETE_WINDOW", hide_film_window)
 
         # Show errors from the live loop and stop, instead of freezing
         def report_error(*args) -> None:

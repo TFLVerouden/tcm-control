@@ -84,7 +84,9 @@ class LayerPreview:
         # Closing the window (or Esc) only stops the preview
         self.window = CameraWindow(
             f"{self.TITLE} - {self.phase}", self.camera.output_dir / "snapshots",
-            snapshot_name="layer_preview", on_close=self.close)
+            snapshot_name="layer_preview", on_close=self.close,
+            # The camera settings follow the config while the layer is measured
+            controls_enabled=False)
         self.active = True
         self.tcm.set_light(self.brightness)
         print("Close the preview window or press Esc to hide it; the process will continue")

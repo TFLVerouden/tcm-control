@@ -713,18 +713,22 @@ validated again before use.
 ### Camera ROI
 
 To set up the camera, light and film detection, run
-`python scripts/camera_live_view.py`. It opens three windows, placed after
-the first frame: the live view at the top left of the screen, the camera
-controls to its right and the film measurement window below those:
+`python scripts/camera_live_view.py`. The live view opens at the top left of
+the screen after the first frame. The camera controls open to its right with
+the **Controls** button, and the film measurement window opens there too (below
+the camera controls when they are open) when the film measurement is switched
+on. Closing the live view ends the program; closing the camera controls only
+hides them, and closing the film measurement window hides it and switches the
+measurement off:
 
 - **Camera live view**: the image at its true pixel size; the window follows
   the image and cannot be stretched. Below the image: mean grey level,
   saturated and black pixels, a focus measure (higher is sharper), image size
   and frame rate, and buttons to zoom in steps from 25 % to 400 % and to save
   a snapshot, with the annotations drawn on it (tick box, on by default) or
-  as the plain frame at full bit depth. This is the same window as the other
-  camera views (see below).
-- **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
+  as the plain frame at full bit depth, and the **Controls** button. This is
+  the same window as the other camera views (see below).
+- **Camera controls** (hidden until **Controls**): exposure, gain, LED brightness, flip and ROI. Drag a
   slider, or type a value and press Enter. Buttons for full frame or cropped
   ROI, the film measurement on or off, **Reset** to go back to the starting
   camera settings, and **Update defaults**.
@@ -733,8 +737,9 @@ controls to its right and the film measurement window below those:
   tolerance, averaging and fit widths, background extension, contact ROI, edge
   detection ROI), with each ROI
   grouped under its own header.
-  The window is greyed out (except for the print button) until the film
-  measurement is switched on in the camera controls. Then take an
+  The window opens when the film measurement is switched on in the camera
+  controls (or with `l`); switched off, it stays open but greyed out (except
+  for the print button). Then take an
   empty-channel picture, or open one from a file (taken with the current ROI
   and flip), to measure the film live, with the height and angle (or why they
   failed) shown in the window; the other settings are usable from then on.
@@ -762,7 +767,7 @@ the full extent; a shrunk ROI does not grow back when the crop is widened
 again (use **Reset** in the film measurement window).
 
 Every button has a key, underlined on the button, which works in all three
-windows except while typing in a text field: `+`/`-` zoom, `f` full frame or
+windows except while typing in a text field: `+`/`-` zoom, `c` camera controls, `f` full frame or
 cropped ROI, `s` snapshot, `a` snapshot with or without annotations, `r`/`u`
 reset or update defaults of the camera controls, `l` film measurement on or
 off, `t` take an empty-channel picture, `o` open an empty-channel image from a
@@ -841,9 +846,13 @@ is forming. Preview frames are only saved as snapshots. A desktop display is req
 All camera views (`scripts/camera_live_view.py`, the layer preview, the channel
 cleaning check and the plain live view of `python -m tcm_control.imaging`) use
 the same window from `src/tcm_control/camera_window.py`: the image at its true
-pixel size with a status line and zoom and snapshot buttons below it. Only the
-live view script has controls, so camera settings cannot change during an
-experiment.
+pixel size with a status line and zoom, snapshot and **Controls** buttons below
+it. In the live view script and the channel cleaning check, **Controls** opens
+the camera controls (exposure, gain, LED brightness, flip and ROI). The cleaning
+check shows the channel live, so you can look closer with other settings; those
+changes are temporary: when the check closes, the camera goes back to its config
+settings, so the pictures that are measured always follow the config. In the
+layer preview the button is greyed out, and the plain live view has no controls.
 
 Film height is averaged around the highest contour point. The averaging range
 is shifted at the edges of the edge detection ROI and must contain a contour

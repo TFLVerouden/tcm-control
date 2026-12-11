@@ -127,14 +127,23 @@ def clean_channel(
                             "changed_pixel_fraction": changed_fraction}
                 print(f"Automatic cleaning check failed: {comparison}.")
 
-            # Show the picture in the shared camera window, with zoom and a
+            # Show the channel live in the shared camera window, with zoom, a
             # snapshot button (to the snapshots subfolder of the camera folder)
+            # and the camera controls, to look closer. Changes made in the
+            # controls are undone after the check, so the pictures that are
+            # measured always follow the config
             check_window = CameraWindow(
                 window, camera.output_dir / "snapshots", snapshot_name="channel_check")
-            check_window.show(frame, status=(
-                "Answer in the terminal" if redo_on_request
-                else "Close this window or press Esc to continue"))
+            controls = check_window.add_controls(camera, tcm, led_brightness=brightness)
+            status = ("Answer in the terminal" if redo_on_request
+                      else "Close this window or press Esc to continue")
+            check_window.show(frame, status=status)
             check_window.process_events()
+            tcm.set_light(brightness)
+
+            def show_live_frame() -> None:
+                controls.apply()
+                check_window.show(camera.capture_frame(), status=status)
         try:
             if redo_on_request:
                 # Ask the operator for a manual check (the prompt beeps itself)
@@ -143,18 +152,26 @@ def clean_channel(
                         "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
                         default=True,
                     )
-                # The window keeps reacting (zoom, snapshot) while the terminal asks
-                clean = check_window.run_while(ask) if camera is not None else ask()
+                # The window keeps showing new frames and reacting (zoom,
+                # snapshot, controls) while the terminal asks
+                clean = (check_window.run_while(ask, update=show_live_frame)
+                         if camera is not None else ask())
             else:
                 clean = True
                 if camera is not None:
                     print("Close the channel cleaning check window or press Esc to continue.")
                     while check_window.open:
+                        show_live_frame()
                         check_window.process_events()
                         time.sleep(0.05)
         finally:
             if camera is not None:
+                # Light off and the camera back at its config settings
                 check_window.close()
+                try:
+                    controls.restore()
+                finally:
+                    tcm.set_light(0)
         if clean:
             return {"attempts": attempt, "auto_approved": False,
                     "changed_pixel_fraction": changed_fraction}
