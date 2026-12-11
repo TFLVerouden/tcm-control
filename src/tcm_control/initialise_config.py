@@ -160,7 +160,7 @@ class CleanChannel(Settings):
     auto_approve: StrictBool = setting(
         "With confirm_clean, compare the channel after cleaning with the previous run's "
         "cleaned_channel image and continue without asking when they match; otherwise "
-        "ask with a double beep.", default=True)
+        "ask.", default=True)
     auto_approve_pixel_threshold: NonNegative = setting(
         "Grey-level difference (0-255 for 8-bit images) above which a pixel counts as "
         "changed in the automatic cleaning check.", default=20.0)
