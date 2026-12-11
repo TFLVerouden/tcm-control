@@ -60,7 +60,7 @@ from tcm_utils.video_maker import make_video
 
 # Which test to run: "camera_speed", "pump_response", "detect_and_stop", "film",
 # "rate_switch"
-TEST = "detect_and_stop"
+TEST = "rate_switch"
 
 # Folder for the results; None opens a folder picker
 OUTPUT_DIR = "C:\\Data\\Tests\\261210_camera_triggered_infusion"
@@ -112,7 +112,7 @@ CONSECUTIVE_FRAMES = 2
 # Time to measure the image noise before the pump starts
 BASELINE_S = 1.0
 # Time to keep watching after the stop
-WATCH_AFTER_STOP_S = 5.0
+WATCH_AFTER_STOP_S = 15.0
 # Save every frame from FRAMES_BEFORE_STOP_S before the stop until the end of
 # the watch as numbered TIFFs in frames/ (about 0.5 MB each, so ~200 MB for
 # 2 s + 5 s). The number in each filename is the "frame" column of
@@ -574,7 +574,8 @@ if __name__ == "__main__":
             # ------------------------------------------------------------------
             t_switch = time.perf_counter() - t_run
             t_last, v_last = samples[-1]
-            v_switch = v_last + SWITCH_SLOW_RATE_ML_MIN / 60 * (t_switch - t_last)
+            v_switch = v_last + SWITCH_SLOW_RATE_ML_MIN / \
+                60 * (t_switch - t_last)
             target_ml = v_switch + SWITCH_EXTRA_VOLUME_ML
             if SWITCH_METHOD == "on_the_fly":
                 commands = [f"{CMD_SET_IRATE} {SWITCH_FAST_RATE_ML_MIN:g} m/m",
@@ -624,7 +625,8 @@ if __name__ == "__main__":
             # part; where they cross is when the new rate took over
             # ------------------------------------------------------------------
             slow = (volumes > 0) & (times < t_switch)
-            slow_slope, slow_intercept = np.polyfit(times[slow], volumes[slow], 1)
+            slow_slope, slow_intercept = np.polyfit(
+                times[slow], volumes[slow], 1)
             # Fast part: from a little after the switch until 90% of the extra
             # volume, so the start and end ramps are left out
             fast = ((times > t_switch_done + 0.2)
@@ -635,10 +637,12 @@ if __name__ == "__main__":
                   f"measured {slow_slope * 60:.3f} mL/min")
             fast_slope = None
             if np.count_nonzero(fast) >= 3:
-                fast_slope, fast_intercept = np.polyfit(times[fast], volumes[fast], 1)
+                fast_slope, fast_intercept = np.polyfit(
+                    times[fast], volumes[fast], 1)
             # Only count it as sped up if it clearly went faster than before
             if fast_slope is not None and fast_slope > 2 * slow_slope:
-                t_takeover = (slow_intercept - fast_intercept) / (fast_slope - slow_slope)
+                t_takeover = (slow_intercept - fast_intercept) / \
+                    (fast_slope - slow_slope)
                 print(f"Fast rate: set {SWITCH_FAST_RATE_ML_MIN:g} mL/min, "
                       f"measured {fast_slope * 60:.3f} mL/min")
                 print(f"New rate took over {(t_takeover - t_switch) * 1000:.0f} ms "
@@ -649,7 +653,8 @@ if __name__ == "__main__":
 
             # Did the pump stop by itself at the new target?
             increased = np.flatnonzero(np.diff(volumes) > 0)
-            last_increase_s = times[increased[-1] + 1] if increased.size else float("nan")
+            last_increase_s = times[increased[-1] +
+                                    1] if increased.size else float("nan")
             if last_increase_s < t_safety_stop - 0.3:
                 print(f"Pump stopped by itself at {last_increase_s:.2f} s "
                       f"(expected {t_expected_end:.2f} s)")
@@ -673,7 +678,8 @@ if __name__ == "__main__":
                                   (target_ml - fast_intercept) / fast_slope])
                 ax.plot(fit_t, (fast_slope * fit_t + fast_intercept) * 1000, "-",
                         label="fast fit")
-            ax.axvline(t_switch, color="black", linestyle=":", label="switch sent")
+            ax.axvline(t_switch, color="black",
+                       linestyle=":", label="switch sent")
             ax.axhline(target_ml * 1000, color="grey", linestyle="--",
                        label="new target")
             ax.set_xlabel("Time since irun (s)")
