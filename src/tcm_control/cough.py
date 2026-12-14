@@ -124,7 +124,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     tcm = CoughMachine(debug=cough_inputs["debug_mode"])
 
     # Set the fan speed for the experiment (by default off, to prevent extra airflow)
-    print(f"Setting electronics box fan speed to {fan_speed:g} during experiment")
+    print(
+        f"Setting electronics box fan speed to {fan_speed:g} during experiment")
     tcm.set_fan_speed(fan_speed)
 
     # Register device so interrupt cleanup can stop it
@@ -270,28 +271,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                syringe_inputs["syringe_force_percent"])
             set_active_pump(pump)
 
-        # Connect to every OPS listed in geometry.ops (position_ops1, ...)
-        ops_inputs = config["devices"]["ops"]
-        if record_droplet_size_ops:
-            assert ops_inputs is not None
-            ops_geometry = config["geometry"]["ops"]
-            for ops_name, ops_position in ops_positions(ops_geometry).items():
-                # Settings are shared; only the name, IP and position differ
-                ops_devices.append(OpticalParticleSizer(
-                    bin_boundaries_um=ops_inputs["bin_boundaries_um"],
-                    alarm_threshold=ops_inputs["alarm_threshold"],
-                    max_recording_s=ops_inputs["max_recording_s"],
-                    refractive_index_real=ops_inputs["refractive_index_real"],
-                    refractive_index_imaginary=ops_inputs["refractive_index_imaginary"],
-                    name=ops_name,
-                    ip=resolve_ip_address(ops_name),
-                ))
-                # Ask for the position when the config leaves it empty
-                ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
-                    f"Type a description of the {ops_name} position and press ENTER...",
-                    value_type="string"
-                )
-
         # Set up Spraytec and position if enabled
         vertical_stage = None
         spraytec = None
@@ -334,6 +313,28 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
+
+        # Connect to every OPS listed in geometry.ops (position_ops1, ...)
+        ops_inputs = config["devices"]["ops"]
+        if record_droplet_size_ops:
+            assert ops_inputs is not None
+            ops_geometry = config["geometry"]["ops"]
+            for ops_name, ops_position in ops_positions(ops_geometry).items():
+                # Settings are shared; only the name, IP and position differ
+                ops_devices.append(OpticalParticleSizer(
+                    bin_boundaries_um=ops_inputs["bin_boundaries_um"],
+                    alarm_threshold=ops_inputs["alarm_threshold"],
+                    max_recording_s=ops_inputs["max_recording_s"],
+                    refractive_index_real=ops_inputs["refractive_index_real"],
+                    refractive_index_imaginary=ops_inputs["refractive_index_imaginary"],
+                    name=ops_name,
+                    ip=resolve_ip_address(ops_name),
+                ))
+                # Ask for the position when the config leaves it empty
+                ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
+                    f"Type a description of the {ops_name} position and press ENTER...",
+                    value_type="string"
+                )
 
         # Record every OPS continuously from here on, then zero-measure each
         # one in turn (a single zero filter is moved between devices).
@@ -772,7 +773,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         burst_repetitions=burst_inputs["burst_repetitions"],
                         cleaning_nozzle_enabled=burst_inputs["cleaning_nozzle_enabled"],
                         cleaning_nozzle_lead_s=burst_inputs["cleaning_nozzle_lead_s"],
-                        cleaning_nozzle_close_before_end_s=burst_inputs["cleaning_nozzle_close_before_end_s"],
+                        cleaning_nozzle_close_before_end_s=burst_inputs[
+                            "cleaning_nozzle_close_before_end_s"],
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
@@ -999,7 +1001,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         burst_repetitions=burst_inputs["burst_repetitions"],
                         cleaning_nozzle_enabled=burst_inputs["cleaning_nozzle_enabled"],
                         cleaning_nozzle_lead_s=burst_inputs["cleaning_nozzle_lead_s"],
-                        cleaning_nozzle_close_before_end_s=burst_inputs["cleaning_nozzle_close_before_end_s"],
+                        cleaning_nozzle_close_before_end_s=burst_inputs[
+                            "cleaning_nozzle_close_before_end_s"],
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],

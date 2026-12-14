@@ -5,7 +5,7 @@ from .base_serial import PoFSerialDevice
 
 
 DEFAULT_TOLERANCE_MM = 0.3
-DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_POLL_INTERVAL_S = 0.2
 
 # Physical travel range of the lift (lift height readings) in mm
