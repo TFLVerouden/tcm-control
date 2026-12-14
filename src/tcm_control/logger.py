@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, TextIO
 
 from tcm_utils.io_utils import create_timestamped_filename, save_metadata_json
@@ -16,6 +16,9 @@ from tcm_utils.time_utils import timestamp_str, timestamp_from_file
 
 RUN_LOGS_SUBDIR = "run_logs"
 CONSOLE_LOGS_SUBDIR = "host_console_logs"
+# Subfolder of each run folder for the cough machine's own data files: the run
+# log, film measurement and temperature/humidity CSVs (plots stay in the run folder)
+TCM_SUBDIR = "tcm"
 
 # In the destination folder, put several files: metadata (json),
 # cough machine event log (csv, multiple in case of droplet detection),
@@ -65,21 +68,31 @@ def create_run_dir(
 
 
 def write_film_measurement(
-    run_dir: Path, measurement: dict[str, int | float | str | None]
+    run_dir: Path, rows: list[dict[str, int | float | str | None]],
+    filename: str = "film_measurement.csv",
 ) -> None:
-    """Save a single film measurement in its run directory."""
+    """Save film measurement rows (with equal keys) in the tcm subfolder of their
+    run directory."""
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+
     # Keep column names and values together in the run's CSV
-    with (run_dir / "film_measurement.csv").open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=measurement.keys())
+    with (tcm_dir / filename).open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
-        writer.writerow(measurement)
+        writer.writerows(rows)
 
 
 def write_ambient_measurement(
     run_dir: Path, temperature_degC: float | None, relative_humidity_percent: float | None
 ) -> None:
-    """Save the ambient conditions in the run directory, empty if unavailable."""
-    with (run_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
+    """Save the ambient conditions in the tcm subfolder of the run directory.
+
+    Unavailable values are left empty.
+    """
+    tcm_dir = run_dir / TCM_SUBDIR
+    tcm_dir.mkdir(exist_ok=True)
+    with (tcm_dir / "temperature_humidity.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(
             ["time", "temperature_degC", "relative_humidity_percent"])
@@ -134,15 +147,13 @@ def write_run_log(
     print(f"Run log #{run_nr} saved to {file_path}")
 
 
-def write_comments(
-        experiment_dir: Path,
-        comments: str):
-    """Persist optional user comments for the run."""
+def create_comments_file(experiment_dir: Path) -> Path:
+    """Create an empty comments file that can be edited during the experiment."""
     file_path = experiment_dir / "comments.txt"
-    with open(file_path, "w") as f:
-        f.write(comments)
+    file_path.touch()
 
-    print(f"Comments saved to {file_path}")
+    print(f"Comments file (type comments here during the experiment): {file_path}")
+    return file_path
 
 
 def copy_flow_curve(
@@ -372,12 +383,15 @@ def build_run_metadata(
     spraytec: Any = None, vertical_stage: Any = None,
     spraytec_x_mm: float | None = None, spraytec_y_mm: float | None = None,
     spraytec_z_mm: float | None = None, spraytec_audit_path: Path | None = None,
-    spraytec_laser_intensity: float | None = None, stage_pos_z_mm: float | None = None,
+    spraytec_laser_intensity: float | None = None, z_lift_mm: float | None = None,
+    spraytec_windows_clean: bool | None = None,
+    ops_zero_measurement_this_round: Mapping[str, bool] | None = None,
+    film_tubes_cleaned: bool | None = None,
+    piv_nebuliser_flushed: bool | None = None,
+    channel_cleaning: Sequence[Mapping[str, Any]] = (),
+    film_priming: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
-    # Device modules import logger, so defer this device-dependent module.
-    from tcm_control import liquid_film
-
     return {
         "schema_version": 1,
         "configuration": config,
@@ -390,32 +404,36 @@ def build_run_metadata(
                 "humidity": {"start": humidity_start, "finish": humidity_finish},
             },
             "comments": comments,
+            "preparation": {
+                "spraytec_windows_clean": spraytec_windows_clean,
+                "film_tubes_cleaned": film_tubes_cleaned,
+                "piv_nebuliser_flushed": piv_nebuliser_flushed,
+            },
+            # One entry per channel cleaning in film and PIV runs
+            "channel_cleaning": list(channel_cleaning),
+            # One entry per film run with [film] prime_until_detected
+            "film_priming": list(film_priming),
             "processing": {
+                # The detection settings are in configuration.film.detection
                 "film_height": {
-                    "image_crop_left": liquid_film.IMAGE_CROP_LEFT,
-                    "canny_thr1": liquid_film.CANNY_THR1,
-                    "canny_thr2": liquid_film.CANNY_THR2,
-                    "plate_height_crossing_tolerance_px":
-                        liquid_film.PLATE_HEIGHT_CROSSING_TOLERANCE_PX,
-                    "film_height_average_width_px":
-                        liquid_film.FILM_HEIGHT_AVERAGE_WIDTH_PX,
-                    "contact_angle_fit_width_px":
-                        liquid_film.CONTACT_ANGLE_FIT_WIDTH_PX,
-                    "contact_point_roi": liquid_film.CONTACT_POINT_ROI,
-                    "plate_background_extension_px":
-                        liquid_film.PLATE_BACKGROUND_EXTENSION_PX,
-                    "threshold_method": "skimage.filters.threshold_minimum",
-                    "edge_detection": "OpenCV Canny on vertically flipped binary images",
+                    "threshold_method":
+                        "skimage.filters.threshold_otsu; film uses the lower of the empty-channel and film-image thresholds",
+                    "edge_detection":
+                        "OpenCV Canny on vertically flipped binary images; edges outside the edge "
+                        "detection ROI are ignored, and Otsu thresholds use only that ROI",
                     "film_subtraction": "eroded binary background minus binary film image",
                     "rim_selection": "highest edge pixel per image column",
-                    "plate_height_selection": "mean rim height excluding left crop",
+                    "plate_height_selection": "mean rim height inside the edge detection ROI",
                     "film_height_selection":
-                        "mean around rightmost highest rim point, with window clipped to image",
+                        "mean around the highest rim point (furthest into the film if tied), with window shifted "
+                        "to stay inside the edge detection ROI",
                     "contact_point_selection":
-                        "rightmost near mean plate level, then near plate rim, otherwise extrapolation",
+                        "crossing nearest the film: near mean plate level, then near plate rim, otherwise extrapolation",
                     "contact_angle": "acute angle of linear rim fit",
                     "film_height_error":
-                        "root-sum-square of plate and film rim standard deviations, scaled to mm",
+                        "per image: root-sum-square of plate and film rim standard deviations, scaled to mm; "
+                        "burst: root-sum-square of the mean per-image error and the sample standard deviation of the heights",
+                    "contact_angle_error": "sample standard deviation over the burst images",
                 },
             },
             "devices": {
@@ -428,15 +446,19 @@ def build_run_metadata(
                         **device.metadata(),
                         "position": config.get("geometry", {}).get("ops", {}).get(
                             f"position_{device.name.lower()}"),
+                        "zero_measurement_this_round":
+                            (ops_zero_measurement_this_round or {}).get(device.name),
                     }
                     for device in ops
                 } or None,
                 "spraytec": {
                     **(spraytec.metadata() if spraytec is not None else {}),
                     "measurement_position_mm": {
-                        "x": spraytec_x_mm, "y": spraytec_y_mm, "z": spraytec_z_mm,
+                        "x": round(spraytec_x_mm, 1) if spraytec_x_mm is not None else None,
+                        "y": round(spraytec_y_mm, 1) if spraytec_y_mm is not None else None,
+                        "z": round(spraytec_z_mm, 1) if spraytec_z_mm is not None else None,
                     },
-                    "stage_pos_z_mm": stage_pos_z_mm,
+                    "z_lift_mm": z_lift_mm,
                     "audit_csv": spraytec_audit_path,
                     "laser_intensity": spraytec_laser_intensity,
                 },

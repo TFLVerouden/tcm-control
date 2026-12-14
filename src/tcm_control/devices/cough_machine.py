@@ -12,7 +12,7 @@ from tcm_utils.file_dialogs import pick_file, find_repo_root
 from tcm_utils.io_utils import make_minimal_progress_bar
 
 from .base_serial import PoFSerialDevice
-from ..logger import copy_flow_curve, create_labeled_csv_filename, run_dir_name
+from ..logger import TCM_SUBDIR, copy_flow_curve, create_labeled_csv_filename, run_dir_name
 
 DEFAULT_FLOWCURVE_DIR = Path(__file__).resolve().parent.parent / "flow_curves"
 DEFAULT_RUN_LOG_DIR = Path(".logs")
@@ -27,7 +27,7 @@ DEFAULT_SETTLE_AVG_WINDOW_S = 5.0
 DEFAULT_SETTLE_TOLERANCE_BAR = 0.05
 DEFAULT_SETTLE_POLL_INTERVAL_S = 0.2
 # Keep protocol version as a single integer. Bump only for breaking serial changes.
-DEFAULT_SUPPORTED_PROTOCOL_VERSION = 8
+DEFAULT_SUPPORTED_PROTOCOL_VERSION = 9
 
 
 class CoughMachine(PoFSerialDevice):
@@ -398,8 +398,47 @@ class CoughMachine(PoFSerialDevice):
         )
         return reply or ""
 
+    def open_cleaning_nozzle(
+        self, duration_s: Optional[float] = None, *, echo: Optional[bool] = None
+    ) -> str:
+        """Open the cleaning nozzle valve ("Henry") at the front of the machine.
+
+        With `duration_s`, this sends `H <ms>`: the firmware closes the valve
+        by itself after that time, also when this script stalls. Without it,
+        this sends `H!`: the valve stays open until `close_cleaning_nozzle` or
+        `quit`. Sending a new duration while open restarts the firmware timer.
+
+        Expects `CLEANING_NOZZLE_OPENED`.
+        """
+        if duration_s is None:
+            cmd = "H!"
+        else:
+            # The firmware takes whole milliseconds; H 0 would close the valve
+            duration_ms = round(duration_s * 1000)
+            if duration_ms <= 0:
+                raise ValueError(
+                    f"Cleaning nozzle duration must be at least 1 ms, got {duration_s} s. "
+                    "Use close_cleaning_nozzle() to close it.")
+            cmd = f"H {duration_ms}"
+        reply, _lines = self._query_and_drain(
+            cmd, expected_prefix="CLEANING_NOZZLE_OPENED", echo=echo
+        )
+        return reply or ""
+
+    def close_cleaning_nozzle(self, *, echo: Optional[bool] = None) -> str:
+        """Close the cleaning nozzle valve ("Henry") using `H 0`.
+
+        Expects `CLEANING_NOZZLE_CLOSED`.
+        """
+        reply, _lines = self._query_and_drain(
+            "H 0", expected="CLEANING_NOZZLE_CLOSED", echo=echo
+        )
+        return reply or ""
+
     def quit(self, *, echo: Optional[bool] = None) -> str:
         """Abort active MCU modes and return to idle using `Q`.
+
+        This also closes the cleaning nozzle valve and turns off the nebuliser.
 
         Expects `RETURNED_TO_IDLE`.
         """
@@ -694,7 +733,7 @@ class CoughMachine(PoFSerialDevice):
     ) -> None:
         """Wait for the MCU `FINISHED` event that marks end of dataset execution."""
         self._wait_for_line("FINISHED", timeout=timeout_s, echo=echo)
-        print("Cough completed")
+        print("Cough completed. Gezondheid!")
 
     def receive_run_log(
         self,
@@ -878,7 +917,7 @@ class CoughMachine(PoFSerialDevice):
             on_detected=handle_detection,
         )
 
-        print("Cough completed")
+        print("Cough completed. Gezondheid!")
         if not save_logs:
             return []
         saved_paths = self._save_run_logs(
@@ -1086,7 +1125,7 @@ class CoughMachine(PoFSerialDevice):
         Accepts either a single run (`list[str]`) or multiple runs
         (`list[list[str]]`). Optionally rewrites `run_nr` rows when
         `run_nr_start` is provided. If `separate_run_dirs` is true, each
-        log is saved in its own run folder under `output_dir`.
+        log is saved in the tcm subfolder of its own run folder under `output_dir`.
         """
         # Save either one run log (list[str]) or multiple logs (list[list[str]]) as CSV files.
         repo_root = find_repo_root()
@@ -1142,9 +1181,10 @@ class CoughMachine(PoFSerialDevice):
 
             log_dir = target_dir
             if separate_run_dirs:
+                # Each log goes in the tcm subfolder of its own run folder
                 run_number = idx if run_nr_start is None else run_nr_start + idx - 1
                 log_dir = target_dir / \
-                    run_dir_name(run_number, len(normalized_logs))
+                    run_dir_name(run_number, len(normalized_logs)) / TCM_SUBDIR
             log_dir.mkdir(parents=True, exist_ok=True)
             filepath = log_dir / filename
             with open(filepath, "w", encoding="utf-8", newline="") as handle:

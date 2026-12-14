@@ -4,9 +4,15 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from tcm_control.devices import CoughMachine, VerticalStage, SprayTec, Camera, SyringePump, OpticalParticleSizer
-from tcm_control.devices.ops import resolve_ip_address
-from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long
+from tcm_control.devices import CoughMachine, VerticalStage, Spraytec, Camera, SyringePump, OpticalParticleSizer
+from tcm_control.devices.ops import resolve_ip_address, OPS_RECORDING_S_PER_RUN
+from tcm_control.devices.syringe_pump import (
+    EXPECTED_PRIMING_VOLUME_ML,
+    enter_syringe_content,
+    log_syringe_change,
+    read_syringe_content,
+)
+from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long, log_laser_intensity
 from tcm_control import logger
 from tcm_control.initialise_config import load_experiment_config, ops_positions, resolve_tube_cleaning
 from tcm_control.interrupt_handling import (
@@ -21,7 +27,14 @@ from tcm_control.post_processing.metadata_summary_plots import (
     plot_temperature_humidity,
 )
 from tcm_control.post_processing.run_log_processing import plot_run_log, plot_cough_machine_timing
-from tcm_control.post_processing.size_distribution_plots import plot_accumulated_ops_size_distribution
+from tcm_control.post_processing.ops_processing import (
+    format_ops_name,
+    plot_accumulated_ops_size_distribution,
+    plot_experiment_ops_counts,
+    plot_experiment_ops_size_distributions,
+    plot_experiment_size_distributions,
+)
+from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
 from tcm_control.imaging import layer_preview, take_snapshot
 from tcm_control.liquid_film import (
@@ -42,6 +55,7 @@ from tcm_utils.file_dialogs import ensure_directory_path, find_repo_root
 from tcm_utils.io_utils import (
     prompt_input,
     prompt_yes_no,
+    wait_for_enter,
     wait_with_progress,
     beep,
     export_all_pdfs_to_pngs_in_directory,
@@ -97,13 +111,15 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         raise ValueError(
             "OPS recording requires an experiment output directory.")
 
-    fan_off = config["run"]["fan_off_during_experiment"]
+    fan_speed = config["run"]["fan_speed_during_experiment"]
 
     # Cleaning settings
     cleaning_inputs = config["run"]["clean_channel"]
     wetting_inputs = cleaning_inputs["wetting"]
     burst_inputs = cleaning_inputs["air_bursts"]
     drying_inputs = cleaning_inputs["drying"]
+    # Without confirmation, skip the cleaning check window too, so nothing pauses
+    confirm_clean = cleaning_inputs["confirm_clean"]
 
     # --------------------------------------------------------------------------
     # 2) Make connection to cough machine
@@ -113,12 +129,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     cough_inputs = config["run"]
     tcm = CoughMachine(debug=cough_inputs["debug_mode"])
 
-    # If set up, turn off fan during experiment to prevent extra airflow
-    if fan_off:
-        print("Turning off electronics box fan during experiment")
-        tcm.set_fan_speed(CoughMachine.FAN_SPEED_OFF)
-    else:
-        tcm.set_fan_speed(CoughMachine.FAN_SPEED_DEFAULT)
+    # Set the fan speed for the experiment (by default off, to prevent extra airflow)
+    print(
+        f"Setting electronics box fan speed to {fan_speed:g} during experiment")
+    tcm.set_fan_speed(fan_speed)
 
     # Register device so interrupt cleanup can stop it
     set_active_tcm(tcm)
@@ -140,10 +154,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
         latest_experiment_name = logger.latest_experiment_display_name(
             series_directory)
-        experiment_prompt = "Enter experiment name"
+        experiment_prompt = "Type an experiment name"
         if latest_experiment_name is not None:
             experiment_prompt = (
-                "Enter experiment name "
+                "Type an experiment name "
                 f"(latest in series: {latest_experiment_name})"
             )
     else:
@@ -155,11 +169,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     if save_data:
         experiment_name = config["experiment"]["name"]
         if experiment_name is None:
-            prompt = experiment_prompt or "Enter experiment name"
+            prompt = experiment_prompt or "Type an experiment name"
             experiment_name = prompt_input(
-                f"{prompt} (optional; press ENTER to skip): ",
+                f"{prompt} and press ENTER, or press ENTER to skip...",
                 value_type="string",
-            ).strip() or None
+                allow_empty=True,
+            )
     else:
         experiment_name = None
     config["experiment"]["name"] = experiment_name
@@ -174,11 +189,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     output_dir: Optional[Path] = None
     console_log_path: Optional[Path] = None
+    comments_path: Optional[Path] = None
     if save_data:
         assert series_directory is not None
         assert console_log is not None
         if record_droplet_size_spraytec and experiment_name is not None:
-            # Warn (but proceed) if SprayTec won't be able to display the full name
+            # Warn (but proceed) if Spraytec won't be able to display the full name
             warn_if_experiment_dir_name_too_long(time_start, experiment_name)
         # Create output directory for this experiment.
         output_dir = logger.create_experiment_dir(
@@ -195,6 +211,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             logger.create_console_log_path(output_dir))
         print(f"Session console log file: {console_log_path}")
 
+        # Create the comments file now, so comments can be typed into it
+        # during the measurement (they are shown and added to at the end)
+        comments_path = logger.create_comments_file(output_dir)
+
     else:
         # No output directory exists in non-saving mode
         set_active_output_dir(None)
@@ -204,6 +224,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     pump = None
     camera = None
     vertical_stage = None
+    spraytec_windows_clean: Optional[bool] = None
+    ops_zero_measurement_this_round: dict[str, bool] = {}
+    film_tubes_cleaned: Optional[bool] = (
+        False if experiment_mode == "film" else None)
+    piv_nebuliser_flushed: Optional[bool] = (
+        False if experiment_mode == "piv" else None)
 
     # Enter the main experiment try/finally block to ensure cleanup occurs even if an error occurs
     try:
@@ -213,7 +239,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             logger.write_run_metadata(
                 output_dir, logger.build_run_metadata(
                     config, time_start=time_start, output_dir=output_dir, tcm=tcm,
-                    temperature_start=temperature_start, humidity_start=humidity_start),
+                    temperature_start=temperature_start, humidity_start=humidity_start,
+                    spraytec_windows_clean=spraytec_windows_clean,
+                    ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                    film_tubes_cleaned=film_tubes_cleaned,
+                    piv_nebuliser_flushed=piv_nebuliser_flushed),
                 title="Initial run metadata snapshot",)
 
         # ----------------------------------------------------------------------
@@ -238,6 +268,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             camera_inputs["camera_gain_db"] = camera.gain_db
 
         # Connect to syringe pump in film and droplet modes
+        clean_tubes_first = False
         if experiment_mode in ["film", "droplet"]:
             syringe_inputs = config["devices"]["syringe_pump"]
             pump = SyringePump(syringe_inputs["syringe_vendor_code"],
@@ -247,58 +278,86 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                syringe_inputs["syringe_force_percent"])
             set_active_pump(pump)
 
-        # Connect to every OPS listed in geometry.ops (position_ops1, ...)
-        ops_inputs = config["devices"]["ops"]
-        if record_droplet_size_ops:
-            assert ops_inputs is not None
-            ops_geometry = config["geometry"]["ops"]
-            for ops_name, ops_position in ops_positions(ops_geometry).items():
-                # Settings are shared; only the name, IP and position differ
-                ops_devices.append(OpticalParticleSizer(
-                    bin_boundaries_um=ops_inputs["bin_boundaries_um"],
-                    alarm_threshold=ops_inputs["alarm_threshold"],
-                    max_recording_s=ops_inputs["max_recording_s"],
-                    name=ops_name,
-                    ip=resolve_ip_address(ops_name),
-                ))
-                # Ask for the position when the config leaves it empty
-                ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
-                    f"Describe the {ops_name} position and press ENTER: ", value_type="string"
-                )
+            # The syringe content is estimated from the syringe log, which the
+            # pump driver updates with every assignment. Without a log yet, ask
+            # for the content; otherwise ask whether the syringe was refilled
+            syringe_content_ml = read_syringe_content()
+            if syringe_content_ml is None:
+                syringe_content_ml = enter_syringe_content()
+            else:
+                refill_ml = prompt_input(
+                    "Type how much was refilled in mL and press ENTER, or press "
+                    "ENTER to continue without refilling (estimated syringe content: "
+                    f"{syringe_content_ml:.2f} mL)...",
+                    value_type="float", allow_empty=True)
+                if refill_ml:
+                    syringe_content_ml = log_syringe_change(refill_ml, "refill")
 
-        # Set up SprayTec and position if enabled
+        # Film mode: one syringe check for the whole experiment
+        if experiment_mode == "film":
+            # Ask now whether to clean the tubes (that happens before the first
+            # run, below), so the check includes its volume
+            clean_tubes_first = config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
+                'Press ENTER to clean the tubes before starting the experiment '
+                'or type "n" to skip...',
+                default=True)
+            if clean_tubes_first:
+                # Resolve tube-cleaning settings only when cleaning is selected
+                config["film"]["clean_tubes"] = resolve_tube_cleaning(
+                    config["film"]["clean_tubes"])
+
+            # Volume needed: each run infuses (priming plus layer) and withdraws
+            # part of it again; the last run needs its full infusion before its
+            # withdrawal. Tube cleaning infuses its layer once (its repetitions
+            # withdraw and infuse the same volume)
+            layer_inputs = config["film"]["layer"]
+            nr_film_runs = cough_inputs["nr_runs"] + \
+                (1 if cough_inputs["test_run"] else 0)
+            priming_ml = (EXPECTED_PRIMING_VOLUME_ML
+                          if config["film"]["prime_until_detected"] else 0.0)
+            run_infusion_ml = priming_ml + layer_inputs["infuse_volume_ml"]
+            run_use_ml = run_infusion_ml - layer_inputs["withdraw_volume_ml"]
+            cleaning_ml = (config["film"]["clean_tubes"]["volume_ml_layer"]
+                           if clean_tubes_first else 0.0)
+            needed_ml = cleaning_ml + \
+                (nr_film_runs - 1) * run_use_ml + run_infusion_ml
+            print(f"This experiment needs about {needed_ml:.2f} mL: {nr_film_runs} "
+                  f"run(s) using {run_use_ml:.2f} mL each (with {priming_ml:g} mL "
+                  f"priming), the last one {run_infusion_ml:.2f} mL before its "
+                  f"withdrawal, and {cleaning_ml:g} mL for tube cleaning")
+            if syringe_content_ml < needed_ml:
+                print(f"WARNING: The estimated syringe content ({syringe_content_ml:.2f} mL) "
+                      "is less than needed.")
+            wait_for_enter(
+                f"Press ENTER to confirm the syringe holds more than {needed_ml:.2f} mL "
+                f"(estimated: {syringe_content_ml:.2f} mL) or press Ctrl+C to cancel..."
+            )
+
+        # Set up Spraytec and position if enabled
         vertical_stage = None
         spraytec = None
         spraytec_x_mm = spraytec_y_mm = spraytec_z_mm = None
-        stage_pos_z_mm = spraytec_laser_intensity = None
+        z_lift_mm = spraytec_laser_intensity = None
         if record_droplet_size_spraytec:
             spraytec_inputs = config["devices"]["spraytec"]
             spraytec_geometry = config["geometry"]["spraytec"]
-            # Vertical stage is only needed when SprayTec measurements are enabled.
+            # Vertical stage is only needed when Spraytec measurements are enabled.
             vertical_stage = VerticalStage()
-            spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, stage_pos_x_mm, stage_pos_y_mm, spraytec_target_z_mm, stage_pos_z_mm = set_spraytec_pos(
+            spraytec_x_mm, spraytec_y_mm, spraytec_z_mm, x_ruler_mm, y_ruler_mm, spraytec_target_z_mm, z_lift_mm = set_spraytec_pos(
                 vertical_stage,
-                spraytec_geometry["tcm_trachea_exit_to_ref_x_mm"],
-                spraytec_geometry["tcm_trachea_exit_to_ref_y_mm"],
-                spraytec_geometry["spraytec_to_ref_x_mm"],
-                spraytec_geometry["spraytec_to_ref_y_mm"],
-                spraytec_geometry["tcm_trachea_bottom_z_mm"],
-                spraytec_geometry["tcm_trachea_height_mm"],
-                spraytec_geometry["lift_zero_z_mm"],
-                spraytec_geometry["table_height_mm"],
-                spraytec_geometry["spraytec_to_lift_z_mm"],
-                spraytec_geometry["stage_pos_x_zero_mm"],
-                spraytec_geometry["stage_pos_y_zero_mm"],
+                spraytec_geometry["x_ruler_zero_mm"],
+                spraytec_geometry["y_ruler_zero_mm"],
+                spraytec_geometry["z_lift_zero_mm"],
+                x_ruler_mm=spraytec_geometry["position"]["x_ruler_mm"],
+                y_ruler_mm=spraytec_geometry["position"]["y_ruler_mm"],
                 spraytec_target_z_mm=spraytec_geometry["position"]["spraytec_target_z_mm"],
-                stage_pos_x_mm=spraytec_geometry["position"]["stage_pos_x_mm"],
-                stage_pos_y_mm=spraytec_geometry["position"]["stage_pos_y_mm"],
             )
             # Persist resolved/manual stage inputs for traceability in metadata.
-            spraytec_geometry["position"]["stage_pos_x_mm"] = stage_pos_x_mm
-            spraytec_geometry["position"]["stage_pos_y_mm"] = stage_pos_y_mm
+            spraytec_geometry["position"]["x_ruler_mm"] = x_ruler_mm
+            spraytec_geometry["position"]["y_ruler_mm"] = y_ruler_mm
             spraytec_geometry["position"]["spraytec_target_z_mm"] = spraytec_target_z_mm
 
-            spraytec = SprayTec(
+            spraytec = Spraytec(
                 append_file_path=spraytec_inputs["append_file_path"],
                 experiment_dir=output_dir,
             )
@@ -307,24 +366,57 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["append_file_path"]
             )
 
-            print("SprayTec measurement volume position (x, y, z) in mm: ",
-                  spraytec_x_mm, spraytec_y_mm, spraytec_z_mm)
+            print("Spraytec measurement volume position (x, y, z) in mm: ",
+                  round(spraytec_x_mm, 1), round(spraytec_y_mm, 1),
+                  round(spraytec_z_mm, 1))
             print(
-                f"SprayTec append file: {spraytec_inputs['append_file_path']}")
+                f"Spraytec append file: {spraytec_inputs['append_file_path']}")
 
             if output_dir is not None:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
-            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter SprayTec laser intensity (%): ",
-                                                    value_type="float", min_value=0, max_value=100)
+        # Connect to every OPS listed in geometry.ops (position_ops1, ...)
+        ops_inputs = config["devices"]["ops"]
+        if record_droplet_size_ops:
+            assert ops_inputs is not None
+            # The OPS stop recording after max_recording_s, so check that this
+            # covers OPS_RECORDING_S_PER_RUN for every run (test run included)
+            nr_recorded_runs = cough_inputs["nr_runs"] + (
+                1 if experiment_mode == "film" and cough_inputs["test_run"] else 0)
+            expected_recording_s = nr_recorded_runs * OPS_RECORDING_S_PER_RUN
+            if ops_inputs["max_recording_s"] < expected_recording_s:
+                print(f"WARNING: [devices.ops] max_recording_s is "
+                      f"{ops_inputs['max_recording_s']} s, but {nr_recorded_runs} "
+                      f"run(s) of about {OPS_RECORDING_S_PER_RUN / 60:g} min need "
+                      f"{expected_recording_s} s. The OPS may stop recording before "
+                      "the last run.")
+                wait_for_enter("Press ENTER to continue anyway or press Ctrl+C to "
+                               "cancel and raise max_recording_s...")
 
-            prompt_yes_no(
-                "Press ENTER to confirm that SprayTec SOP is waiting for a trigger...",
-                default=True)
+            ops_geometry = config["geometry"]["ops"]
+            for ops_name, ops_position in ops_positions(ops_geometry).items():
+                # Settings are shared; only the name, IP and position differ
+                ops_devices.append(OpticalParticleSizer(
+                    bin_boundaries_um=ops_inputs["bin_boundaries_um"],
+                    alarm_threshold=ops_inputs["alarm_threshold"],
+                    max_recording_s=ops_inputs["max_recording_s"],
+                    refractive_index_real=ops_inputs["refractive_index_real"],
+                    refractive_index_imaginary=ops_inputs["refractive_index_imaginary"],
+                    shape_correction_factor=ops_inputs["shape_correction_factor"],
+                    name=ops_name,
+                    ip=resolve_ip_address(ops_name),
+                ))
+                # Ask for the position when the config leaves it empty
+                ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
+                    f"Type a description of the {ops_name} position and press ENTER...",
+                    value_type="string"
+                )
 
         # Record every OPS continuously from here on, then zero-measure each
-        # one in turn (a single zero filter is moved between devices)
+        # one in turn (a single zero filter is moved between devices).
+        # This is done before the Spraytec SOP is started, so the SOP does
+        # not sit waiting for a trigger during the zero measurements.
         ops_dir: Optional[Path] = None
         if ops_devices:
             assert output_dir is not None and ops_inputs is not None
@@ -337,15 +429,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Zero-measure the OPS units one by one, skipping those already done
             for ops in ops_devices:
                 zero_done = prompt_yes_no(
-                    f"Has a zero measurement already been done on {ops.name} today? "
-                    "(press ENTER to confirm, type 'n' to record one now)",
+                    f'Press ENTER to confirm a zero measurement was already done on '
+                    f'{ops.name} today or type "n" to record one now...',
                     default=True)
                 if zero_done:
+                    ops_zero_measurement_this_round[ops.name] = False
                     continue
 
                 # Record the zero window from the moment the filter is fitted
-                prompt_yes_no(f"Press ENTER once the zero filter is fitted on {ops.name}...",
-                              default=True)
+                wait_for_enter(f"Press ENTER to confirm the zero filter is fitted on "
+                               f"{ops.name} or press Ctrl+C to cancel...")
                 zero_start_s = ops.recording_s()
                 wait_with_progress(
                     wait_s=ops_inputs["zero_duration_s"],
@@ -357,19 +450,38 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 zero_path = ops.extract_zero(
                     ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
                 plot_accumulated_ops_size_distribution(
-                    zero_path, ops.bin_boundaries_um,
+                    zero_path, ops.corrected_bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
-                    title=f"{ops.name} zero measurement",
+                    title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
-                prompt_yes_no(f"Press ENTER to confirm that the zero filter has "
-                              f"been removed from {ops.name}...", default=True)
+                ops_zero_measurement_this_round[ops.name] = True
+                wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
+                               f"from {ops.name} or press Ctrl+C to cancel...")
+
+        # Start the Spraytec SOP once the OPS zero measurements are done
+        if record_droplet_size_spraytec:
+            # The SOP measures its background at the start, so the windows must be clean
+            spraytec_windows_clean = prompt_yes_no(
+                'Press ENTER to confirm the Spraytec windows are clean '
+                'or type "n" if this was not checked...',
+                default=True)
+
+            spraytec_laser_intensity = prompt_input(
+                f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, then type "
+                "the Spraytec laser intensity in % and press ENTER...",
+                value_type="float", min_value=0, max_value=100)
+            log_laser_intensity(time_start, spraytec_laser_intensity)
+
+            wait_for_enter(
+                "Press ENTER to confirm the Spraytec SOP is waiting for a trigger "
+                "or press Ctrl+C to cancel...")
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
         # ----------------------------------------------------------------------
 
-        # Clear memory before starting the experiment; turn off fan
+        # Clear memory before starting the experiment
         tcm.clear_memory()
 
         # Load flow curve
@@ -409,11 +521,22 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 vertical_stage=vertical_stage,
                 spraytec_x_mm=spraytec_x_mm, spraytec_y_mm=spraytec_y_mm,
                 spraytec_z_mm=spraytec_z_mm, spraytec_laser_intensity=spraytec_laser_intensity,
-                stage_pos_z_mm=stage_pos_z_mm,
+                z_lift_mm=z_lift_mm,
+                spraytec_windows_clean=spraytec_windows_clean,
+                ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                film_tubes_cleaned=film_tubes_cleaned,
+                piv_nebuliser_flushed=piv_nebuliser_flushed,
             ))
 
         # Track run folders and cleaning settings shared by film and PIV modes
         run_dirs: list[Path] = []
+        # The previous run's cleaned_channel image is the reference for the
+        # automatic cleaning check; each cleaning's outcome goes to metadata
+        previous_cleaned_image_path: Optional[Path] = None
+        channel_cleaning: list[dict] = []
+        # One entry per film run with priming: when and at what volume the
+        # liquid was seen
+        film_priming: list[dict] = []
 
         # Protocols for each mode
         match experiment_mode:
@@ -435,14 +558,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 droplet_inputs = config["droplet"]
                 nr_droplets_to_skip = droplet_inputs["nr_droplets_to_skip_before_recording"]
 
-                # Make sure the syringe does not run empty during the experiment
-                if not prompt_yes_no(
-                    "Press ENTER to confirm the syringe is filled with > "
-                    f"{droplet_inputs['max_infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
-                    default=True,
-                ):
-                    print("Aborted.")
-                    exit(1)
+                # Make sure the syringe does not run empty during the experiment:
+                # each run infuses at most max_infuse_volume_ml
+                needed_ml = droplet_inputs["max_infuse_volume_ml"] * \
+                    cough_inputs["nr_runs"]
+                if syringe_content_ml < needed_ml:
+                    print(f"WARNING: The estimated syringe content ({syringe_content_ml:.2f} mL) "
+                          "is less than needed.")
+                wait_for_enter(
+                    f"Press ENTER to confirm the syringe holds more than {needed_ml:.2f} mL "
+                    f"(estimated: {syringe_content_ml:.2f} mL) or press Ctrl+C to cancel..."
+                )
 
                 # Ask user to start the experiment
                 ask_start_confirmation(experiment_name=experiment_name,
@@ -504,7 +630,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # log. The trigger is marked on every OPS at the detection.
                     saved_run_log_paths = tcm.detect_droplets_and_run(
                         nr_runs=1,
-                        output_dir=run_dir,
+                        output_dir=(run_dir / logger.TCM_SUBDIR
+                                    if run_dir is not None else None),
                         run_nr_start=(run_idx + 1),
                         save_logs=save_data,
                         separate_run_dirs=False,
@@ -512,9 +639,20 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                              for ops in ops_devices],
                     )
 
-                    # Stop the motor, but keep the pump connected for the next run
-                    # (pump.stop() would also close the connection)
+                    # Read how much was infused, then stop the motor but keep the pump
+                    # connected for the next run (pump.stop() would also close the
+                    # connection). The syringe log counted the full infusion target,
+                    # so log the unused part back
+                    infused_ml = pump.infused_volume_ml()
                     pump.clear_previous_command_state()
+                    if infused_ml is None:
+                        print("WARNING: Could not read the infused volume; the syringe "
+                              f"log counts the full {droplet_inputs['max_infuse_volume_ml']:g} mL "
+                              "for this run.")
+                    else:
+                        log_syringe_change(
+                            droplet_inputs["max_infuse_volume_ml"] - infused_ml,
+                            f"droplet run stopped after {infused_ml:.3f} mL")
 
                     # Plot run log
                     for run_log_path in saved_run_log_paths:
@@ -548,75 +686,66 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         "Film mode requires an initialized camera and pump")
 
                 # PREPARATIONS =================================================
-                # Ask for cleaning protocol
+                # Clean the tubes if chosen after connecting the pump (above)
                 layer_inputs = config["film"]["layer"]
-                test_run_after_cleaning = False
-                if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
-                    "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
-                        default=True) and pump is not None:
-
-                    # Resolve tube-cleaning settings only when cleaning is selected
-                    cleaning_tube_inputs = resolve_tube_cleaning(
-                        config["film"]["clean_tubes"])
-                    config["film"]["clean_tubes"] = cleaning_tube_inputs
-
+                if clean_tubes_first:
                     clean_tubes(
                         pump,
                         tcm,
-                        cleaning_tube_inputs,
+                        config["film"]["clean_tubes"],
                         cleaning_inputs,
                     )
-                    test_run_after_cleaning = burst_inputs["burst_repetitions"] > 0
+                    film_tubes_cleaned = True
 
                 # RUNS =========================================================
-                # Execute repeated runs
-                for run_idx in range(-1 if test_run_after_cleaning else 0, cough_inputs["nr_runs"]):
+                # Execute repeated runs (the syringe was checked once, above)
+                for run_idx in range(-1 if cough_inputs["test_run"] else 0, cough_inputs["nr_runs"]):
                     is_test_run = run_idx == -1
                     if is_test_run:
-                        print("\nSTARTING TEST RUN AFTER TUBE CLEANING")
+                        print("\nSTARTING TEST RUN")
                     else:
-                        if run_idx == 0:
-                            if not prompt_yes_no(
-                                "Press ENTER to confirm the syringe is filled with > "
-                                f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
-                                default=True,
-                            ):
-                                print("Aborted.")
-                                exit(1)
                         print(
                             f"\nSTARTING RUN {run_idx + 1}/{cough_inputs['nr_runs']}")
 
                     # Create the folder for this run and direct its images there
                     if is_test_run:
-                        run_dir = output_dir / "test_run_after_tube_cleaning" if output_dir is not None else None
+                        run_dir = output_dir / "run0_test" if output_dir is not None else None
                         if run_dir is not None:
                             run_dir.mkdir()
                     else:
                         run_dir = logger.create_run_dir(
                             output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         if not is_test_run:
                             run_dirs.append(run_dir)
                         camera_output_dir = run_dir / "camera"
                         camera.output_dir = camera_output_dir
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
                     empty_channel_image_path = take_snapshot(
-                        camera, tcm, filename="empty_channel")
+                        camera, tcm, filename="empty_channel",
+                        brightness=camera_inputs["led_brightness"])
                     live_preview = camera_inputs["live_preview"]
                     plate_measurement = None
                     if camera_output_dir is not None or live_preview:
                         plate_measurement = measure_plate_height(
-                            empty_channel_image_path)
+                            empty_channel_image_path, config["film"]["detection"])
 
                     # Make a layer, optionally showing a live preview
                     print("Making a liquid film layer...")
                     with layer_preview(
                         camera, tcm, plate_measurement,
-                        camera_inputs["scale_mm_per_px"], enabled=live_preview,
+                        camera_inputs["scale_mm_per_px"], config["film"]["detection"],
+                        enabled=live_preview,
+                        brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
-                            make_liquid_film(
+                            # With priming, the infusion counts from the moment
+                            # the camera sees liquid at the substrate
+                            priming_result = make_liquid_film(
                                 pump, camera, tcm,
                                 infuse_volume_ml=layer_inputs["infuse_volume_ml"],
                                 infuse_rate_ml_min=layer_inputs["infuse_rate_ml_min"],
@@ -624,6 +753,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 withdraw_rate_ml_min=layer_inputs["withdraw_rate_ml_min"],
                                 settling_time_s=layer_inputs["film_settling_time_s"],
                                 preview=preview,
+                                brightness=camera_inputs["led_brightness"],
+                                priming=(config["film"]["priming"]
+                                         if config["film"]["prime_until_detected"] else None),
+                                background_image_path=empty_channel_image_path,
+                                run_dir=run_dir,
                             )
                         except BaseException:
                             try:
@@ -632,21 +766,37 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 print(
                                     f"Warning: Failed to stop syringe pump: {exc}")
                             raise
+                    if priming_result is not None:
+                        film_priming.append(
+                            {"run": "test" if is_test_run else run_idx + 1, **priming_result})
 
-                    # Take a picture of the layer
-                    final_film_image_path = take_snapshot(
-                        camera, tcm, filename=f"final_film")
+                    # Take a burst of pictures of the layer right after each
+                    # other, keeping the light on in between
+                    nr_film_images = config["film"]["nr_film_images"]
+                    final_film_image_paths = []
+                    for image_number in range(1, nr_film_images + 1):
+                        final_film_image_paths.append(take_snapshot(
+                            camera, tcm,
+                            filename=("final_film" if nr_film_images == 1
+                                      else f"final_film_{image_number}"),
+                            brightness=camera_inputs["led_brightness"],
+                            leave_light_on=image_number < nr_film_images))
+
+                    # Measure the burst: means, with the spread as error
                     if run_dir is not None:
                         assert plate_measurement is not None
-                        film_height_mm, film_error_mm, contact_angle_deg, _ = record_film_measurement(
-                            run_dir, empty_channel_image_path, final_film_image_path,
+                        film_height_mm, film_error_mm, contact_angle_deg, contact_angle_error_deg = record_film_measurement(
+                            run_dir, empty_channel_image_path, final_film_image_paths,
                             plate_measurement, camera_inputs["scale_mm_per_px"],
-                            processed_image_filename="liquid_film_measurements.png")
+                            config["film"]["detection"])
                         if film_height_mm is None or contact_angle_deg is None:
                             print("Film measurement failed, check images and logs")
                         else:
+                            angle_error = (f"{contact_angle_error_deg:.2f}"
+                                           if contact_angle_error_deg is not None else "-")
                             print(
-                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; contact angle (deg): {contact_angle_deg:.2f}")
+                                f"Film height (mm): {film_height_mm:.3f} ± {film_error_mm:.3f}; "
+                                f"contact angle (deg): {contact_angle_deg:.2f} ± {angle_error}")
 
                     # Wait between coughs if needed
                     if run_idx == 0:
@@ -683,7 +833,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run(trigger=False)
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             save_logs=save_data,
                         )
                     elif ops_devices:
@@ -694,7 +844,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         tcm.start_run()
                         tcm.wait_for_run_finished()
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -702,7 +852,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         save_ops_run_data(ops_devices, ops_inputs, run_dir)
                     else:
                         run_log_path = tcm.run(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -722,15 +872,18 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         )
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Clean the channel
-                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    # (the fan keeps its experiment speed until the final cleaning, then
+                    # runs at full speed to get rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
-                    cleaning_attempts = clean_channel(
+                    cleaning = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -739,17 +892,31 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         burst_pressure_bar=burst_inputs["burst_pressure_bar"],
                         burst_duration_s=burst_inputs["burst_duration_s"],
                         burst_repetitions=burst_inputs["burst_repetitions"],
+                        cleaning_nozzle_enabled=burst_inputs["cleaning_nozzle_enabled"],
+                        cleaning_nozzle_lead_s=burst_inputs["cleaning_nozzle_lead_s"],
+                        cleaning_nozzle_close_before_end_s=burst_inputs[
+                            "cleaning_nozzle_close_before_end_s"],
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
-                        redo_on_request=True,
+                        redo_on_request=confirm_clean,
+                        reference_image_path=(previous_cleaned_image_path
+                                              if cleaning_inputs["auto_approve"] else None),
+                        pixel_threshold=cleaning_inputs["auto_approve_pixel_threshold"],
+                        max_changed_fraction=cleaning_inputs["auto_approve_max_changed_fraction"],
                     )
+                    cleaning_attempts = cleaning["attempts"]
 
                     title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
 
                     # Image the channel after cleaning only if cycle count > 0
+                    # (it becomes the reference for the next automatic check)
                     if burst_inputs["burst_repetitions"] > 0:
-                        take_snapshot(camera, tcm, filename=title)
+                        previous_cleaned_image_path = take_snapshot(
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
+                    channel_cleaning.append(
+                        {"run": "test" if is_test_run else run_idx + 1, **cleaning})
 
             case "piv":
                 # ------------------------------------------------------------------
@@ -764,18 +931,36 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 nebuliser_inputs = config["piv"]["nebuliser"]
                 nebuliser_pressure_bar = nebuliser_inputs["pressure_bar"]
                 nebuliser_fill_time_s = nebuliser_inputs["fill_time_s"]
+                nebulisers_enabled = nebuliser_inputs["nebulisers_enabled"]
+                flush_inputs = nebuliser_inputs["flush"]
+                if not nebulisers_enabled:
+                    print("Nebulisers are disabled: running with seeding airflow only")
 
                 # FIRST RUN
                 # Ask for confirmation that the laser is turned on
-                prompt_yes_no(
-                    "Press ENTER to confirm that the PIV laser is turned on...")
+                wait_for_enter(
+                    "Press ENTER to confirm the PIV laser is turned on "
+                    "or press Ctrl+C to cancel...")
 
-                # Fill the nebuliser tank
-                tcm.set_nebuliser(True)
-                wait_with_progress(
-                    wait_s=nebuliser_fill_time_s,
-                    label="Filling nebuliser tank...",
-                )
+                # Optionally flush the nebuliser system to remove leftover particles
+                if prompt_yes_no(
+                        'Press ENTER to flush the nebuliser system before starting '
+                        'or type "n" to skip...'):
+                    tcm.set_nebuliser_pressure(
+                        flush_inputs["flush_pressure_bar"])
+                    wait_with_progress(
+                        wait_s=flush_inputs["flush_duration_s"],
+                        label="Flushing nebuliser chamber...")
+                    tcm.set_nebuliser_pressure(0.0)
+                    piv_nebuliser_flushed = True
+
+                # Fill the nebuliser tank (skipped when the nebulisers are disabled)
+                if nebulisers_enabled:
+                    tcm.set_nebuliser(True)
+                    wait_with_progress(
+                        wait_s=nebuliser_fill_time_s,
+                        label="Filling nebuliser tank...",
+                    )
 
                 # Ask user to start the experiment
                 ask_start_confirmation(experiment_name=experiment_name,
@@ -786,21 +971,26 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     # Create a separate folder for each run when saving is enabled
                     run_dir = logger.create_run_dir(
                         output_dir, run_idx + 1, cough_inputs["nr_runs"])
+                    # The run log goes in the run's tcm subfolder; plots stay in run_dir
+                    tcm_dir = None
                     if run_dir is not None:
                         run_dirs.append(run_dir)
                         camera.output_dir = run_dir / "camera"
+                        tcm_dir = run_dir / logger.TCM_SUBDIR
 
                     # Empty channel "background" picture
-                    take_snapshot(camera, tcm, filename="empty_channel")
+                    take_snapshot(camera, tcm, filename="empty_channel",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # FROM SECOND RUN ONWARDS
                     if run_idx > 0:
                         # Before each run, fill the nebuliser tank again
-                        tcm.set_nebuliser(True)
-                        wait_with_progress(
-                            wait_s=nebuliser_fill_time_s,
-                            label="Filling nebuliser tank...",
-                        )
+                        if nebulisers_enabled:
+                            tcm.set_nebuliser(True)
+                            wait_with_progress(
+                                wait_s=nebuliser_fill_time_s,
+                                label="Filling nebuliser tank...",
+                            )
 
                         # Confirm before starting next run
                         wait_or_confirm_next_run(
@@ -856,7 +1046,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         # Receive the run log first: the MCU sends it directly after the
                         # run, and it would otherwise be read as the reply to the next command
                         run_log_path = tcm.receive_run_log(
-                            output_dir=run_dir,
+                            output_dir=tcm_dir,
                             run_nr_start=(run_idx + 1),
                             save_logs=save_data,
                         )
@@ -902,21 +1092,26 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             tcm.set_nebuliser(False)
 
                     # Image the channel after the run
-                    take_snapshot(camera, tcm, filename="after_cough")
+                    take_snapshot(camera, tcm, filename="after_cough",
+                                  brightness=camera_inputs["led_brightness"])
 
                     # Flush nebuliser chamber before cleaning channel
-                    tcm.set_nebuliser_pressure(0.3)
+                    tcm.set_nebuliser_pressure(
+                        flush_inputs["flush_pressure_bar"])
                     wait_with_progress(
-                        wait_s=5, label="Flushing nebuliser chamber...")
+                        wait_s=flush_inputs["flush_duration_s"],
+                        label="Flushing nebuliser chamber...")
                     tcm.set_nebuliser_pressure(0.0)
 
                     # Run cleaning routine every run
-                    # (the fan stays off until the final cleaning, then gets rid of heat)
+                    # (the fan keeps its experiment speed until the final cleaning, then
+                    # runs at full speed to get rid of heat)
                     if run_idx == cough_inputs["nr_runs"] - 1:
                         tcm.set_fan_speed(CoughMachine.FAN_SPEED_MAX)
-                    cleaning_attempts = clean_channel(
+                    cleaning = clean_channel(
                         tcm,
-                        camera=camera,
+                        camera=camera if confirm_clean else None,
+                        brightness=camera_inputs["led_brightness"],
                         wetting_duration_s=wetting_inputs["wetting_duration_s"],
                         wetting_pressure_bar=wetting_inputs["wetting_pressure_bar"],
                         wetting_valve_current_ma=wetting_inputs["wetting_valve_current_ma"],
@@ -925,15 +1120,29 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         burst_pressure_bar=burst_inputs["burst_pressure_bar"],
                         burst_duration_s=burst_inputs["burst_duration_s"],
                         burst_repetitions=burst_inputs["burst_repetitions"],
+                        cleaning_nozzle_enabled=burst_inputs["cleaning_nozzle_enabled"],
+                        cleaning_nozzle_lead_s=burst_inputs["cleaning_nozzle_lead_s"],
+                        cleaning_nozzle_close_before_end_s=burst_inputs[
+                            "cleaning_nozzle_close_before_end_s"],
                         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
                         drying_duration_s=drying_inputs["drying_duration_s"],
                         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],
+                        redo_on_request=confirm_clean,
+                        reference_image_path=(previous_cleaned_image_path
+                                              if cleaning_inputs["auto_approve"] else None),
+                        pixel_threshold=cleaning_inputs["auto_approve_pixel_threshold"],
+                        max_changed_fraction=cleaning_inputs["auto_approve_max_changed_fraction"],
                     )
+                    cleaning_attempts = cleaning["attempts"]
 
                     # Image the channel after cleaning only if cycle count > 0
+                    # (it becomes the reference for the next automatic check)
                     if burst_inputs["burst_repetitions"] > 0:
                         title = f"cleaned_channel_after_{cleaning_attempts}_attempts" if cleaning_attempts > 1 else "cleaned_channel_after_1_attempt"
-                        take_snapshot(camera, tcm, filename=title)
+                        previous_cleaned_image_path = take_snapshot(
+                            camera, tcm, filename=title,
+                            brightness=camera_inputs["led_brightness"])
+                    channel_cleaning.append({"run": run_idx + 1, **cleaning})
 
         # ------------------------------------------------------------------
         # 6) Finalize run and write (meta)data
@@ -955,23 +1164,18 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
             time_finish = timestamp_str()
 
-            if record_droplet_size_spraytec:
-                assert spraytec is not None
-                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
-                    spraytec_inputs["smea_file_path"], file_type="smea")
+            # Show the comments typed during the experiment and ask for more
+            assert comments_path is not None
+            comments = ask_user_for_comments(comments_path)
 
-            # Collect comments
-            comments = ask_user_for_comments(output_dir=output_dir)
-
-            # Optional SprayTec post-processing.
+            # Optional Spraytec post-processing.
             spraytec_audit_path = None
             if record_droplet_size_spraytec:
                 assert spraytec is not None
-                prompt_yes_no(
-                    "Press ENTER if the SprayTec has finished processing and exporting the measurement(s)...",
-                    default=True,
+                wait_for_enter(
+                    "Press ENTER to confirm the Spraytec has finished processing and "
+                    "exporting the measurement(s) or press Ctrl+C to cancel..."
                 )
-                # TODO: Add some print statements in save_data so user is not wondering what is going on.
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],
                     start_time=time_start,
@@ -979,6 +1183,15 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     offer_archive_if_large=True,
                     run_dirs=run_dirs,
                 )
+                # Let the user average the scattering of each run in the Spraytec
+                # software and export it; the export is copied into the experiment
+                spraytec.save_averages(
+                    start_time=time_start,
+                    append_file_path=config["devices"]["spraytec"]["append_file_path"],
+                )
+                # Copy the SMEA only now, so it contains the completed export and averages
+                spraytec_inputs["smea_file_path"] = spraytec.copy_reference_file(
+                    spraytec_inputs["smea_file_path"], file_type="smea")
 
             metadata = logger.build_run_metadata(
                 config,
@@ -1000,8 +1213,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_z_mm=spraytec_z_mm,
                 spraytec_audit_path=spraytec_audit_path,
                 spraytec_laser_intensity=spraytec_laser_intensity,
-                stage_pos_z_mm=stage_pos_z_mm,
+                z_lift_mm=z_lift_mm,
                 vertical_stage=vertical_stage,
+                spraytec_windows_clean=spraytec_windows_clean,
+                ops_zero_measurement_this_round=ops_zero_measurement_this_round,
+                film_tubes_cleaned=film_tubes_cleaned,
+                piv_nebuliser_flushed=piv_nebuliser_flushed,
+                channel_cleaning=channel_cleaning,
+                film_priming=film_priming,
             )
             # Persist full run metadata snapshot.
             logger.write_run_metadata(
@@ -1011,6 +1230,42 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             plot_temperature_humidity(output_dir)
             if experiment_mode == "film":
                 plot_film_height_contact_angle(output_dir)
+
+            # Process the Spraytec exports of all runs (adds the Spraytec settings to
+            # metadata.json). A failure must not stop the fan reset below, and can be
+            # redone by running post_processing/spraytec_processing.py
+            if record_droplet_size_spraytec:
+                try:
+                    process_spraytec_experiment(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: Spraytec processing failed: {exc}. Run "
+                          "post_processing/spraytec_processing.py on this "
+                          "experiment folder to try again.")
+
+            # Compare the size distributions of all OPS units (and the Spraytec,
+            # after its processing above) in each run folder. Like the Spraytec
+            # processing, a failure must not stop the fan reset below
+            if record_droplet_size_ops:
+                try:
+                    plot_experiment_size_distributions(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: Size distribution comparison failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
+                # The OPS counts in time of all runs together
+                try:
+                    plot_experiment_ops_counts(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: OPS counts plot of all runs failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
+                # The counts per bin of all OPS units and runs together
+                try:
+                    plot_experiment_ops_size_distributions(output_dir)
+                except Exception as exc:
+                    print(f"WARNING: OPS size distributions of all runs failed: {exc}. "
+                          "Run post_processing/ops_processing.py on this "
+                          "experiment folder to try again.")
 
             # Export all pdfs as pngs for convenience
             export_all_pdfs_to_pngs_in_directory(output_dir)

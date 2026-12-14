@@ -1,0 +1,127 @@
+[experiment]
+name = "protocol_test_4-50mL_minus_3-85mL"  
+mode = "film"
+save_data = true
+series_directory =  "C:\\Data\\Tests\\261202_full_layer_tests" 
+
+[run]
+nr_runs = 3
+multi_run_interval_s = 0.0  
+confirm_before_starting_next_run = false  
+test_run = true
+flow_curve_csv_path = "gupta_71kg_1-94m" 
+wait_before_run_ms = 0.0  
+debug_mode = false  
+fan_speed_during_experiment = 0.0  
+
+    [run.tank]
+    pressure_bar = 2.5 
+    settling_time_s = 60.0  
+    avg_window_s = 5.0  
+    tolerance_bar = 0.05  
+    poll_interval_s = 0.2  
+    intermediate_diff_bar = -0.1
+    intermediate_time_s   = 5
+
+    [run.clean_channel]
+    confirm_clean = true
+    auto_approve = true
+    auto_approve_pixel_threshold      = 20.0
+    auto_approve_max_changed_fraction = 0.0001 
+
+        [run.clean_channel.air_bursts]
+        burst_repetitions = 3  
+        burst_duration_s = 2.5  
+        burst_pressure_bar = 5.0  
+        cleaning_nozzle_enabled = true
+        cleaning_nozzle_lead_s = 2.0
+        cleaning_nozzle_close_before_end_s = 0.0
+
+        [run.clean_channel.drying]
+        drying_duration_s = 60  
+        drying_pressure_bar = 2.5 
+        drying_valve_current_ma = 13.0  
+
+[geometry]
+
+    [geometry.spraytec]
+    x_ruler_zero_mm = 1030.3
+    y_ruler_zero_mm = 111.6
+    z_lift_zero_mm = 339.7
+
+        [geometry.spraytec.position]
+        x_ruler_mm = 700 
+        y_ruler_mm = 112
+        spraytec_target_z_mm = -10 
+
+    [geometry.ops]
+    position_ops1 = "Behind the cough machine, on the optical table as reference"
+    position_ops2 = "In-line with cough, right behind spraytec at 19 cm from laser beam"
+
+[film]
+prime_until_detected = true
+
+    [film.layer]
+    film_settling_time_s = 30
+    infuse_volume_ml = 4.50
+    infuse_rate_ml_min = 20 
+    withdraw_volume_ml = 3.85 
+    withdraw_rate_ml_min = 5 
+
+    [film.priming]
+    rate_ml_min = 0.25
+    detection_roi = [250, 0, 450, 850]
+
+    [film.clean_tubes]
+    volume_ml_layer = 3
+    rate_ml_min_layer = 15
+    volume_ml_repetition = 0.5
+    rate_ml_min_repetition = 5
+    repetitions = 5
+
+    [film.detection]
+    film_side = "left"
+    canny_thr1 = 0
+    canny_thr2 = 255
+    plate_height_crossing_tolerance_px = 2
+    film_height_average_width_px = 128
+    plate_background_extension_px = 1
+    contact_angle_fit_width_px = 12
+    contact_point_roi = [158, -42, 512, -16]
+    edge_detection_roi = [0, -42, 0, -16]
+
+[devices]
+    [devices.syringe_pump]
+    syringe_vendor_code = "hm2"
+    syringe_volume_mL = 100.0
+    syringe_diameter_mm = 32.573
+    syringe_gang = 1
+    syringe_force_percent = 100
+
+    [devices.camera]
+    led_brightness = 0.40
+    camera_exposure_us = 16000
+    camera_gain_db = 1.0
+    roi = [497, -127, 0, 0]
+    flip = "vertical"
+    scale_mm_per_px = 0.015923741126914887
+    live_preview = true  
+
+    [devices.spraytec]
+    enabled = true  
+    append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt" 
+    ssop_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\SOP\\261204_full_layer_tests_x3.ssop"
+    smea_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Measurement Data\\261214a.smea"  
+
+    [devices.ops]
+    enabled = true  
+    pre_run_s = 10 
+    post_run_s = 20 
+    zero_duration_s = 30.0  
+    zero_max_counts = 20.0  
+    max_recording_s = 14400  
+    alarm_threshold = 4000.0
+    bin_boundaries_um = [
+        0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
+        1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
+    ]

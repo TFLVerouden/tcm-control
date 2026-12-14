@@ -5,7 +5,6 @@ from typing import Any
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_control.clean_channel import clean_channel
-from tcm_utils.io_utils import prompt_yes_no
 
 
 def clean_tubes(
@@ -37,47 +36,41 @@ def clean_tubes(
             raise ValueError(
                 "Repetition volume and rate are required when cleaning repetitions are enabled.")
 
-        required_volume_ml = max(
-            volume_ml_layer, volume_ml_repetition or 0)
-        if prompt_yes_no(
-            "Press ENTER to confirm the syringe is filled with > "
-            f"{required_volume_ml} mL...",
-            default=True,
-        ):
-            print(
-                f"Started cleaning procedure by creating a liquid film")
-            pump.infuse(
-                volume_ml=volume_ml_layer,
-                rate_ml_min=rate_ml_min_layer,
-                log_info=False,
-            )
+        # The syringe content is checked once for the whole experiment in cough.py
+        print(
+            f"Started cleaning procedure by creating a liquid film")
+        pump.infuse(
+            volume_ml=volume_ml_layer,
+            rate_ml_min=rate_ml_min_layer,
+            log_info=False,
+        )
 
-            if repetitions > 0:
-                assert volume_ml_repetition is not None
-                assert rate_ml_min_repetition is not None
-                try:
-                    for i in range(repetitions):
-                        print(
-                            f"{'\r' if i else ''}Infuse/withdraw at {volume_ml_repetition} mL and "
-                            f"{rate_ml_min_repetition} mL/min, repetition "
-                            f"{i + 1}/{repetitions}",
-                            end="",
-                            flush=True,
-                        )
-                        pump.withdraw(
-                            volume_ml=volume_ml_repetition,
-                            rate_ml_min=rate_ml_min_repetition,
-                            log_info=False,
-                        )
-                        pump.infuse(
-                            volume_ml=volume_ml_repetition,
-                            rate_ml_min=rate_ml_min_repetition,
-                            log_info=False,
-                        )
-                finally:
-                    print()
-            else:
-                print("SyringePump config has no clean_tubes steps")
+        if repetitions > 0:
+            assert volume_ml_repetition is not None
+            assert rate_ml_min_repetition is not None
+            try:
+                for i in range(repetitions):
+                    print(
+                        f"{'\r' if i else ''}Infuse/withdraw at {volume_ml_repetition} mL and "
+                        f"{rate_ml_min_repetition} mL/min, repetition "
+                        f"{i + 1}/{repetitions}",
+                        end="",
+                        flush=True,
+                    )
+                    pump.withdraw(
+                        volume_ml=volume_ml_repetition,
+                        rate_ml_min=rate_ml_min_repetition,
+                        log_info=False,
+                    )
+                    pump.infuse(
+                        volume_ml=volume_ml_repetition,
+                        rate_ml_min=rate_ml_min_repetition,
+                        log_info=False,
+                    )
+            finally:
+                print()
+        else:
+            print("SyringePump config has no clean_tubes steps")
     except Exception as exc:
         print(f"SyringePump ERROR: {exc}")
         raise
@@ -94,6 +87,9 @@ def clean_tubes(
         burst_pressure_bar=burst_inputs["burst_pressure_bar"],
         burst_duration_s=burst_inputs["burst_duration_s"],
         burst_repetitions=burst_inputs["burst_repetitions"],
+        cleaning_nozzle_enabled=burst_inputs["cleaning_nozzle_enabled"],
+        cleaning_nozzle_lead_s=burst_inputs["cleaning_nozzle_lead_s"],
+        cleaning_nozzle_close_before_end_s=burst_inputs["cleaning_nozzle_close_before_end_s"],
         drying_pressure_bar=drying_inputs["drying_pressure_bar"],
         drying_duration_s=drying_inputs["drying_duration_s"],
         drying_valve_current_ma=drying_inputs["drying_valve_current_ma"],

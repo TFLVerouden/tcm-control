@@ -1,0 +1,44 @@
+# Refractive-index-corrected (water-equivalent) bin edges of the TSI 3330 OPS units.
+#
+# The OPS sizes particles against its factory calibration with PSL spheres
+# (refractive index ~1.59). With user calibration on, the touchscreen shows the
+# bin edges corrected for the particle refractive index and shape factor, but
+# over the network the OPS keeps reporting the PSL edges (RMODECHSETUP). The
+# corrected edges are therefore read off the touchscreen (main screen, or the
+# channel settings) and stored here, one table per combination of:
+#   - serial_number (each unit has its own factory calibration),
+#   - refractive_index_real, refractive_index_imaginary and
+#     shape_correction_factor (the user calibration values in the config),
+#   - bin_boundaries_um (the PSL edges from the config).
+# ops.py looks up the table that matches all of these when it connects, and
+# asks for a new table here when none matches.
+
+# OPS1 ("Master" on its touchscreen), read off its screen on 14 Dec 2026
+[[tables]]
+serial_number = "3330202201"
+refractive_index_real = 1.33
+refractive_index_imaginary = 0.0
+shape_correction_factor = 1.0
+bin_boundaries_um = [
+    0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391, 1.732,
+    2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
+]
+corrected_bin_boundaries_um = [
+    0.311, 0.397, 0.510, 0.672, 0.816, 0.952, 1.326, 1.572, 1.953,
+    2.425, 3.010, 3.659, 4.534, 5.855, 7.406, 8.917, 11.03,
+]
+
+# OPS2, read off its screen on 14 Dec 2026
+[[tables]]
+serial_number = "3330202506"
+refractive_index_real = 1.33
+refractive_index_imaginary = 0.0
+shape_correction_factor = 1.0
+bin_boundaries_um = [
+    0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391, 1.732,
+    2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
+]
+corrected_bin_boundaries_um = [
+    0.311, 0.396, 0.508, 0.673, 0.824, 0.955, 1.346, 1.644, 1.932,
+    2.408, 3.016, 3.779, 4.715, 5.724, 7.216, 8.716, 11.03,
+]

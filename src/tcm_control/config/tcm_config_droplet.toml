@@ -10,7 +10,7 @@ series_directory = ""
 
 [run]
 debug_mode                       = false
-fan_off_during_experiment        = true
+fan_speed_during_experiment      = 0.0
 nr_runs                          = 10
 multi_run_interval_s             = 0.0
 confirm_before_starting_next_run = true

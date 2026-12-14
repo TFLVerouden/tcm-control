@@ -58,12 +58,12 @@ def plot_run_log(
 
     # Plot time on the x-axis, with vertical shading indicating the moments when the solenoid valve is open (sol_valve_action == 1) and a vertical line indicating the trigger time (time_ms == 0).
     # On the left y-axis, plot the pressure in bar, on the first right y-axis the proportional valve current in mA, and on the second right y-axis the required flowrate in L/s.
-    fig, ax1 = plt.subplots(figsize=(10, 6))
+    fig, ax1 = plt.subplots(figsize=(8.5, 5))
     # ax1.set_xlabel("Time (ms)")
-    ax1.set_ylabel("Pressure (bar)", color=get_color(0))
+    ax1.set_ylabel("Pressure (bar)", color=get_color(2))
     ax1.plot(time_ms, press_bar, color=get_color(
-        0), label="Pressure (bar)", linewidth=2)
-    ax1.tick_params(axis="y", labelcolor=get_color(0))
+        2), label="Pressure (bar)", linewidth=2)
+    ax1.tick_params(axis="y", labelcolor=get_color(2))
     p_min = int(np.floor(np.min(press_bar)))
     p_max = int(np.ceil(np.max(press_bar)))
     # Avoid singular limits when all pressure values are exactly one integer.
@@ -73,10 +73,10 @@ def plot_run_log(
 
     if req_flow_lps is not None:
         ax3 = ax1.twinx()
-        ax3.set_ylabel("Required flowrate (L/s)", color=get_color(2))
+        ax3.set_ylabel("Required flowrate (L/s)", color=get_color(0))
         ax3.plot(time_ms[req_flow_lps >= 0], req_flow_lps[req_flow_lps >= 0], color=get_color(
-            2), label="Required flowrate (L/s)", linewidth=2)
-        ax3.tick_params(axis="y", labelcolor=get_color(2))
+            0), label="Required flowrate (L/s)", linewidth=2)
+        ax3.tick_params(axis="y", labelcolor=get_color(0))
         f_min = -0.5
         f_max = float(np.ceil(np.max(req_flow_lps)+0.1)+0.5)
         if f_min == f_max:
@@ -95,7 +95,7 @@ def plot_run_log(
 
     # Add vertical shading for solenoid open times
     ax1.axvspan(sol_open_start_ms, sol_open_end_ms, linestyle="",
-                color="#000000", alpha=0.2, label="Solenoid open")
+                color="#000000", alpha=0.1, label="Solenoid open")
     y_min, y_max = map(float, ax1.get_ylim())
     add_label(
         ax1,
@@ -117,6 +117,7 @@ def plot_run_log(
     # lines_labels = [ax.get_legend_handles_labels() for ax in [ax1, ax2]]
     # lines, labels = [sum(lol, []) for lol in zip(*lines_labels)]
     # ax1.legend(loc="upper right")
+    ax1.set_title(f"Run {run_log_path.name} pressure and valve in time")
 
     append_unit_to_last_ticklabel(ax1, axis="x", unit="ms")
     plot_path: Path | None = None

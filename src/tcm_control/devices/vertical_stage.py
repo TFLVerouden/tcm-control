@@ -5,15 +5,19 @@ from .base_serial import PoFSerialDevice
 
 
 DEFAULT_TOLERANCE_MM = 0.3
-DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_TIMEOUT_S = 60.0
 DEFAULT_POLL_INTERVAL_S = 0.2
+
+# Physical travel range of the lift (lift height readings) in mm
+LIFT_MIN_HEIGHT_MM = 0.0
+LIFT_MAX_HEIGHT_MM = 430.0
 
 
 class VerticalStage(PoFSerialDevice):
     def __init__(
         self,
         name: str = "vertical_stage",
-        long_name: str = "SprayTec vertical stage controller",
+        long_name: str = "Spraytec vertical stage controller",
         expected_id: str = "Arduino_MEGA_2560",
         baudrate: int = 9600,
         boot_drain_s: float = 2,
@@ -36,7 +40,7 @@ class VerticalStage(PoFSerialDevice):
             "port": self.ser.port,
             "baudrate": self.serial_settings.get("baudrate"),
             "timeout_s": self.serial_settings.get("timeout"),
-            "lift_pos_z_mm": self.serial_settings.get("lift_pos_z_mm"),
+            "z_lift_mm": self.serial_settings.get("z_lift_mm"),
             "move_settings": self._last_move_settings,
         }
 
@@ -69,8 +73,12 @@ class VerticalStage(PoFSerialDevice):
         Returns the final measured height when available. If ``wait_for_target`` is
         False, this performs a fire-and-forget command and returns ``None``.
         """
-        if height_mm < 0:
-            raise ValueError("height_mm must be >= 0")
+        # Refuse targets outside the lift's travel range
+        if not LIFT_MIN_HEIGHT_MM <= height_mm <= LIFT_MAX_HEIGHT_MM:
+            raise ValueError(
+                f"Lift target {height_mm:.3f} mm is outside the lift range "
+                f"{LIFT_MIN_HEIGHT_MM:.0f}–{LIFT_MAX_HEIGHT_MM:.0f} mm. "
+                "Choose a different Spraytec height (z), or check z_lift_zero_mm in the config.")
         if tolerance_mm < 0:
             raise ValueError("tolerance_mm must be >= 0")
         if timeout_s <= 0:
@@ -108,56 +116,41 @@ class VerticalStage(PoFSerialDevice):
             f"last_measured={last_height!r} mm"
         )
 
-    def get_spraytec_height(self,
-                            tcm_trachea_bottom_z_mm: float,
-                            tcm_trachea_height_mm: float,
-                            lift_zero_z_mm: float,
-                            table_height_mm: float,
-                            spraytec_to_lift_z_mm: float) -> tuple[Optional[float], Optional[float]]:
-        """Calculate the height of the SprayTec measurement volume based on the lift height and known geometry.
-        The height is calculated as:
-            SprayTec height = lift height + lift zero + spraytec offset
-                            - trachea bottom - (trachea height / 2)
-        """
-        # Get the height of the measurement volume of the SprayTec
-        lift_pos_z_mm = self.get_lift_height()
-        if lift_pos_z_mm is None:
-            raise RuntimeError(
-                "Failed to get lift height, cannot calculate SprayTec height.")
+    def get_spraytec_height(self, z_lift_zero_mm: float) -> tuple[float, float]:
+        """Return ``(spraytec_z_mm, z_lift_mm)`` from the current lift height.
 
-        return ((lift_pos_z_mm + lift_zero_z_mm + spraytec_to_lift_z_mm
-                 - table_height_mm - tcm_trachea_bottom_z_mm - tcm_trachea_height_mm), lift_pos_z_mm)
+        The Spraytec height relative to the trachea exit is:
+            z = z_lift - z_lift_zero
+        where z_lift is the lift height reading and z_lift_zero the lift reading at
+        which the measurement volume is level with the trachea exit.
+        """
+        # Read the lift height and convert it to a Spraytec height
+        z_lift_mm = self.get_lift_height()
+        if z_lift_mm is None:
+            raise RuntimeError(
+                "Failed to get lift height, cannot calculate Spraytec height.")
+        return z_lift_mm - z_lift_zero_mm, z_lift_mm
 
     def set_spraytec_height(
         self,
         spraytec_height_mm: float,
         *,
-        tcm_trachea_bottom_z_mm: float,
-        tcm_trachea_height_mm: float,
-        lift_zero_z_mm: float,
-        table_height_mm: float,
-        spraytec_to_lift_z_mm: float,
+        z_lift_zero_mm: float,
         wait_for_target: bool = True,
         tolerance_mm: float = DEFAULT_TOLERANCE_MM,
         timeout_s: float = DEFAULT_TIMEOUT_S,
         poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
         echo: Optional[bool] = None,
     ) -> tuple[Optional[float], Optional[float]]:
-        """Set SprayTec measurement height by inverting the current geometry equation.
+        """Move the lift so the Spraytec is at ``spraytec_height_mm`` (z = z_lift - z_lift_zero).
 
-        Returns ``(spraytec_height, lift_pos_z_mm)`` where values are measured when
+        Returns ``(spraytec_height, z_lift_mm)`` where values are measured when
         ``wait_for_target`` is True, else ``(None, None)``.
         """
-        target_lift_height_mm = (
-            spraytec_height_mm
-            + table_height_mm
-            + tcm_trachea_bottom_z_mm
-            + tcm_trachea_height_mm
-            - lift_zero_z_mm
-            - spraytec_to_lift_z_mm
-        )
+        # Invert z = z_lift - z_lift_zero to get the lift target
+        target_lift_height_mm = spraytec_height_mm + z_lift_zero_mm
 
-        print(f"{self.long_name} setting lift to {target_lift_height_mm:.3f} mm to achieve SprayTec height of {spraytec_height_mm:.3f} mm")
+        print(f"{self.long_name} setting lift to {target_lift_height_mm:.3f} mm to achieve Spraytec height of {spraytec_height_mm:.3f} mm")
         final_lift_height_mm = self.set_lift_height(
             target_lift_height_mm,
             wait_for_target=wait_for_target,
@@ -170,14 +163,8 @@ class VerticalStage(PoFSerialDevice):
         if final_lift_height_mm is None:
             return None, None
 
-        final_spraytec_height_mm = (
-            final_lift_height_mm
-            + lift_zero_z_mm
-            + spraytec_to_lift_z_mm
-            - table_height_mm
-            - tcm_trachea_bottom_z_mm
-            - tcm_trachea_height_mm
-        )
+        # Convert the reached lift height back to a Spraytec height
+        final_spraytec_height_mm = final_lift_height_mm - z_lift_zero_mm
         return final_spraytec_height_mm, final_lift_height_mm
 
     def read_status(

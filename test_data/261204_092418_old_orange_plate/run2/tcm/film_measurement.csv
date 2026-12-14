@@ -1,0 +1,2 @@
+time,background_image,original_image,processed_image,plate_height_px,plate_height_std_px,film_level_px,film_level_std_px,film_height_mm,film_height_error_mm,contact_angle_deg,contact_method,film_height_failure,contact_angle_failure,measurement_failure
+261204_095027,camera\261204_094834_empty_channel.tif,camera\261204_095027_final_film.tif,liquid_film_measurements.png,179.65775862068966,1.907139529010748,250.296875,0.7432968682666435,1.136543158871073,0.03293295161880434,32.735226272107255,plate_rim,,,
