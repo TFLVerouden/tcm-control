@@ -128,7 +128,11 @@ PRIME_MAX_VOLUME_ML = 1.0
 # Part of the camera image (after the camera ROI) to watch: (y_start, y_end,
 # x_start, x_end); an end of 0 means the full extent, negative values count
 # from the far edge, as for the other ROIs
-DETECTION_ROI = (0, 0, 0, 0)
+# The droplet first pops up at x 610-685 px just above the substrate surface
+# (y ~350 px); this window around it leaves out changes elsewhere, like the one
+# beyond the channel's right wall that triggered too early on 261214. MIN_
+# CHANGED_FRACTION is a fraction of this window (0.1 % = 60 px)
+DETECTION_ROI = (250, 0, 450, 850)
 # Same change measure as the automatic clean-channel check: blur both images,
 # count pixels whose grey level changed by more than PIXEL_THRESHOLD
 BLUR_KSIZE = 5
