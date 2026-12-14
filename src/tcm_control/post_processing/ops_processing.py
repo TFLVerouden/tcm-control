@@ -70,7 +70,7 @@ LEGEND_HEADROOM = 1.6
 LOG_LEGEND_HEADROOM = 10.0
 
 # A decade is not labelled on the diameter axis when it lies within this factor
-# of an outer bin edge, so the labels do not overlap (e.g. 10 next to 11.03)
+# of an outer labelled tick, so the labels do not overlap
 DECADE_LABEL_CLEARANCE = 1.5
 
 
@@ -122,8 +122,8 @@ def read_ops_edges(metadata: dict) -> dict[str, np.ndarray]:
 def style_diameter_axis(ax, edge_sets) -> None:
     """Log diameter axis over the bins of one or more OPS units (one list of edges
     per unit): grey above the bin edge closest to DO_NOT_TRUST_ABOVE_UM (the
-    lowest of the units) up to the right edge, labelled decades plus the outer bin
-    edges, and minor ticks."""
+    lowest of the units) up to the right edge, and ticks at 1-9 times each power
+    of ten, of which the outermost ones on the axis and the decades are labelled."""
     # x-limits from the OPS bins with the usual margin, so that other data (the
     # Spraytec bins) does not change them
     ax.set_xscale("log")
@@ -135,14 +135,19 @@ def style_diameter_axis(ax, edge_sets) -> None:
     if trust_limit < hi:
         ax.axvspan(trust_limit, hi * margin, color="lightgrey",
                    alpha=0.5, linewidth=0, zorder=1)
-    # Outward black ticks: labelled decades plus the outer bin edges, and the
-    # unlabelled minor ticks. Decades close to an outer edge are left out
-    decades = [10.0 ** k for k in range(math.ceil(math.log10(lo)),
-                                        math.floor(math.log10(hi)) + 1)]
-    decades = [decade for decade in decades
-               if decade in (lo, hi) or (decade / lo > DECADE_LABEL_CLEARANCE
-                                         and hi / decade > DECADE_LABEL_CLEARANCE)]
-    major = sorted({lo, hi, *decades})
+    # Outward black ticks at 1-9 times each power of ten. Labelled: the outermost
+    # ticks within the axis limits (e.g. 0.3 and 10), and the decades between
+    # them, except those close to an outer label
+    x_min, x_max = ax.get_xlim()
+    ticks = [float(f"{m}e{k}")
+             for k in range(math.floor(math.log10(x_min)), math.ceil(math.log10(x_max)) + 1)
+             for m in range(1, 10)]
+    ticks = [tick for tick in ticks if x_min <= tick <= x_max]
+    first, last = ticks[0], ticks[-1]
+    decades = [tick for tick in ticks if math.log10(tick).is_integer()
+               and tick / first > DECADE_LABEL_CLEARANCE
+               and last / tick > DECADE_LABEL_CLEARANCE]
+    major = sorted({first, last, *decades})
     ax.xaxis.set_major_locator(FixedLocator(major))
     ax.xaxis.set_major_formatter(
         FixedFormatter([f"{tick:g}" for tick in major]))
