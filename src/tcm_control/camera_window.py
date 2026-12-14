@@ -3,8 +3,8 @@
 The image is shown at its true pixel size (zoomed in whole steps, so pixels
 stay square), with a status line and a row of buttons below it: zoom out, zoom
 in and save snapshot, with a checkbox for saving the annotations drawn on the
-image or only the plain camera frame, and a Controls button that opens the
-camera controls window (exposure, gain, LED brightness, flip and ROI). Every
+image or only the plain camera frame, and a Show/Hide controls button that
+shows and hides the camera controls window (exposure, gain, LED brightness, flip and ROI). Every
 button has a key, underlined in its label (zoom: - and +). Used by
 scripts/camera_live_view.py, the layer preview while making a film, the
 channel cleaning check and the plain live view in imaging.py.
@@ -55,6 +55,34 @@ def shortcut(text: str) -> dict[str, str | int]:
     """
     index = text.index("&")
     return {"text": text[:index] + text[index + 1:], "underline": index}
+
+
+def fit_width(button: tk.Button, *texts: str) -> None:
+    """Give a button the size it has with the widest of texts (labels marked
+    with &, see shortcut), so it keeps that size when its label switches
+    between them. The button shows the first text afterwards.
+
+    Tk only takes a size in pixels for buttons with an image, so the button
+    gets an empty 1x1 px image behind its text.
+    """
+    # 1. The size with each label, as Tk makes it
+    sizes = []
+    for text in texts:
+        button.configure(**shortcut(text))
+        button.update_idletasks()
+        sizes.append((button.winfo_reqwidth(), button.winfo_reqheight()))
+
+    # 2. With an image, width and height are the inside in pixels; the
+    #    border and padding come on top
+    blank = tk.PhotoImage(width=1, height=1)
+    button.image = blank  # keep a reference, or Tk drops the image
+    button.configure(**shortcut(texts[0]), image=blank, compound="center",
+                     width=1, height=1)
+    button.update_idletasks()
+    extra_width = button.winfo_reqwidth() - 1
+    extra_height = button.winfo_reqheight() - 1
+    button.configure(width=max(width for width, _ in sizes) - extra_width,
+                     height=max(height for _, height in sizes) - extra_height)
 
 
 def to_uint8(frame: np.ndarray) -> np.ndarray:
@@ -156,8 +184,8 @@ class CameraControls:
     """Window with the camera controls: exposure, gain, LED brightness, flip
     and ROI, to the right of a camera window.
 
-    Hidden until show() (the Controls button of the camera window); closing it
-    hides it again. It starts from the camera's current settings (in
+    Hidden until show(); the Controls button of the camera window shows and
+    hides it, and closing it hides it again. It starts from the camera's current settings (in
     experiments: the config), or from roi when given. apply() sends the changed
     values to the camera and the light; restore() puts the starting values
     back on the camera, so changes made in an experiment's check are temporary.
@@ -353,7 +381,9 @@ class CameraWindow:
                                            variable=self.save_annotations)
         self.buttons["a"].pack(side="left", padx=(6, 0))
         # The camera controls window; greyed out until add_controls()
-        self.add_button("c", "&Controls", self.show_controls, gap=12)
+        # (the label says Hide while they are shown, see toggle_controls)
+        self.add_button("c", "Show &controls", self.toggle_controls, gap=12)
+        fit_width(self.buttons["c"], "Show &controls", "Hide &controls")
         self.buttons["c"].configure(state="disabled")
 
         # 3. Keys and closing
@@ -380,13 +410,23 @@ class CameraWindow:
         self.controls = CameraControls(self.root, camera, tcm,
                                        led_brightness=led_brightness, roi=roi)
         self.bind_keys(self.controls.window)
+        # Its close button (X) does the same as the Controls button
+        self.controls.window.protocol("WM_DELETE_WINDOW", self.toggle_controls)
         if self.controls_enabled:
             self.buttons["c"].configure(state="normal")
         return self.controls
 
-    def show_controls(self) -> None:
-        if self.controls is not None:
+    def toggle_controls(self) -> None:
+        # Shows the camera controls, or hides them when they are shown; the
+        # button label says what the next click does
+        if self.controls is None:
+            return
+        if self.controls.visible():
+            self.controls.window.withdraw()
+            self.buttons["c"].configure(**shortcut("Show &controls"))
+        else:
             self.controls.show()
+            self.buttons["c"].configure(**shortcut("Hide &controls"))
 
     def bind_keys(self, window: tk.Misc) -> None:
         """Make the button keys (and Esc or q to close) work in another window too."""
