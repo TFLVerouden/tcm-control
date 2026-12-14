@@ -115,6 +115,7 @@ def prime_and_infuse(
     camera: Camera,
     tcm: CoughMachine,
     priming: dict,
+    background_image_path: Path,
     infuse_volume_ml: float,
     infuse_rate_ml_min: float,
     *,
@@ -125,7 +126,8 @@ def prime_and_infuse(
     """Fill the tubes slowly until the camera sees liquid, then infuse the layer.
 
     The pump infuses at priming["rate_ml_min"] while the camera compares each
-    frame with a background taken just before. Once enough of the detection ROI
+    frame with the empty-channel picture at background_image_path (the one
+    the plate height is measured on). Once enough of the detection ROI
     has changed (min_changed_fraction, in consecutive_frames frames in a row),
     the pump switches to infuse_rate_ml_min without stopping, with a target of
     infuse_volume_ml more than it has infused so far. Priming stops with an
@@ -138,10 +140,12 @@ def prime_and_infuse(
     the run metadata.
     """
     # ------------------------------------------------------------------
-    # 1. Background of the empty channel, with the light on
+    # 1. Background: the empty-channel picture, taken the same way as the
+    #    frames (camera.snapshot saves capture_frame unchanged). If the light
+    #    differs now, the noise check in step 2 stops the run
     # ------------------------------------------------------------------
     tcm.set_light(brightness)
-    background = to_uint8(camera.capture_frame())
+    background = to_uint8(tifffile.imread(background_image_path))
     y0, y1, x0, x1 = resolve_roi(priming["detection_roi"], *background.shape[:2])
     ksize = (priming["blur_ksize"], priming["blur_ksize"])
     background_blur = cv2.GaussianBlur(background[y0:y1, x0:x1], ksize, 0)
@@ -180,9 +184,10 @@ def prime_and_infuse(
     baseline_max = max(row[1] for row in log)
     if baseline_max >= limit:
         raise RuntimeError(
-            f"Up to {baseline_max:.3%} of the detection ROI changed before priming "
-            f"started (limit {limit:.3%}). Check the light, or raise [film.priming] "
-            "pixel_threshold or min_changed_fraction.")
+            f"Up to {baseline_max:.3%} of the detection ROI differs from the "
+            f"empty-channel picture before priming started (limit {limit:.3%}). "
+            "Check the light and that nothing moved since that picture, or raise "
+            "[film.priming] pixel_threshold or min_changed_fraction.")
 
     # ------------------------------------------------------------------
     # 3. Prime slowly until enough frames in a row show the liquid
@@ -328,13 +333,16 @@ def make_liquid_film(
     preview: LayerPreview | None = None,
     brightness: float = DEFAULT_LED_BRIGHTNESS,
     priming: dict | None = None,
+    background_image_path: Path | None = None,
     run_dir: Path | None = None,
 ) -> dict | None:
     """Infuse, settle and withdraw, saving a snapshot after each step.
 
     With priming (the [film.priming] settings), the tubes are first filled
     slowly until the camera sees liquid, and infuse_volume_ml counts from that
-    moment (see prime_and_infuse, which saves its files in run_dir). Returns
+    moment (see prime_and_infuse, which saves its files in run_dir). Priming
+    compares the frames with the empty-channel picture at
+    background_image_path. Returns
     the priming result for the run metadata, or None without priming.
     """
     from tcm_control.imaging import take_snapshot, wait_with_preview
@@ -364,8 +372,12 @@ def make_liquid_film(
         ):
             raise RuntimeError("Layer creation aborted: infusion failed.")
     else:
+        if background_image_path is None:
+            raise ValueError("Priming needs the empty-channel picture as "
+                             "background_image_path.")
         priming_result = prime_and_infuse(
-            pump, camera, tcm, priming, infuse_volume_ml, infuse_rate_ml_min,
+            pump, camera, tcm, priming, background_image_path,
+            infuse_volume_ml, infuse_rate_ml_min,
             run_dir=run_dir, preview=preview, brightness=brightness)
     snapshot("infusion")
 

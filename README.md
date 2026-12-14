@@ -179,11 +179,12 @@ infusion counted from the start puts a varying volume on the substrate. With
 `[film] prime_until_detected = true`, the tubes are first filled slowly at
 `[film.priming] rate_ml_min` (0.25 mL/min) while the camera watches
 `detection_roi`, the area around the place where the liquid first comes out
-(`[250, 0, 450, 850]` since 14 December 2026). Each frame is compared with a
-background taken just before: both are blurred (`blur_ksize`, default 5) and a
+(`[250, 0, 450, 850]` since 14 December 2026). Each frame is compared with the
+`empty_channel` picture of the run (also used for the plate height): both are blurred (`blur_ksize`, default 5) and a
 pixel counts as changed when its grey level differs by more than
 `pixel_threshold` (default 20). Before the pump starts, the camera noise is
-measured for 1 s; if it already reaches the limit, the run stops with an error.
+measured for 1 s; if it already reaches the limit (for example because the
+light differs from the `empty_channel` picture), the run stops with an error.
 The liquid counts as seen when at least `min_changed_fraction` of the ROI
 (default 0.001, so 0.1 %) changed in `consecutive_frames` frames in a row
 (default 2). The pump then switches to `[film.layer] infuse_rate_ml_min`

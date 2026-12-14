@@ -623,6 +623,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 brightness=camera_inputs["led_brightness"],
                                 priming=(config["film"]["priming"]
                                          if config["film"]["prime_until_detected"] else None),
+                                background_image_path=empty_channel_image_path,
                                 run_dir=run_dir,
                             )
                         except BaseException:
