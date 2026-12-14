@@ -16,7 +16,7 @@ from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
 from tcm_control.devices.ops import (
     DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, DEFAULT_REFRACTIVE_INDEX_IMAGINARY,
-    DEFAULT_REFRACTIVE_INDEX_REAL, validate_bin_boundaries)
+    DEFAULT_REFRACTIVE_INDEX_REAL, DEFAULT_SHAPE_CORRECTION_FACTOR, validate_bin_boundaries)
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
     DEFAULT_CLEAN_DRYING_DURATION_S,
@@ -536,11 +536,14 @@ class OPS(Settings):
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] = setting(
         "Concentration alarm threshold for OPS in particles/cm3.", default=DEFAULT_ALARM_THRESHOLD)
     refractive_index_real: Annotated[float, Field(ge=1)] = setting(
-        "Particle refractive index (real part) for OPS; 1.33 is water, as in the Spraytec.",
+        "Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.",
         default=DEFAULT_REFRACTIVE_INDEX_REAL)
     refractive_index_imaginary: NonNegative = setting(
-        "Particle refractive index (imaginary part, absorption) for OPS.",
+        "Particle refractive index (imaginary part, absorption) for the OPS user calibration.",
         default=DEFAULT_REFRACTIVE_INDEX_IMAGINARY)
+    shape_correction_factor: Annotated[float, Field(ge=0.1, le=3.0)] = setting(
+        "Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.",
+        default=DEFAULT_SHAPE_CORRECTION_FACTOR)
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 
@@ -565,6 +568,8 @@ class Geometry(Settings):
 class ExperimentConfig(Settings):
     experiment: Experiment = Field(default_factory=Experiment)
     run: RunSettings = Field(default_factory=RunSettings)
+    geometry: Geometry = Field(
+        default_factory=Geometry, description="Measurement geometry and positions.")
     film: Film = Field(default_factory=Film,
                        description="Settings used in film mode.")
     piv: PIV = Field(default_factory=PIV,
@@ -573,8 +578,6 @@ class ExperimentConfig(Settings):
                              description="Settings used in droplet mode.")
     devices: Devices = Field(default_factory=Devices,
                              description="Device configuration.")
-    geometry: Geometry = Field(
-        default_factory=Geometry, description="Measurement geometry and positions.")
 
 
 def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> None:

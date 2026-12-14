@@ -46,6 +46,31 @@ fan_speed_during_experiment = 0.0  # optional; default: 0.0
         drying_pressure_bar = 2.5 # optional; see description
         drying_valve_current_ma = 13.0  # optional; default: 14.0
 
+[geometry]
+# Measurement geometry and positions.
+
+    [geometry.spraytec]
+    # Stage x (along-airflow) ruler zero reading in mm.
+    x_ruler_zero_mm = 1030.3
+    # Stage y (cross-airflow) ruler zero reading in mm.
+    y_ruler_zero_mm = 111.6
+    # Lift z (height) screen zero reading in mm.
+    z_lift_zero_mm = 339.7
+
+        [geometry.spraytec.position]
+        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
+        x_ruler_mm = "" # keep empty to prompt
+        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
+        y_ruler_mm = "" # keep empty to prompt
+        # Target Spraytec z (height) in mm; leave empty to prompt.
+        spraytec_target_z_mm = -10 # keep empty to prompt, or set target Spraytec z height in mm
+
+    [geometry.ops]
+    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
+    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
+    position_ops1 = ""
+    position_ops2 = ""
+
 [film]
     [film.layer]
     film_settling_time_s = 30 # prompted when required
@@ -115,29 +140,4 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
         1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
     ]
-
-[geometry]
-# Measurement geometry and positions.
-
-    [geometry.spraytec]
-    # Stage x (along-airflow) ruler zero reading in mm.
-    x_ruler_zero_mm = 1030.3
-    # Stage y (cross-airflow) ruler zero reading in mm.
-    y_ruler_zero_mm = 111.6
-    # Lift z (height) screen zero reading in mm.
-    z_lift_zero_mm = 339.7
-
-        [geometry.spraytec.position]
-        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
-        x_ruler_mm = "" # keep empty to prompt
-        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
-        y_ruler_mm = "" # keep empty to prompt
-        # Target Spraytec z (height) in mm; leave empty to prompt.
-        spraytec_target_z_mm = -10 # keep empty to prompt, or set target Spraytec z height in mm
-
-    [geometry.ops]
-    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
-    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
-    position_ops1 = ""
-    position_ops2 = ""
 # Series directory; leave empty to select one.

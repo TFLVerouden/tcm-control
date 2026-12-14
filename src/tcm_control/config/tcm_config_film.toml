@@ -42,6 +42,22 @@ fan_speed_during_experiment = 0.0
         drying_pressure_bar = 2.5 
         drying_valve_current_ma = 13.0  
 
+[geometry]
+
+    [geometry.spraytec]
+    x_ruler_zero_mm = 1030.3
+    y_ruler_zero_mm = 111.6
+    z_lift_zero_mm = 339.7
+
+        [geometry.spraytec.position]
+        x_ruler_mm = 700 
+        y_ruler_mm = 112
+        spraytec_target_z_mm = -10 
+
+    [geometry.ops]
+    position_ops1 = "Behind the cough machine, on the optical table as reference"
+    position_ops2 = "In-line with cough, right behind spraytec at 19 cm from laser beam"
+
 [film]
 prime_until_detected = true
 
@@ -109,20 +125,3 @@ prime_until_detected = true
         0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
         1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
     ]
-
-[geometry]
-
-    [geometry.spraytec]
-    x_ruler_zero_mm = 1030.3
-    y_ruler_zero_mm = 111.6
-    z_lift_zero_mm = 339.7
-
-        [geometry.spraytec.position]
-        x_ruler_mm = 700 
-        y_ruler_mm = 112
-        spraytec_target_z_mm = -10 
-
-    [geometry.ops]
-    position_ops1 = "Behind the cough machine, on the optical table as reference"
-    position_ops2 = "In-line with cough, right behind spraytec at 19 cm from laser beam"
-

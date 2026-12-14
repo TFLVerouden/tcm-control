@@ -47,7 +47,7 @@ def save_ops_run_data(
             run_ops_dir / f"{prefix}.csv",
             ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
         plot_accumulated_ops_size_distribution(
-            ops_path, ops.bin_boundaries_um,
+            ops_path, ops.corrected_bin_boundaries_um,
             output_path=run_ops_dir / f"{prefix}_accumulated.pdf")
         ops_paths.append(ops_path)
     # Plot the total counts of all OPS units in time in one figure, in the run

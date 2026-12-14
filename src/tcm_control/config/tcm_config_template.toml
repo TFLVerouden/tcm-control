@@ -86,6 +86,30 @@ fan_speed_during_experiment = 0.0  # optional; default: 0.0
         # Drying valve current in mA.
         drying_valve_current_ma = 14.0  # optional; default: 14.0
 
+[geometry]
+# Measurement geometry and positions.
+
+    [geometry.spraytec]
+    # Stage x (along-airflow) ruler zero reading in mm.
+    # x_ruler_zero_mm =  # prompted when required
+    # Stage y (cross-airflow) ruler zero reading in mm.
+    # y_ruler_zero_mm =  # prompted when required
+    # Lift z (height) screen zero reading in mm.
+    # z_lift_zero_mm =  # prompted when required
+
+        [geometry.spraytec.position]
+        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
+        # x_ruler_mm =  # optional; see description
+        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
+        # y_ruler_mm =  # optional; see description
+        # Target Spraytec z (height) in mm; leave empty to prompt.
+        # spraytec_target_z_mm =  # optional; see description
+
+    [geometry.ops]
+    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
+    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
+    position_ops1 = ""
+
 [film]
 # Settings used in film mode.
 # Number of film pictures taken right after each other; film height and contact angle are averaged over them, with their spread as error.
@@ -234,33 +258,11 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     max_recording_s = 7200  # optional; default: 7200
     # Concentration alarm threshold for OPS in particles/cm3.
     alarm_threshold = 4000.0  # optional; default: 4000.0
-    # Particle refractive index (real part) for OPS; 1.33 is water, as in the Spraytec.
+    # Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.
     refractive_index_real = 1.33  # optional; default: 1.33
-    # Particle refractive index (imaginary part, absorption) for OPS.
+    # Particle refractive index (imaginary part, absorption) for the OPS user calibration.
     refractive_index_imaginary = 0.0  # optional; default: 0.0
+    # Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.
+    shape_correction_factor = 1.0  # optional; default: 1.0
     # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
-
-[geometry]
-# Measurement geometry and positions.
-
-    [geometry.spraytec]
-    # Stage x (along-airflow) ruler zero reading in mm.
-    # x_ruler_zero_mm =  # prompted when required
-    # Stage y (cross-airflow) ruler zero reading in mm.
-    # y_ruler_zero_mm =  # prompted when required
-    # Lift z (height) screen zero reading in mm.
-    # z_lift_zero_mm =  # prompted when required
-
-        [geometry.spraytec.position]
-        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
-        # x_ruler_mm =  # optional; see description
-        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
-        # y_ruler_mm =  # optional; see description
-        # Target Spraytec z (height) in mm; leave empty to prompt.
-        # spraytec_target_z_mm =  # optional; see description
-
-    [geometry.ops]
-    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
-    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
-    position_ops1 = ""

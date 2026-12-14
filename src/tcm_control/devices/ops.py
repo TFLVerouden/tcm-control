@@ -6,6 +6,7 @@ import math
 import socket
 import threading
 import time
+import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -22,6 +23,8 @@ IP_CONFIG_LOCATION = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_
                       "start": Path(__file__), "prefer_cwd": False}
 DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
+# Upper size the OPS sizes reliably; the plots grey out the sizes above the bin
+# edge closest to it
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
 # Expected OPS recording time per run (test run included); cough.py warns when
@@ -33,6 +36,12 @@ DEFAULT_ALARM_THRESHOLD = 4000.0
 # none: water, as set in the Spraytec software
 DEFAULT_REFRACTIVE_INDEX_REAL = 1.33
 DEFAULT_REFRACTIVE_INDEX_IMAGINARY = 0.0
+# Particle shape correction factor, used when the config sets none: 1.0 for
+# spherical droplets (the OPS accepts 0.1-3.0)
+DEFAULT_SHAPE_CORRECTION_FACTOR = 1.0
+# Refractive-index-corrected bin edges per OPS unit and user calibration, read
+# off the touchscreens (see the comments in the file)
+CORRECTED_EDGES_TABLE = Path(__file__).resolve().parent / "lookup_tables" / "ops_bin_edges.toml"
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
 START_TIMEOUT_S = 30.0
@@ -51,10 +60,10 @@ ALARM_VISIBLE = 1
 ALARM_AUDIBLE = 0
 ALARM_RELAY = 0
 ALARM_MEASUREMENT_DN = 1
-USER_CALIBRATION_ENABLED = 0
+USER_CALIBRATION_ENABLED = 1
 DEAD_TIME_CORRECTION_ENABLED = 1
+# Particle density in g/cm3; only used for the mass the OPS shows, not the sizes
 DENSITY = 1.0
-SHAPE_CORRECTION_FACTOR = 0.0
 FLOW_CALIBRATION_FACTOR = 1.0
 EXTERNAL_FLOW_CONTROL = 0
 
@@ -72,6 +81,37 @@ def validate_bin_boundaries(values: object) -> list[float]:
         raise ValueError(
             "OPS boundaries must be within 0.3-10 um and at least 5% apart.")
     return boundaries
+
+
+def lookup_corrected_edges(
+    serial_number: str,
+    bin_boundaries_um: list[float],
+    refractive_index_real: float,
+    refractive_index_imaginary: float,
+    shape_correction_factor: float,
+    table_path: Path = CORRECTED_EDGES_TABLE,
+) -> list[float] | None:
+    """Return the corrected bin edges of the table in ``table_path`` that matches
+    the OPS serial number, the user calibration values and the (PSL) bin edges,
+    or None when no table matches."""
+    tables = tomllib.loads(table_path.read_text(encoding="utf-8"))["tables"]
+    for table in tables:
+        # Compare the numbers to the 3 decimals the OPS works with
+        if (str(table["serial_number"]) == serial_number.strip()
+                and math.isclose(table["refractive_index_real"], refractive_index_real, abs_tol=5e-4)
+                and math.isclose(table["refractive_index_imaginary"], refractive_index_imaginary, abs_tol=5e-4)
+                and math.isclose(table["shape_correction_factor"], shape_correction_factor, abs_tol=5e-4)
+                and len(table["bin_boundaries_um"]) == len(bin_boundaries_um)
+                and all(math.isclose(a, b, abs_tol=5e-4)
+                        for a, b in zip(table["bin_boundaries_um"], bin_boundaries_um))):
+            corrected = [float(edge) for edge in table["corrected_bin_boundaries_um"]]
+            if (len(corrected) != len(bin_boundaries_um)
+                    or any(upper <= lower for lower, upper in zip(corrected, corrected[1:]))):
+                raise ValueError(
+                    f"The table for serial number {serial_number} in {table_path.name} "
+                    f"needs {len(bin_boundaries_um)} increasing corrected_bin_boundaries_um.")
+            return corrected
+    return None
 
 
 def resolve_ip_address(name: str) -> str:
@@ -109,6 +149,7 @@ class OpticalParticleSizer:
         max_recording_s: int = DEFAULT_MAX_RECORDING_S,
         refractive_index_real: float = DEFAULT_REFRACTIVE_INDEX_REAL,
         refractive_index_imaginary: float = DEFAULT_REFRACTIVE_INDEX_IMAGINARY,
+        shape_correction_factor: float = DEFAULT_SHAPE_CORRECTION_FACTOR,
         ip: str,
         port: int = DEFAULT_PORT,
         timeout_s: float = 5.0,
@@ -129,6 +170,7 @@ class OpticalParticleSizer:
         self.max_recording_s = int(max_recording_s)
         self.refractive_index_real = refractive_index_real
         self.refractive_index_imaginary = refractive_index_imaginary
+        self.shape_correction_factor = shape_correction_factor
         self._socket: socket.socket | None = None
         self._record_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -188,6 +230,40 @@ class OpticalParticleSizer:
                 "user_calibration": self._send("RMODEUSERCAL"),
                 "flow_calibration": self._send("RMODEFLOWCAL"),
             }
+
+            # The OPS reports the PSL edges over the network, also with user
+            # calibration on, so take the corrected edges from the lookup
+            # table of this unit and these settings. Without one, the user
+            # reads them off the touchscreen and adds a table
+            while True:
+                try:
+                    self.corrected_bin_boundaries_um = lookup_corrected_edges(
+                        self.serial_number, self.bin_boundaries_um,
+                        self.refractive_index_real, self.refractive_index_imaginary,
+                        self.shape_correction_factor)
+                except (tomllib.TOMLDecodeError, KeyError, ValueError) as exc:
+                    # A mistake in the table file: fix it and try again
+                    wait_for_enter(f"Could not read {CORRECTED_EDGES_TABLE} ({exc!r}). "
+                                   "Fix it and press ENTER to try again or press "
+                                   "Ctrl+C to cancel...")
+                    continue
+                if self.corrected_bin_boundaries_um is not None:
+                    break
+                edges = ", ".join(f"{edge:.3f}" for edge in self.bin_boundaries_um)
+                print(
+                    f"\nNo corrected bin edges for {name} (serial number "
+                    f"{self.serial_number}) with these user calibration values and "
+                    f"bin edges in {CORRECTED_EDGES_TABLE}. Read the 17 corrected "
+                    f"edges off the {name} touchscreen (main screen) and add this "
+                    "table to that file, with the edges filled in:\n\n"
+                    "[[tables]]\n"
+                    f'serial_number = "{self.serial_number}"\n'
+                    f"refractive_index_real = {self.refractive_index_real:g}\n"
+                    f"refractive_index_imaginary = {self.refractive_index_imaginary:g}\n"
+                    f"shape_correction_factor = {self.shape_correction_factor:g}\n"
+                    f"bin_boundaries_um = [{edges}]\n"
+                    "corrected_bin_boundaries_um = []\n")
+                wait_for_enter("Press ENTER to try again or press Ctrl+C to cancel...")
         except Exception:
             self.close()
             raise
@@ -246,7 +322,7 @@ class OpticalParticleSizer:
         self._write(
             f"WMODEUSERCAL {USER_CALIBRATION_ENABLED},{DEAD_TIME_CORRECTION_ENABLED},"
             f"{DENSITY:g},{self.refractive_index_real:g},{self.refractive_index_imaginary:g},"
-            f"{SHAPE_CORRECTION_FACTOR:g}"
+            f"{self.shape_correction_factor:g}"
         )
         self._write(
             f"WMODEFLOWCAL {FLOW_CALIBRATION_FACTOR:g},{EXTERNAL_FLOW_CONTROL}")
@@ -498,6 +574,7 @@ class OpticalParticleSizer:
             "instrument_settings": self.instrument_settings,
             "settings": {
                 "bin_boundaries_um": self.bin_boundaries_um,
+                "corrected_bin_boundaries_um": self.corrected_bin_boundaries_um,
                 "alarm_threshold": self.alarm_threshold,
                 "sample_interval_s": SAMPLE_INTERVAL_S,
                 "max_recording_s": self.max_recording_s,
@@ -524,7 +601,7 @@ class OpticalParticleSizer:
                 "density": DENSITY,
                 "refractive_index_real": self.refractive_index_real,
                 "refractive_index_imaginary": self.refractive_index_imaginary,
-                "shape_correction_factor": SHAPE_CORRECTION_FACTOR,
+                "shape_correction_factor": self.shape_correction_factor,
                 "flow_calibration_factor": FLOW_CALIBRATION_FACTOR,
             },
         }
@@ -540,87 +617,23 @@ class OpticalParticleSizer:
 
 
 if __name__ == "__main__":
-    # Check what the OPS does with user calibration (refractive index
-    # correction) switched on: does it keep our bin edges in µm and move the
-    # brightness thresholds behind them, or does it move the edges? Run this in
-    # the lab with one OPS connected; it restores the normal settings at the end.
-
-    # ------------------------------------------------------------------
-    # 0. Settings
-    # ------------------------------------------------------------------
-    OPS_NAME = "OPS2"
-    # Water, as in the Spraytec software
-    TEST_REFRACTIVE_INDEX_REAL = 1.33
-    TEST_REFRACTIVE_INDEX_IMAGINARY = 0.0
-    # Spherical droplets (the manual allows 0.1-3.0)
-    TEST_SHAPE_CORRECTION_FACTOR = 1.0
-    # The bin edges of the experiment configs
+    # Connect to one OPS with the default user calibration values and the bin
+    # edges of the experiment configs, and print the PSL and the corrected bin
+    # edges. Without a matching lookup table, this asks for one, so it is also
+    # the quickest way to add a table for a new unit or new settings.
+    OPS_NAME = "OPS1"
     TEST_BIN_BOUNDARIES_UM = [
         0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
         1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
     ]
 
-    def print_edges(label: str, reply: str) -> None:
-        """Print the edges of an RMODECHSETUP reply next to the requested ones."""
-        print(f"\n{label}\n  raw reply: {reply}")
-        values = [value for value in reply.split(",") if value.strip()]
-        edges = [float(value) for value in values[1:]]
-        for requested, edge in zip(TEST_BIN_BOUNDARIES_UM, edges):
-            print(f"  requested {requested:6.3f} um   OPS {edge:6.3f} um"
-                  f"   ratio {edge / requested:.3f}")
-
-    # ------------------------------------------------------------------
-    # 1. Connect: the driver writes the normal settings (user calibration off)
-    # ------------------------------------------------------------------
     ops = OpticalParticleSizer(TEST_BIN_BOUNDARIES_UM, name=OPS_NAME,
                                ip=resolve_ip_address(OPS_NAME))
     try:
-        print(f"\nUser calibration now: {ops._send('RMODEUSERCAL')}")
-        print_edges("Channel edges with user calibration off:",
-                    ops._send("RMODECHSETUP"))
-
-        # --------------------------------------------------------------
-        # 2. Switch user calibration on, and read the edges back
-        # --------------------------------------------------------------
-        user_cal = (f"WMODEUSERCAL 1,{DEAD_TIME_CORRECTION_ENABLED},{DENSITY:g},"
-                    f"{TEST_REFRACTIVE_INDEX_REAL:g},{TEST_REFRACTIVE_INDEX_IMAGINARY:g},"
-                    f"{TEST_SHAPE_CORRECTION_FACTOR:g}")
-        print(f"\nSending: {user_cal}")
-        ops._write(user_cal)
-        ops._write("MUPDATE")
-        ops._wait_for_status("Idle")
-        print(f"User calibration now: {ops._send('RMODEUSERCAL')}")
-        print_edges("Channel edges right after switching user calibration on:",
-                    ops._send("RMODECHSETUP"))
-
-        # --------------------------------------------------------------
-        # 3. Write our edges again with user calibration on
-        # --------------------------------------------------------------
-        boundaries = ",".join(f"{value:g}" for value in TEST_BIN_BOUNDARIES_UM)
-        try:
-            ops._write(f"WMODECHSETUP {NUMBER_OF_CHANNELS},{boundaries}")
-            ops._write("MUPDATE")
-            ops._wait_for_status("Idle")
-            print_edges("Channel edges after writing our edges again:",
-                        ops._send("RMODECHSETUP"))
-        except RuntimeError as exc:
-            print(
-                f"\nThe OPS refused our edges with user calibration on: {exc}")
-
-        # --------------------------------------------------------------
-        # 4. Compare with the touchscreen
-        # --------------------------------------------------------------
-        wait_for_enter(
-            f"On the {OPS_NAME} touchscreen, open the channel setup and note the "
-            "'Index of Refraction Corrected' range (take a photo), then press "
-            "ENTER to restore the normal settings...")
-
+        print(f"Serial number: {ops.serial_number}")
+        print(f"User calibration: {ops.instrument_settings['user_calibration']}")
+        for i, (psl, corrected) in enumerate(
+                zip(ops.bin_boundaries_um, ops.corrected_bin_boundaries_um), start=1):
+            print(f"  edge {i:2d}: PSL {psl:6.3f} um   corrected {corrected:6.3f} um")
     finally:
-        # --------------------------------------------------------------
-        # 5. Restore the normal settings (user calibration off) and close
-        # --------------------------------------------------------------
-        ops._configure()
-        print(f"\nRestored. User calibration now: {ops._send('RMODEUSERCAL')}")
-        print_edges("Channel edges after restoring:",
-                    ops._send("RMODECHSETUP"))
         ops.close()

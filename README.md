@@ -421,12 +421,34 @@ address, which is also saved there. After moving a USB connection from another
 PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
-the 16 size channels, the number-concentration alarm threshold, the particle
-refractive index, and the pre- and post-run times around the cough trigger. The
+the 16 size channels, the number-concentration alarm threshold, the user
+calibration values, and the pre- and post-run times around the cough trigger. The
 alarm threshold is optional; without it, `DEFAULT_ALARM_THRESHOLD` in
-`devices/ops.py` (4000 particles/cm3) is used. The refractive index
-(`refractive_index_real`, `refractive_index_imaginary`) is optional too; it
-defaults to water (1.33 + 0.0i), as set in the Spraytec software. After all
+`devices/ops.py` (4000 particles/cm3) is used. The user calibration values are
+optional too: the particle refractive index (`refractive_index_real`,
+`refractive_index_imaginary`) defaults to water (1.33 + 0.0i), as set in the
+Spraytec software, and `shape_correction_factor` to 1.0 (spheres; the OPS accepts
+0.1-3.0).
+
+User calibration is switched on in every OPS. The OPS still counts in the bins
+of its factory calibration with PSL spheres (refractive index ~1.59), whose edges
+are the `bin_boundaries_um` of the config. With user calibration on, the
+touchscreen shows these edges corrected for the refractive index and shape factor,
+but over the network the OPS keeps reporting the PSL edges, so the corrected edges
+cannot be read by the software. They are kept in
+`devices/lookup_tables/ops_bin_edges.toml` instead: one table per combination of
+serial number (every unit has its own factory calibration, so the corrected edges
+differ by a few percent between units), user calibration values and PSL bin edges.
+When an OPS connects, its table is looked up; if none matches (a new unit, or
+changed settings), the table to add is printed with everything but the corrected
+edges filled in. Read those off the OPS touchscreen (main screen), add the table
+to the file, and press ENTER to try again. Running `devices/ops.py` directly
+connects to one OPS and prints both sets of edges, which is also a quick way to
+add a table. The CSV files keep the counts per PSL bin; the corrected edges go in
+the metadata of each OPS (`settings.corrected_bin_boundaries_um`) and are used in
+all OPS plots. Experiments recorded before the corrected edges were stored get them
+from the lookup table, by serial number and refractive index, with shape factor
+1.0. After all
 devices are connected (and the Spraytec is positioned, but before its SOP is
 started), every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
@@ -439,8 +461,10 @@ Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
 full recording; after each run, the interval from `pre_run_s` before to
 `post_run_s` after the trigger is copied to `ops/ops<N>.csv` in the run folder,
 with a `time_since_trigger_s` column, and plotted as a summed size
-distribution (`ops/ops<N>_accumulated.pdf`). Bins above `DO_NOT_TRUST_ABOVE_UM` in
-`devices/ops.py` are shaded grey. The particles above the last bin edge (10 µm),
+distribution (`ops/ops<N>_accumulated.pdf`). The sizes above the bin edge closest
+to `DO_NOT_TRUST_ABOVE_UM` (4 µm, in `devices/ops.py`) are shaded grey; with
+several OPS units on one axis, from the lowest such edge. The particles above the
+last bin edge,
 which the OPS counts but does not size (`above_bin_16_count`), are shown as a
 single bar in a thin panel on the right, on the same y-axis; a measurement without
 any counts gets a y-range of 0-5. The zero plots look the same. If any OPS fails,
@@ -462,10 +486,10 @@ units, and of the Spraytec for the runs that the Spraytec processing stored in
 `metadata.json` (its scatter-averaged distribution, from the averages export in the
 experiment's `spraytec` folder, matched to the run by its time stamp). Each
 distribution is normalised by its own number of particles within the OPS range
-(0.3-10 µm) and divided by the logarithmic bin width, dN/(N dlog10 D), so the
+(the outer bin edges of all units) and divided by the logarithmic bin width, dN/(N dlog10 D), so the
 different bins of both instruments compare directly; only the Spraytec bins with
 their geometric centre in the OPS range are used. The thin panel on the right
-shows, per instrument, the particles above 10 µm as a percentage of those within
+shows, per instrument, the particles above the last bin edge as a percentage of those within
 the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
 the experiment folder shows the same for the median per bin of each instrument over
 the runs (test runs left out; the legend gives the number of runs, and the medians
@@ -491,7 +515,7 @@ makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
 of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
 normalised. Each run is a transparent area in the colour of its OPS, and the median
 per bin of each OPS is a line; test runs are left out. A thin panel on the right
-shows the particles above 10 µm in the same way, one bar per OPS. Its y-axis runs from 0.1 (so
+shows the particles above the last bin edge in the same way, one bar per OPS. Its y-axis runs from 0.1 (so
 a single count shows) to two decades above the power of ten at or above the highest
 bin (room for the legend); the log y-axis of `size_distributions_all_runs_log.pdf`
 runs from one power of ten to another in the same way. Device identity, settings,
@@ -510,13 +534,7 @@ times the number of runs, the film test run included; press Enter to continue
 anyway or Ctrl+C to cancel and raise it. Reaching that limit, missing
 samples, or communication errors abort the run rather than
 silently producing incomplete data. Instrument logging consumes its internal
-storage. The previous user-calibration values, including shape correction 0.0,
-are retained with user calibration disabled; the manual documents 0.1-3.0
-for shape correction, so verify that the instrument accepts this setting.
-Running `devices/ops.py` directly checks what one OPS does with user calibration
-on (refractive index 1.33, shape correction 1.0): it prints the channel edges
-the instrument reports before and after, asks you to note the corrected range on
-the touchscreen, and then restores the normal settings.
+storage.
 See the [OPS manual](https://kenelec.com.au/wp-content/uploads/2016/06/TSI_3330_Opticle_Particle_Sizer_Manual.pdf).
 
 ### Spraytec processing

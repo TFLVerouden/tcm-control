@@ -403,6 +403,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     max_recording_s=ops_inputs["max_recording_s"],
                     refractive_index_real=ops_inputs["refractive_index_real"],
                     refractive_index_imaginary=ops_inputs["refractive_index_imaginary"],
+                    shape_correction_factor=ops_inputs["shape_correction_factor"],
                     name=ops_name,
                     ip=resolve_ip_address(ops_name),
                 ))
@@ -449,7 +450,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 zero_path = ops.extract_zero(
                     ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
                 plot_accumulated_ops_size_distribution(
-                    zero_path, ops.bin_boundaries_um,
+                    zero_path, ops.corrected_bin_boundaries_um,
                     output_path=ops_dir / f"{prefix}_zero.pdf",
                     title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
