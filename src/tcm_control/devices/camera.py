@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import tifffile
 from ximea import xiapi
 from tcm_control.devices import CoughMachine
 from tcm_utils.file_dialogs import pick_folder
+from tcm_utils.io_utils import wait_for_enter
 from tcm_utils.time_utils import timestamp_str
 
 
 # TODO: Update this value after the next camera calibration.
-DEFAULT_SCALE_MM_PER_PX = 0.016089430575096462
+DEFAULT_SCALE_MM_PER_PX = 0.015923741126914887
+
+# Camera arguments left at this take their [devices.camera] default
+# (CameraInputs in initialise_config, which the live view's Update defaults
+# writes). initialise_config imports this module, so the defaults are looked
+# up when a camera is made
+CONFIG_DEFAULT: Any = object()
 
 
 def validate_roi(roi: object) -> tuple[int, int, int, int]:
@@ -23,6 +30,30 @@ def validate_roi(roi: object) -> tuple[int, int, int, int]:
         raise ValueError(
             "ROI must contain four integers (y_start, y_end, x_start, x_end).")
     return roi[0], roi[1], roi[2], roi[3]
+
+
+def resolve_roi(roi: tuple[int, int, int, int], height: int,
+                width: int) -> tuple[int, int, int, int]:
+    """Return roi (y_start, y_end, x_start, x_end) as plain pixel positions.
+
+    A negative value counts from the far image edge (an end of -10 leaves out
+    the last 10 pixels); an end of zero means the full extent.
+    """
+    y_start, y_end, x_start, x_end = roi
+    y_start = height + y_start if y_start < 0 else y_start
+    x_start = width + x_start if x_start < 0 else x_start
+    y_end = height if y_end == 0 else height + y_end if y_end < 0 else y_end
+    x_end = width if x_end == 0 else width + x_end if x_end < 0 else x_end
+    if not (0 <= y_start < y_end <= height and 0 <= x_start < x_end <= width):
+        raise ValueError(
+            f"ROI {roi} is empty or out of bounds for image size {height}x{width}.")
+    return y_start, y_end, x_start, x_end
+
+
+def crop_to_roi(frame: np.ndarray, roi: tuple[int, int, int, int]) -> np.ndarray:
+    """Return a copy of the frame cropped to roi; see resolve_roi."""
+    y_start, y_end, x_start, x_end = resolve_roi(roi, *frame.shape[:2])
+    return frame[y_start:y_end, x_start:x_end].copy()
 
 
 def validate_flip(flip: object) -> str | None:
@@ -51,9 +82,11 @@ class Camera:
     MAX_EXPOSURE_US = 100000
     MAX_GAIN_DB = 20.0
 
-    def __init__(self, exposure_us: int = 16000, output_dir: Optional[str | Path] = None,
-                 roi: tuple[int, int, int, int] = (512, 0, 0, 0),
-                 flip: str | None = None, gain_db: float | None = None):
+    def __init__(self, exposure_us: int = CONFIG_DEFAULT,
+                 output_dir: Optional[str | Path] = None,
+                 roi: tuple[int, int, int, int] = CONFIG_DEFAULT,
+                 flip: str | None = CONFIG_DEFAULT,
+                 gain_db: float | None = CONFIG_DEFAULT):
         """"Initialize the Camera instance.
 
         Args:
@@ -65,7 +98,22 @@ class Camera:
                 interpreted as the full extent in that direction.
             flip: Image flip direction.
             gain_db: Camera gain in dB, or None to leave it unchanged.
+
+        Exposure, ROI, flip and gain default to the [devices.camera] config
+        defaults.
         """
+        # Fill in the config defaults for the arguments not given
+        from tcm_control.initialise_config import CameraInputs
+        defaults = CameraInputs()
+        if exposure_us is CONFIG_DEFAULT:
+            exposure_us = defaults.camera_exposure_us
+        if roi is CONFIG_DEFAULT:
+            roi = defaults.roi
+        if flip is CONFIG_DEFAULT:
+            flip = defaults.flip
+        if gain_db is CONFIG_DEFAULT:
+            gain_db = defaults.camera_gain_db
+
         self.roi = validate_roi(roi)
         self.flip = validate_flip(flip)
         self._gain_db = validate_gain(gain_db)
@@ -119,10 +167,10 @@ class Camera:
                 self._cam.open_device()
                 break
             except xiapi.Xi_error as exc:
-                input(
+                wait_for_enter(
                     f"Camera not found ({exc}). Check that it is plugged in, "
                     "and that no other programme (e.g. XIMEA CamTool) is "
-                    "using it.\nPress ENTER to retry, or Ctrl+C to abort..."
+                    "using it.\nPress ENTER to retry or press Ctrl+C to cancel..."
                 )
         self._is_open = True
         name = self._cam.get_device_name().decode()
@@ -184,16 +232,7 @@ class Camera:
             frame = np.flip(frame, axis=(0, 1))
 
         # Crop image to ROI
-        height, width = frame.shape[:2]
-        y_start, y_end, x_start, x_end = self.roi
-        y_start = height + y_start if y_start < 0 else y_start
-        x_start = width + x_start if x_start < 0 else x_start
-        y_end = height if y_end == 0 else height + y_end if y_end < 0 else y_end
-        x_end = width if x_end == 0 else width + x_end if x_end < 0 else x_end
-        if not (0 <= y_start < y_end <= height and 0 <= x_start < x_end <= width):
-            raise ValueError(
-                f"ROI {self.roi} is empty or out of bounds for image size {height}x{width}.")
-        return frame[y_start:y_end, x_start:x_end].copy()
+        return crop_to_roi(frame, self.roi)
 
     def snapshot(self, output_path: Optional[str | Path] = None, filename: Optional[str] = None) -> Path:
         """Capture one frame as TIFF, returning the saved path."""
@@ -239,12 +278,13 @@ class Camera:
 
 
 if __name__ == "__main__":
-    camera = Camera(exposure_us=16000, flip="vertical",
-                    output_dir=r"C:\Users\local2\Desktop")
+    camera = Camera(output_dir=r"C:\Users\local2\Desktop")
     tcm = CoughMachine()
 
     try:
-        tcm.set_light(0.1)
+        # The config default brightness
+        from tcm_control.initialise_config import CameraInputs
+        tcm.set_light(CameraInputs().led_brightness)
         saved = camera.snapshot(filename="test")
         print(f"Snapshot saved: {saved}")
         tcm.set_light(0.0)

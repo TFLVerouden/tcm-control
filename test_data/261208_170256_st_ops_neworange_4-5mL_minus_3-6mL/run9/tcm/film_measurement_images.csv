@@ -1,0 +1,6 @@
+image_number,original_image,processed_image,film_threshold,film_level_px,film_level_std_px,film_height_mm,film_height_error_mm,contact_angle_deg,contact_method,film_height_failure,contact_angle_failure
+1,camera\261208_182109_final_film_1.tif,liquid_film_measurements_1.png,130.0,235.921875,0.5245440728623287,0.957964349686274,0.026033546939617066,25.034125290967772,mean_plate_level,,
+2,camera\261208_182109_final_film_2.tif,liquid_film_measurements_2.png,130.0,235.8671875,0.5641793507775253,0.9570844589516985,0.02624721466034799,25.034125290967772,mean_plate_level,,
+3,camera\261208_182110_final_film_3.tif,liquid_film_measurements_3.png,130.0,235.78125,0.5294085733155443,0.9557017735116511,0.026059024913942193,25.034125290967705,mean_plate_level,,
+4,camera\261208_182110_final_film_4.tif,liquid_film_measurements_4.png,130.0,235.7890625,0.5680606227276715,0.955827472188019,0.02626887680788262,26.56505117707797,mean_plate_level,,
+5,camera\261208_182110_final_film_5.tif,liquid_film_measurements_5.png,130.0,235.96875,0.624218261107443,0.9587185417444817,0.026596741553068282,24.515070730052404,mean_plate_level,,

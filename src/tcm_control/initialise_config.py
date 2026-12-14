@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from tcm_utils.file_dialogs import pick_file, ensure_directory_path
 from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
-from tcm_control.devices.ops import DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, validate_bin_boundaries
+from tcm_control.devices.ops import (
+    DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, DEFAULT_REFRACTIVE_INDEX_IMAGINARY,
+    DEFAULT_REFRACTIVE_INDEX_REAL, DEFAULT_SHAPE_CORRECTION_FACTOR, validate_bin_boundaries)
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
     DEFAULT_CLEAN_DRYING_DURATION_S,
@@ -83,8 +85,9 @@ class Run(Settings):
         "Controller pre-trigger wait in milliseconds.", default=0.0)
     debug_mode: StrictBool = setting(
         "Enable cough-machine debug mode.", default=False)
-    fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
+    fan_speed_during_experiment: Annotated[float, Field(ge=0, le=1)] = setting(
+        "Speed (0-1) of the fan in the electronics box during the experiment, until the "
+        "final cleaning; 0 turns it off.", default=0.0)
 
     @field_validator("nr_runs")
     @classmethod
@@ -140,6 +143,27 @@ class AirBursts(Settings):
         "Burst duration in seconds.", default=DEFAULT_CLEAN_VALVE_OPEN_DURATION_S)
     burst_pressure_bar: Pressure = setting(
         "Burst pressure in bar.", default=DEFAULT_CLEAN_PRESSURE_BAR)
+    cleaning_nozzle_enabled: StrictBool = setting(
+        "Also blow air through the cleaning nozzle (\"Henry\") at the front of the machine "
+        "during each burst, to remove droplets there.", default=False)
+    cleaning_nozzle_lead_s: NonNegative = setting(
+        "Time in seconds that the cleaning nozzle opens before the main valves; with 0 "
+        "the main valves follow after about 0.2 s of serial overhead.", default=0.0)
+    cleaning_nozzle_close_before_end_s: NonNegative = setting(
+        "Time in seconds that the cleaning nozzle closes before the main valves, so it "
+        "does not blow droplets back into the channel.", default=0.5)
+
+    @model_validator(mode="after")
+    def cleaning_nozzle_opens(self) -> AirBursts:
+        # The nozzle must be open for some time: it opens lead_s before the main
+        # valves and closes close_before_end_s before they close
+        if (self.cleaning_nozzle_enabled and self.cleaning_nozzle_lead_s + self.burst_duration_s
+                - self.cleaning_nozzle_close_before_end_s <= 0):
+            raise ValueError(
+                "cleaning_nozzle_close_before_end_s must be smaller than "
+                "cleaning_nozzle_lead_s + burst_duration_s, otherwise the cleaning nozzle "
+                "never opens")
+        return self
 
 
 class Drying(Settings):
@@ -158,7 +182,7 @@ class CleanChannel(Settings):
     auto_approve: StrictBool = setting(
         "With confirm_clean, compare the channel after cleaning with the previous run's "
         "cleaned_channel image and continue without asking when they match; otherwise "
-        "ask with a double beep.", default=True)
+        "ask.", default=True)
     auto_approve_pixel_threshold: NonNegative = setting(
         "Grey-level difference (0-255 for 8-bit images) above which a pixel counts as "
         "changed in the automatic cleaning check.", default=20.0)
@@ -248,7 +272,7 @@ def _prompt_syringe_profile(syringe: Syringe, contexts: set[str]) -> None:
             f"gang {profile['gang']}, force {profile['force_percent']:g}%"
         )
     selection = prompt_input(
-        "Profile number (fills only unspecified syringe settings): ",
+        "Type the profile number (fills only unspecified syringe settings) and press ENTER...",
         value_type="int", min_value=1, max_value=len(profile_items),
     )
     profile = profile_items[selection - 1][1]
@@ -295,12 +319,91 @@ class CleanTubes(Settings):
         "Number of tube-cleaning repetitions.", default=0)
 
 
+class Priming(Settings):
+    rate_ml_min: Positive | None = setting(
+        "Slow infusion rate in mL/min while filling the tubes until the camera sees liquid "
+        "come out at the substrate; then the layer infusion starts.", required_for="priming")
+    detection_roi: tuple[int, int, int, int] | None = setting(
+        "Area [y_start, y_end, x_start, x_end] of the camera image watched for the liquid, "
+        "around the place where it first comes out; end 0 means full extent, negative "
+        "values count from the edge. [250, 0, 450, 850] since 14 December 2026.",
+        required_for="priming")
+    blur_ksize: Annotated[int, Field(ge=1)] = setting(
+        "Size in pixels of the Gaussian blur applied to the frames and the background "
+        "before comparing them; must be odd.", default=5)
+    pixel_threshold: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Grey-level change (0-255) above which a pixel counts as changed.", default=20)
+    min_changed_fraction: Annotated[float, Field(gt=0, le=1)] = setting(
+        "Fraction of the detection ROI that must change for the liquid to count as seen.",
+        default=0.001)
+    consecutive_frames: Annotated[int, Field(ge=1)] = setting(
+        "Number of frames in a row that must show the change.", default=2)
+
+    @field_validator("detection_roi", mode="before")
+    @classmethod
+    def check_detection_roi(cls, value: object) -> tuple[int, int, int, int] | None:
+        return None if value is None else validate_roi(value)
+
+    @field_validator("blur_ksize")
+    @classmethod
+    def check_blur_ksize(cls, value: int) -> int:
+        if value % 2 == 0:
+            raise ValueError("blur_ksize must be odd (for example 5).")
+        return value
+
+
+class FilmDetection(Settings):
+    film_side: Literal["left", "right"] = setting(
+        "Side of the camera image the film is on; the contact point is on the other side. "
+        "\"left\" since the camera moved to the other side of the film (10 December 2026), "
+        "\"right\" before.", default="left")
+    canny_thr1: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Lower threshold for Canny edge detection.", default=0)
+    canny_thr2: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Upper threshold for Canny edge detection.", default=255)
+    plate_height_crossing_tolerance_px: Annotated[int, Field(ge=0)] = setting(
+        "Largest vertical distance between film rim and plate for the contact point, in pixels.",
+        default=2)
+    film_height_average_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Number of columns around the highest rim point averaged for the film height.",
+        default=128)
+    contact_point_roi: tuple[int, int, int, int] = setting(
+        "Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means "
+        "full extent, negative values count from the edge. Mirror it when changing film_side: "
+        "[256, -64, 15, 640] for the film on the right.", default=(158, -42, 512, -16))
+    edge_detection_roi: tuple[int, int, int, int] = setting(
+        "Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film "
+        "edges are detected, for example to leave out the end of the channel; edges and grey "
+        "levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the "
+        "whole image.", default=(0, -42, 0, -16))
+    plate_background_extension_px: Annotated[int, Field(ge=0)] = setting(
+        "Pixels by which dark plate features of the empty channel are extended before "
+        "subtracting it from the film image.", default=1)
+    contact_angle_fit_width_px: Annotated[int, Field(ge=1)] = setting(
+        "Columns from the contact point into the film used for the contact angle fit.",
+        default=12)
+
+    @field_validator("contact_point_roi", "edge_detection_roi", mode="before")
+    @classmethod
+    def check_contact_roi(cls, value: object) -> tuple[int, int, int, int]:
+        return validate_roi(value)
+
+
 class Film(Settings):
     nr_film_images: Annotated[int, Field(ge=1)] = setting(
         "Number of film pictures taken right after each other; film height and "
         "contact angle are averaged over them, with their spread as error.", default=5)
+    prime_until_detected: StrictBool = setting(
+        "Fill the tubes slowly ([film.priming]) until the camera sees liquid at the substrate, "
+        "and count the layer infusion from that moment; false counts it from the start, "
+        "with an unknown liquid level in the tubes.", default=False)
     layer: Layer = Field(default_factory=Layer)
+    priming: Priming = Field(default_factory=Priming)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
+    detection: FilmDetection = Field(
+        default_factory=FilmDetection,
+        description="Film height and contact angle detection; tuned on the camera images of "
+                    "December 2026. scripts/camera_live_view.py shows the effect live.")
 
 
 class PIV(Settings):
@@ -309,13 +412,13 @@ class PIV(Settings):
 
 class CameraInputs(Settings):
     led_brightness: Annotated[float, Field(ge=0, le=1)] = setting(
-        "Cough machine LED lamp brightness (between 0 and 1), default 1.0.", default=1.0)
+        "Cough machine LED lamp brightness (between 0 and 1).", default=0.4)
     camera_exposure_us: Annotated[int, Field(gt=0)] = setting(
-        "Camera exposure in microseconds.", default=4000)
+        "Camera exposure in microseconds.", default=16000)
     camera_gain_db: float | None = setting(
-        "Camera gain in dB; default is 0.0.", default=0.0)
+        "Camera gain in dB.", default=1.0)
     roi: tuple[int, int, int, int] = setting(
-        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(0, 0, 0, 0))
+        "ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.", default=(497, -127, 0, 0))
     flip: Literal["vertical", "horizontal", "both"] | None = setting(
         "Camera flip; empty disables it.", default="vertical")
     scale_mm_per_px: Positive | None = setting(
@@ -339,34 +442,34 @@ class CameraInputs(Settings):
         return validate_gain(value)
 
 
-class SprayTecPosition(Settings):
+class SpraytecPosition(Settings):
     x_ruler_mm: float | None = setting(
         "Stage x (along-airflow) ruler reading in mm; leave empty to prompt.")
     y_ruler_mm: float | None = setting(
         "Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.")
     spraytec_target_z_mm: float | None = setting(
-        "Target SprayTec z (height) in mm; leave empty to prompt.")
+        "Target Spraytec z (height) in mm; leave empty to prompt.")
 
 
-class SprayTecGeometry(Settings):
+class SpraytecGeometry(Settings):
     x_ruler_zero_mm: float | None = setting(
         "Stage x (along-airflow) ruler zero reading in mm.", required_for="spraytec")
     y_ruler_zero_mm: float | None = setting(
         "Stage y (cross-airflow) ruler zero reading in mm.", required_for="spraytec")
     z_lift_zero_mm: float | None = setting(
         "Lift z (height) screen zero reading in mm.", required_for="spraytec")
-    position: SprayTecPosition = Field(default_factory=SprayTecPosition)
+    position: SpraytecPosition = Field(default_factory=SpraytecPosition)
 
 
-class SprayTec(Settings):
+class Spraytec(Settings):
     enabled: StrictBool = setting(
-        "Enable SprayTec recording (any mode).", default=False)
+        "Enable Spraytec recording (any mode).", default=False)
     append_file_path: str | None = setting(
-        "SprayTec append file; leave empty to select it.")
+        "Spraytec append file; leave empty to select it.")
     ssop_file_path: str | None = setting(
-        "SprayTec SSOP file; leave empty to select it.")
+        "Spraytec SSOP file; leave empty to select it.")
     smea_file_path: str | None = setting(
-        "SprayTec SMEA file; leave empty to select it.")
+        "Spraytec SMEA file; leave empty to select it.")
 
     @field_validator("append_file_path", "ssop_file_path", "smea_file_path")
     @classmethod
@@ -432,6 +535,15 @@ class OPS(Settings):
         default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] = setting(
         "Concentration alarm threshold for OPS in particles/cm3.", default=DEFAULT_ALARM_THRESHOLD)
+    refractive_index_real: Annotated[float, Field(ge=1)] = setting(
+        "Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.",
+        default=DEFAULT_REFRACTIVE_INDEX_REAL)
+    refractive_index_imaginary: NonNegative = setting(
+        "Particle refractive index (imaginary part, absorption) for the OPS user calibration.",
+        default=DEFAULT_REFRACTIVE_INDEX_IMAGINARY)
+    shape_correction_factor: Annotated[float, Field(ge=0.1, le=3.0)] = setting(
+        "Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.",
+        default=DEFAULT_SHAPE_CORRECTION_FACTOR)
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 
@@ -444,18 +556,20 @@ class OPS(Settings):
 class Devices(Settings):
     syringe_pump: Syringe = Field(default_factory=Syringe)
     camera: CameraInputs = Field(default_factory=CameraInputs)
-    spraytec: SprayTec = Field(default_factory=SprayTec)
+    spraytec: Spraytec = Field(default_factory=Spraytec)
     ops: OPS = Field(default_factory=OPS)
 
 
 class Geometry(Settings):
-    spraytec: SprayTecGeometry = Field(default_factory=SprayTecGeometry)
+    spraytec: SpraytecGeometry = Field(default_factory=SpraytecGeometry)
     ops: OPSGeometry = Field(default_factory=OPSGeometry)
 
 
 class ExperimentConfig(Settings):
     experiment: Experiment = Field(default_factory=Experiment)
     run: RunSettings = Field(default_factory=RunSettings)
+    geometry: Geometry = Field(
+        default_factory=Geometry, description="Measurement geometry and positions.")
     film: Film = Field(default_factory=Film,
                        description="Settings used in film mode.")
     piv: PIV = Field(default_factory=PIV,
@@ -464,8 +578,6 @@ class ExperimentConfig(Settings):
                              description="Settings used in droplet mode.")
     devices: Devices = Field(default_factory=Devices,
                              description="Device configuration.")
-    geometry: Geometry = Field(
-        default_factory=Geometry, description="Measurement geometry and positions.")
 
 
 def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> None:
@@ -484,12 +596,18 @@ def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> N
             if description:
                 description = description[0].lower() + description[1:]
             text = prompt_input(
-                f'Specify {description} ("config.{path}"): ',
+                f'Type {description} ("config.{path}") and press ENTER...',
                 value_type="string")
             candidate: Any = text
             if name == "bin_boundaries_um":
                 candidate = [item.strip()
                              for item in text.strip("[]").split(",")]
+            elif name == "detection_roi":
+                try:
+                    candidate = [int(item) for item in text.strip("[]").split(",")]
+                except ValueError:
+                    print("Type four whole numbers, for example 250, 0, 450, 850")
+                    continue
             try:
                 updated = type(model).model_validate(
                     {**model.model_dump(), name: candidate})
@@ -568,7 +686,9 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
-    # OPS and SprayTec can be enabled in every mode
+        if config.film.prime_until_detected:
+            contexts.add("priming")
+    # OPS and Spraytec can be enabled in every mode
     if config.devices.ops.enabled:
         contexts.add("ops")
         # At least one OPS must be listed for OPS recording to make sense

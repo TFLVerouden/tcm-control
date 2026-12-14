@@ -7,21 +7,26 @@ import math
 import time
 import tomllib
 
-import cv2
 import numpy as np
 
+from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices.camera import Camera
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
+from tcm_control.initialise_config import CameraInputs
 from tcm_control.liquid_film import PlateMeasurement, measure_film_frame
 from tcm_utils.io_utils import make_minimal_progress_bar
+
+# The LED brightness default from [devices.camera] (CameraInputs, which the
+# live view's Update defaults writes), for calls that do not pass one
+DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
 
 
 def take_snapshot(
     camera: Camera,
     tcm: CoughMachine,
     filename: str | None = None,
-    brightness: float = 1.0,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
     *,
     leave_light_on: bool = False,
 ) -> Path:
@@ -34,7 +39,7 @@ def take_snapshot(
         camera: Camera device to use for snapshot.
         tcm: Cough machine instance for light control.
         filename: Optional filename for the saved image.
-        brightness: Brightness level (default: 1.0).
+        brightness: Brightness level (default: the config default).
         leave_light_on: Leave lighting enabled after the snapshot.
 
     Returns:
@@ -53,84 +58,88 @@ def take_snapshot(
 
 
 class LayerPreview:
-    """Local, unsaved preview of the layer and its provisional measurements."""
+    """Live preview of the layer and its provisional measurements.
 
-    WINDOW = "Layer formation"
+    Shown in the shared camera window, with zoom and a snapshot button; the
+    snapshots go to the snapshots subfolder of the camera folder. The preview
+    itself is not saved.
+    """
+
+    TITLE = "Layer formation"
 
     def __init__(self, camera: Camera, tcm: CoughMachine,
                  plate_measurement: PlateMeasurement,
-                 scale_mm_per_px: float | None, *, brightness: float = 1.0):
+                 scale_mm_per_px: float | None, detection: dict, *,
+                 brightness: float = DEFAULT_LED_BRIGHTNESS):
         self.camera = camera
         self.tcm = tcm
         self.plate_measurement = plate_measurement
         self.scale_mm_per_px = scale_mm_per_px
+        # The [film.detection] settings
+        self.detection = detection
         self.brightness = brightness
         self.active = False
-        self._initial_size_pending = False
+        self.window: CameraWindow | None = None
         self.phase = "infusion"
 
     def open(self) -> None:
-        cv2.namedWindow(self.WINDOW, cv2.WINDOW_NORMAL)
-        self._initial_size_pending = True
+        # Closing the window (or Esc) only stops the preview
+        self.window = CameraWindow(
+            f"{self.TITLE} - {self.phase}", self.camera.output_dir / "snapshots",
+            snapshot_name="layer_preview", on_close=self.close,
+            # The camera settings follow the config while the layer is measured
+            controls_enabled=False)
         self.active = True
         self.tcm.set_light(self.brightness)
-        print("Press ESC to close the live view; the process will continue")
-        self.set_phase(self.phase)
+        print("Close the preview window or press Esc to hide it; the process will continue")
 
     def set_phase(self, phase: str) -> None:
         self.phase = phase
         if self.active:
-            cv2.setWindowTitle(self.WINDOW, f"{self.WINDOW} - {phase}")
+            self.window.root.title(f"{self.TITLE} - {phase}")
 
-    def update(self) -> None:
+    def show(self, display: np.ndarray, frame: np.ndarray, status: str) -> None:
+        """Show an image made elsewhere (like the priming view) in the window."""
         if not self.active:
             return
-        try:
-            visible = cv2.getWindowProperty(
-                self.WINDOW, cv2.WND_PROP_VISIBLE) >= 1
-        except cv2.error as exc:
-            print(f"Preview window is unavailable: {exc}")
-            visible = False
-        if not visible:
-            self.close()
+        self.window.show(display, frame, status)
+        self.window.process_events()
+
+    def update(self, frame: np.ndarray | None = None) -> None:
+        """Show and measure a frame; a new one is captured if none is given."""
+        if not self.active:
             return
-        frame = self.camera.capture_frame()
-        if frame.dtype == np.uint16:
-            frame = (frame >> 8).astype(np.uint8)
-        if frame.dtype != np.uint8 or frame.ndim not in (2, 3):
-            raise ValueError(
-                f"Unsupported preview frame: {frame.dtype}, shape {frame.shape}")
-        if frame.ndim == 3 and frame.shape[2] == 3:
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        elif frame.ndim == 3 and frame.shape[2] == 4:
-            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2GRAY)
-        elif frame.ndim == 3:
+        if frame is None:
+            frame = self.camera.capture_frame()
+        image = to_uint8(frame)
+        if image.ndim != 2:
             raise ValueError(f"Unsupported preview frame shape: {frame.shape}")
+
+        # Measure the frame; the results go in the status line
+        details: dict[str, float | str] = {}
         try:
-            _, display = measure_film_frame(
-                frame, self.plate_measurement, self.scale_mm_per_px,
-                show_binarised=False)
+            (height_mm, height_error_mm, angle_deg, _), display = measure_film_frame(
+                image, self.plate_measurement, self.scale_mm_per_px,
+                self.detection, show_binarised=False, details=details)
+            status = (
+                f"{self.phase}  film height "
+                f"{'-' if height_mm is None else f'{height_mm:.3f} ± {height_error_mm:.3f} mm'}"
+                f"  contact angle {'-' if angle_deg is None else f'{angle_deg:.1f} deg'}"
+                f" ({details.get('contact_method', '-')})")
         except ValueError as exc:
-            display = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-            cv2.putText(display, f"Measurement unavailable: {exc}", (10, 25),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
-        cv2.imshow(self.WINDOW, display)
-        if self._initial_size_pending:
-            height, width = display.shape[:2]
-            cv2.resizeWindow(self.WINDOW, width, height)
-            self._initial_size_pending = False
-        key = cv2.waitKey(1) & 0xFF
-        if key == 27:
-            self.close()
+            display = image
+            status = f"{self.phase}  measurement unavailable: {exc}"
+        status += f"\nimage {image.shape[1]}x{image.shape[0]} px (provisional values)"
+
+        # The snapshot button saves the camera frame, not the annotated one
+        self.window.show(display, frame, status)
+        self.window.process_events()
 
     def close(self) -> None:
         if self.active:
             self.active = False
             try:
-                try:
-                    cv2.destroyWindow(self.WINDOW)
-                except cv2.error as exc:
-                    print(f"Warning: Could not close preview window: {exc}")
+                self.window.close()
             finally:
                 self.tcm.set_light(0)
 
@@ -138,16 +147,17 @@ class LayerPreview:
 @contextmanager
 def layer_preview(camera: Camera, tcm: CoughMachine,
                   plate_measurement: PlateMeasurement | None,
-                  scale_mm_per_px: float | None, *,
+                  scale_mm_per_px: float | None, detection: dict, *,
                   enabled: bool = True,
-                  brightness: float = 1.0) -> Iterator[LayerPreview | None]:
+                  brightness: float = DEFAULT_LED_BRIGHTNESS) -> Iterator[LayerPreview | None]:
     if not enabled:
         yield None
         return
     if plate_measurement is None:
         raise ValueError("A plate measurement is required for live preview.")
     preview = LayerPreview(
-        camera, tcm, plate_measurement, scale_mm_per_px, brightness=brightness)
+        camera, tcm, plate_measurement, scale_mm_per_px, detection,
+        brightness=brightness)
     try:
         preview.open()
         yield preview
@@ -176,49 +186,3 @@ def wait_with_preview(wait_s: float, preview: LayerPreview) -> None:
                 time.sleep(min(0.1, remaining))
         if pbar.n < total_s:
             pbar.update(total_s - pbar.n)
-
-
-if __name__ == "__main__":
-    camera = Camera(
-        exposure_us=16000,
-        flip="vertical",
-        output_dir=Path(__file__).resolve().parents[2] / "temp",
-        roi=(512, 0, 0, 0),
-    )
-    tcm = CoughMachine()
-    window = "Camera live preview"
-
-    try:
-        tcm.set_light(0.1)
-        cv2.namedWindow(window, cv2.WINDOW_NORMAL)
-        print("Press ESC to close the live preview.")
-        first_frame = True
-        while True:
-            frame = camera.capture_frame()
-            if frame.dtype == np.uint16:
-                frame = (frame >> 8).astype(np.uint8)
-            if frame.ndim == 2:
-                frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-            cv2.imshow(window, frame)
-            if first_frame:
-                height, width = frame.shape[:2]
-                cv2.resizeWindow(window, width, height)
-                first_frame = False
-            key = cv2.waitKey(1) & 0xFF
-            if key == 27 or cv2.getWindowProperty(
-                    window, cv2.WND_PROP_VISIBLE) < 1:
-                break
-    finally:
-        try:
-            cv2.destroyAllWindows()
-            # Let the GUI backend process the close request
-            for _ in range(5):
-                cv2.waitKey(1)
-        finally:
-            try:
-                tcm.set_light(0)
-            finally:
-                try:
-                    camera.close()
-                finally:
-                    tcm.close()

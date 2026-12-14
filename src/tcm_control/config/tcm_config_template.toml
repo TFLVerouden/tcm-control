@@ -23,8 +23,8 @@ test_run = true  # optional; default: true
 wait_before_run_ms = 0.0  # optional; default: 0.0
 # Enable cough-machine debug mode.
 debug_mode = false  # optional; default: false
-# Turn off fan in electronics box during the experiment, until the final cleaning.
-fan_off_during_experiment = true  # optional; default: true
+# Speed (0-1) of the fan in the electronics box during the experiment, until the final cleaning; 0 turns it off.
+fan_speed_during_experiment = 0.0  # optional; default: 0.0
 
     [run.tank]
     # Tank pressure in bar.
@@ -45,7 +45,7 @@ fan_off_during_experiment = true  # optional; default: true
     [run.clean_channel]
     # After each cleaning in film and PIV runs, show the channel and wait for confirmation that it is clean; false continues directly.
     confirm_clean = true  # optional; default: true
-    # With confirm_clean, compare the channel after cleaning with the previous run's cleaned_channel image and continue without asking when they match; otherwise ask with a double beep.
+    # With confirm_clean, compare the channel after cleaning with the previous run's cleaned_channel image and continue without asking when they match; otherwise ask.
     auto_approve = true  # optional; default: true
     # Grey-level difference (0-255 for 8-bit images) above which a pixel counts as changed in the automatic cleaning check.
     auto_approve_pixel_threshold = 20.0  # optional; default: 20.0
@@ -71,6 +71,12 @@ fan_off_during_experiment = true  # optional; default: true
         burst_duration_s = 2.5  # optional; default: 2.5
         # Burst pressure in bar.
         burst_pressure_bar = 4.0  # optional; default: 4.0
+        # Also blow air through the cleaning nozzle ("Henry") at the front of the machine during each burst, to remove droplets there.
+        cleaning_nozzle_enabled = false  # optional; default: false
+        # Time in seconds that the cleaning nozzle opens before the main valves; with 0 the main valves follow after about 0.2 s of serial overhead.
+        cleaning_nozzle_lead_s = 0.0  # optional; default: 0.0
+        # Time in seconds that the cleaning nozzle closes before the main valves, so it does not blow droplets back into the channel.
+        cleaning_nozzle_close_before_end_s = 0.5  # optional; default: 0.5
 
         [run.clean_channel.drying]
         # Drying duration in seconds.
@@ -80,10 +86,36 @@ fan_off_during_experiment = true  # optional; default: true
         # Drying valve current in mA.
         drying_valve_current_ma = 14.0  # optional; default: 14.0
 
+[geometry]
+# Measurement geometry and positions.
+
+    [geometry.spraytec]
+    # Stage x (along-airflow) ruler zero reading in mm.
+    # x_ruler_zero_mm =  # prompted when required
+    # Stage y (cross-airflow) ruler zero reading in mm.
+    # y_ruler_zero_mm =  # prompted when required
+    # Lift z (height) screen zero reading in mm.
+    # z_lift_zero_mm =  # prompted when required
+
+        [geometry.spraytec.position]
+        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
+        # x_ruler_mm =  # optional; see description
+        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
+        # y_ruler_mm =  # optional; see description
+        # Target Spraytec z (height) in mm; leave empty to prompt.
+        # spraytec_target_z_mm =  # optional; see description
+
+    [geometry.ops]
+    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
+    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
+    position_ops1 = ""
+
 [film]
 # Settings used in film mode.
 # Number of film pictures taken right after each other; film height and contact angle are averaged over them, with their spread as error.
 nr_film_images = 5  # optional; default: 5
+# Fill the tubes slowly ([film.priming]) until the camera sees liquid at the substrate, and count the layer infusion from that moment; false counts it from the start, with an unknown liquid level in the tubes.
+prime_until_detected = false  # optional; default: false
 
     [film.layer]
     # Film settling time in seconds.
@@ -97,6 +129,20 @@ nr_film_images = 5  # optional; default: 5
     # Layer withdrawal rate in mL/min.
     # withdraw_rate_ml_min =  # prompted when required
 
+    [film.priming]
+    # Slow infusion rate in mL/min while filling the tubes until the camera sees liquid come out at the substrate; then the layer infusion starts.
+    # rate_ml_min =  # prompted when required
+    # Area [y_start, y_end, x_start, x_end] of the camera image watched for the liquid, around the place where it first comes out; end 0 means full extent, negative values count from the edge. [250, 0, 450, 850] since 14 December 2026.
+    # detection_roi =  # prompted when required
+    # Size in pixels of the Gaussian blur applied to the frames and the background before comparing them; must be odd.
+    blur_ksize = 5  # optional; default: 5
+    # Grey-level change (0-255) above which a pixel counts as changed.
+    pixel_threshold = 20  # optional; default: 20
+    # Fraction of the detection ROI that must change for the liquid to count as seen.
+    min_changed_fraction = 0.001  # optional; default: 0.001
+    # Number of frames in a row that must show the change.
+    consecutive_frames = 2  # optional; default: 2
+
     [film.clean_tubes]
     # Initial tube-cleaning infusion volume in mL.
     # volume_ml_layer =  # prompted when required
@@ -108,6 +154,27 @@ nr_film_images = 5  # optional; default: 5
     # rate_ml_min_repetition =  # prompted when required
     # Number of tube-cleaning repetitions.
     repetitions = 0  # optional; default: 0
+
+    [film.detection]
+    # Film height and contact angle detection; tuned on the camera images of December 2026. scripts/camera_live_view.py shows the effect live.
+    # Side of the camera image the film is on; the contact point is on the other side. "left" since the camera moved to the other side of the film (10 December 2026), "right" before.
+    film_side = "left"  # optional; default: "left"
+    # Lower threshold for Canny edge detection.
+    canny_thr1 = 0  # optional; default: 0
+    # Upper threshold for Canny edge detection.
+    canny_thr2 = 255  # optional; default: 255
+    # Largest vertical distance between film rim and plate for the contact point, in pixels.
+    plate_height_crossing_tolerance_px = 2  # optional; default: 2
+    # Number of columns around the highest rim point averaged for the film height.
+    film_height_average_width_px = 128  # optional; default: 128
+    # Contact search area [y_start, y_end, x_start, x_end] in the camera image; end 0 means full extent, negative values count from the edge. Mirror it when changing film_side: [256, -64, 15, 640] for the film on the right.
+    contact_point_roi = [158, -42, 512, -16]  # optional; default: [158, -42, 512, -16]
+    # Area [y_start, y_end, x_start, x_end] of the camera image in which the plate and film edges are detected, for example to leave out the end of the channel; edges and grey levels outside it are ignored. Same rules as contact_point_roi; [0, 0, 0, 0] is the whole image.
+    edge_detection_roi = [0, -42, 0, -16]  # optional; default: [0, -42, 0, -16]
+    # Pixels by which dark plate features of the empty channel are extended before subtracting it from the film image.
+    plate_background_extension_px = 1  # optional; default: 1
+    # Columns from the contact point into the film used for the contact angle fit.
+    contact_angle_fit_width_px = 12  # optional; default: 12
 
 [piv]
 # Settings used in PIV mode.
@@ -151,29 +218,29 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # syringe_force_percent =  # prompted when required
 
     [devices.camera]
-    # Cough machine LED lamp brightness (between 0 and 1), default 1.0.
-    led_brightness = 1.0  # optional; default: 1.0
+    # Cough machine LED lamp brightness (between 0 and 1).
+    led_brightness = 0.4  # optional; default: 0.4
     # Camera exposure in microseconds.
-    camera_exposure_us = 4000  # optional; default: 4000
-    # Camera gain in dB; default is 0.0.
-    camera_gain_db = 0.0  # optional; default: 0.0
+    camera_exposure_us = 16000  # optional; default: 16000
+    # Camera gain in dB.
+    camera_gain_db = 1.0  # optional; default: 1.0
     # ROI [y_start, y_end, x_start, x_end]; end 0 means full extent.
-    roi = [0, 0, 0, 0]  # optional; default: [0, 0, 0, 0]
+    roi = [497, -127, 0, 0]  # optional; default: [497, -127, 0, 0]
     # Camera flip; empty disables it.
     flip = "vertical"  # optional; default: "vertical"
     # Camera calibration in mm per pixel.
-    scale_mm_per_px = 0.016089430575096462  # optional; default: 0.016089430575096462
+    scale_mm_per_px = 0.015923741126914887  # optional; default: 0.015923741126914887
     # Show the live film preview.
     live_preview = true  # optional; default: true
 
     [devices.spraytec]
-    # Enable SprayTec recording (any mode).
+    # Enable Spraytec recording (any mode).
     enabled = false  # optional; default: false
-    # SprayTec append file; leave empty to select it.
+    # Spraytec append file; leave empty to select it.
     # append_file_path =  # optional; see description
-    # SprayTec SSOP file; leave empty to select it.
+    # Spraytec SSOP file; leave empty to select it.
     # ssop_file_path =  # optional; see description
-    # SprayTec SMEA file; leave empty to select it.
+    # Spraytec SMEA file; leave empty to select it.
     # smea_file_path =  # optional; see description
 
     [devices.ops]
@@ -191,29 +258,11 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     max_recording_s = 7200  # optional; default: 7200
     # Concentration alarm threshold for OPS in particles/cm3.
     alarm_threshold = 4000.0  # optional; default: 4000.0
+    # Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.
+    refractive_index_real = 1.33  # optional; default: 1.33
+    # Particle refractive index (imaginary part, absorption) for the OPS user calibration.
+    refractive_index_imaginary = 0.0  # optional; default: 0.0
+    # Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.
+    shape_correction_factor = 1.0  # optional; default: 1.0
     # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
-
-[geometry]
-# Measurement geometry and positions.
-
-    [geometry.spraytec]
-    # Stage x (along-airflow) ruler zero reading in mm.
-    # x_ruler_zero_mm =  # prompted when required
-    # Stage y (cross-airflow) ruler zero reading in mm.
-    # y_ruler_zero_mm =  # prompted when required
-    # Lift z (height) screen zero reading in mm.
-    # z_lift_zero_mm =  # prompted when required
-
-        [geometry.spraytec.position]
-        # Stage x (along-airflow) ruler reading in mm; leave empty to prompt.
-        # x_ruler_mm =  # optional; see description
-        # Stage y (cross-airflow) ruler reading in mm; leave empty to prompt.
-        # y_ruler_mm =  # optional; see description
-        # Target SprayTec z (height) in mm; leave empty to prompt.
-        # spraytec_target_z_mm =  # optional; see description
-
-    [geometry.ops]
-    # Position description per OPS, one key per device (position_ops1, position_ops2, ...);
-    # leave a value empty to prompt. Device IPs are read from .config/connections.ini [ip_addresses].
-    position_ops1 = ""

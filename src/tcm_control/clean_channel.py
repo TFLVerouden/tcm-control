@@ -9,6 +9,8 @@ from tcm_utils.io_utils import wait_with_progress
 import cv2
 import numpy as np
 
+from tcm_control.camera_window import CameraWindow
+from tcm_control.initialise_config import CameraInputs
 from tcm_control.devices.cough_machine import (
     CoughMachine, MAX_PRESSURE_BAR, DEFAULT_CLEAN_PRESSURE_BAR,
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S, DEFAULT_CLEAN_CYCLE_COUNT,
@@ -17,15 +19,24 @@ from tcm_control.devices.cough_machine import (
     DEFAULT_SETTLE_TOLERANCE_BAR, DEFAULT_SETTLE_POLL_INTERVAL_S,
 )
 from tcm_utils.io_utils import (
-    beep, countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
+    countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
 )
 
 if TYPE_CHECKING:
     from tcm_control.devices.camera import Camera
 
+# The LED brightness default from [devices.camera] (CameraInputs, which the
+# live view's Update defaults writes), for calls that do not pass one
+DEFAULT_LED_BRIGHTNESS = CameraInputs().led_brightness
+
 # Gaussian blur kernel (px) applied to both images before the automatic
 # cleaning check, so camera noise does not count as changed pixels
 AUTO_APPROVE_BLUR_KSIZE = 5
+
+# The cleaning nozzle ("Henry") is opened with a firmware timer as a backstop:
+# should this script stall, the firmware closes it this long after the burst
+# was meant to end. Normally the script closes it earlier itself.
+CLEANING_NOZZLE_BACKSTOP_EXTRA_S = 1.0
 
 
 def clean_channel(
@@ -39,6 +50,9 @@ def clean_channel(
     burst_repetitions: int = DEFAULT_CLEAN_CYCLE_COUNT,
     burst_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     burst_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    cleaning_nozzle_enabled: bool = False,
+    cleaning_nozzle_lead_s: float = 0.0,
+    cleaning_nozzle_close_before_end_s: float = 0.5,
     drying_duration_s: float = DEFAULT_CLEAN_DRYING_DURATION_S,
     drying_pressure_bar: float | None = None,
     drying_valve_current_ma: float = DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
@@ -49,7 +63,7 @@ def clean_channel(
     echo: Optional[bool] = None,
     show_prints: bool = True,
     camera: Optional["Camera"] = None,
-    brightness: float = 1.0,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
     redo_on_request: bool = True,
     reference_image_path: Optional[Path] = None,
     pixel_threshold: float = 20.0,
@@ -62,8 +76,8 @@ def clean_channel(
     compared with the reference. Pixels whose blurred grey level differs by
     more than `pixel_threshold` count as changed; if at most
     `max_changed_fraction` of the pixels changed, the channel is approved
-    without asking. Otherwise the operator is asked as usual, after a double
-    beep.
+    without asking. Otherwise the operator is asked as usual, after the
+    two-tone prompt beep.
 
     Returns a dict with the number of cleaning `attempts`, whether the last
     one was `auto_approved`, and the last `changed_pixel_fraction` (None
@@ -82,6 +96,9 @@ def clean_channel(
             burst_pressure_bar=burst_pressure_bar,
             burst_duration_s=burst_duration_s,
             burst_repetitions=burst_repetitions,
+            cleaning_nozzle_enabled=cleaning_nozzle_enabled,
+            cleaning_nozzle_lead_s=cleaning_nozzle_lead_s,
+            cleaning_nozzle_close_before_end_s=cleaning_nozzle_close_before_end_s,
             drying_pressure_bar=drying_pressure_bar,
             drying_duration_s=drying_duration_s,
             drying_valve_current_ma=drying_valve_current_ma,
@@ -122,43 +139,52 @@ def clean_channel(
                             "changed_pixel_fraction": changed_fraction}
                 print(f"Automatic cleaning check failed: {comparison}.")
 
-            cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+            # Show the channel live in the shared camera window, with zoom, a
+            # snapshot button (to the snapshots subfolder of the camera folder)
+            # and the camera controls, to look closer. Changes made in the
+            # controls are undone after the check, so the pictures that are
+            # measured always follow the config
+            check_window = CameraWindow(
+                window, camera.output_dir / "snapshots", snapshot_name="channel_check")
+            controls = check_window.add_controls(camera, tcm, led_brightness=brightness)
+            status = ("Answer in the terminal" if redo_on_request
+                      else "Close this window or press Esc to continue")
+            check_window.show(frame, status=status)
+            check_window.process_events()
+            tcm.set_light(brightness)
+
+            def show_live_frame() -> None:
+                controls.apply()
+                check_window.show(camera.capture_frame(), status=status)
         try:
-            if camera is not None:
-                cv2.imshow(window, frame)
-                height, width = frame.shape[:2]
-                cv2.resizeWindow(window, width, height)
-                cv2.waitKey(1)
             if redo_on_request:
-                # Double beep to call the operator for a manual check
-                beep(500, 100)
-                beep(500, 100)
-                clean = prompt_yes_no(
-                    "Is the channel clean? (press ENTER to continue, or 'n' to clean again)",
-                    default=True,
-                )
+                # Ask the operator for a manual check (the prompt beeps itself)
+                def ask() -> bool:
+                    return prompt_yes_no(
+                        'Press ENTER to confirm the channel is clean '
+                        'or type "n" to clean it again...',
+                        default=True,
+                    )
+                # The window keeps showing new frames and reacting (zoom,
+                # snapshot, controls) while the terminal asks
+                clean = (check_window.run_while(ask, update=show_live_frame)
+                         if camera is not None else ask())
             else:
                 clean = True
                 if camera is not None:
-                    print(
-                        "Close the channel cleaning check window or press a key to continue.")
-                    while True:
-                        try:
-                            visible = cv2.getWindowProperty(
-                                window, cv2.WND_PROP_VISIBLE) >= 1
-                        except cv2.error as exc:
-                            print(f"Preview window is unavailable: {exc}")
-                            break
-                        if not visible:
-                            break
-                        if cv2.waitKey(100) >= 0:
-                            break
+                    print("Close the channel cleaning check window or press Esc to continue.")
+                    while check_window.open:
+                        show_live_frame()
+                        check_window.process_events()
+                        time.sleep(0.05)
         finally:
             if camera is not None:
+                # Light off and the camera back at its config settings
+                check_window.close()
                 try:
-                    cv2.destroyWindow(window)
-                except cv2.error as exc:
-                    print(f"Warning: Could not close preview window: {exc}")
+                    controls.restore()
+                finally:
+                    tcm.set_light(0)
         if clean:
             return {"attempts": attempt, "auto_approved": False,
                     "changed_pixel_fraction": changed_fraction}
@@ -175,6 +201,9 @@ def _clean_once(
     burst_repetitions: int = DEFAULT_CLEAN_CYCLE_COUNT,
     burst_duration_s: float = DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     burst_pressure_bar: float = DEFAULT_CLEAN_PRESSURE_BAR,
+    cleaning_nozzle_enabled: bool = False,
+    cleaning_nozzle_lead_s: float = 0.0,
+    cleaning_nozzle_close_before_end_s: float = 0.5,
     drying_duration_s: float = DEFAULT_CLEAN_DRYING_DURATION_S,
     drying_pressure_bar: float | None = None,
     drying_valve_current_ma: float = DEFAULT_CLEAN_DRYING_VALVE_CURRENT_MA,
@@ -193,6 +222,12 @@ def _clean_once(
 
     `burst_repetitions` may be zero. In that case, bursts are skipped and
     only the optional drying phase is executed.
+
+    With `cleaning_nozzle_enabled`, each burst also blows air through the
+    cleaning nozzle ("Henry") at the front of the machine. It opens
+    `cleaning_nozzle_lead_s` before the main valves and closes
+    `cleaning_nozzle_close_before_end_s` before they close, so it does not blow
+    droplets back into the channel.
 
     If `drying_duration_s` is greater than zero, a final drying phase is run at
     `drying_pressure_bar` when provided, otherwise at `burst_pressure_bar`, with
@@ -215,6 +250,12 @@ def _clean_once(
         raise ValueError("wetting_duration_s must be >= 0")
     if burst_repetitions < 0:
         raise ValueError("repetitions must be >= 0")
+    if cleaning_nozzle_enabled and (
+        cleaning_nozzle_lead_s + burst_duration_s - cleaning_nozzle_close_before_end_s <= 0
+    ):
+        raise ValueError(
+            "cleaning_nozzle_close_before_end_s must be smaller than "
+            "cleaning_nozzle_lead_s + burst_duration_s, otherwise the cleaning nozzle never opens")
     if wetting_duration_s > 0 and (
         wetting_pressure_bar < 0 or wetting_pressure_bar > MAX_PRESSURE_BAR
     ):
@@ -309,11 +350,37 @@ def _clean_once(
 
             countdown_beep()
             try:
+                # Open the proportional valve fully; air flows once the solenoid opens
                 tcm.set_valve_current(20, echo=echo)
+
+                # Open the cleaning nozzle ("Henry") first, then wait the lead time.
+                # Its firmware timer is only a backstop; we close it ourselves below.
+                if cleaning_nozzle_enabled:
+                    nozzle_opened_at = time.monotonic()
+                    tcm.open_cleaning_nozzle(
+                        cleaning_nozzle_lead_s + burst_duration_s + CLEANING_NOZZLE_BACKSTOP_EXTRA_S,
+                        echo=echo)
+                    time.sleep(max(0.0, nozzle_opened_at + cleaning_nozzle_lead_s
+                                   - time.monotonic()))
+
+                # Open the main solenoid; the burst is timed from its reply
                 tcm.open_solenoid(echo=echo)
-                time.sleep(burst_duration_s)
+                solenoid_opened_at = time.monotonic()
+
+                # Close the cleaning nozzle shortly before the main valves, so it
+                # does not blow droplets from the front back into the channel
+                if cleaning_nozzle_enabled:
+                    time.sleep(max(0.0, solenoid_opened_at + burst_duration_s
+                                   - cleaning_nozzle_close_before_end_s - time.monotonic()))
+                    tcm.close_cleaning_nozzle(echo=echo)
+
+                # Close the main solenoid at the end of the burst
+                time.sleep(max(0.0, solenoid_opened_at + burst_duration_s - time.monotonic()))
                 tcm.close_solenoid(echo=echo)
             finally:
+                # Make sure the cleaning nozzle is closed, also after an error
+                if cleaning_nozzle_enabled:
+                    tcm.close_cleaning_nozzle(echo=echo)
                 tcm.set_valve_current(12, echo=echo)
 
         if drying_duration_s > 0:

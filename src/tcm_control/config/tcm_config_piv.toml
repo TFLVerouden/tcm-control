@@ -11,7 +11,7 @@ confirm_before_starting_next_run = true
 flow_curve_csv_path              = "step_10-0Lps_300ms"
 wait_before_run_ms               = 0.0
 debug_mode                       = false
-fan_off_during_experiment        = true
+fan_speed_during_experiment      = 0.0
 
     [run.tank]
     pressure_bar          = 1.5
@@ -34,6 +34,21 @@ fan_off_during_experiment        = true
         drying_pressure_bar     = 2.5
         drying_valve_current_ma = 13.0
 
+[geometry]
+
+    [geometry.spraytec]
+    x_ruler_zero_mm = 1030.3
+    y_ruler_zero_mm = 111.6
+    z_lift_zero_mm  = 339.7
+
+        [geometry.spraytec.position]
+        x_ruler_mm           = ""
+        y_ruler_mm           = 111.6
+        spraytec_target_z_mm = 0
+
+    [geometry.ops]
+    position_ops2 = "slightly behind spraytec"
+
 [piv]
 
     [piv.nebuliser]
@@ -55,7 +70,7 @@ fan_off_during_experiment        = true
     camera_gain_db     = 0.0
     roi                = [512, 0, 0, 0]
     flip               = "vertical"
-    scale_mm_per_px    = 0.016089430575096462
+    scale_mm_per_px    = 0.015923741126914887
     live_preview       = true
 
     [devices.spraytec]
@@ -85,18 +100,3 @@ fan_off_during_experiment        = true
         8.031,
         10.000,
     ]
-
-[geometry]
-
-    [geometry.spraytec]
-    x_ruler_zero_mm = 1030.3
-    y_ruler_zero_mm = 111.6
-    z_lift_zero_mm  = 339.7
-
-        [geometry.spraytec.position]
-        x_ruler_mm           = ""
-        y_ruler_mm           = 111.6
-        spraytec_target_z_mm = 0
-
-    [geometry.ops]
-    position_ops2 = "slightly behind spraytec"

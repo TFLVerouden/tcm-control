@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from tcm_control.devices.spraytec import SprayTec
+from tcm_control.devices.spraytec import Spraytec
 from tcm_utils.file_dialogs import pick_file
 
 # Ask user for metadata.json
@@ -28,7 +28,7 @@ run_dirs = [
 ]
 
 # Make spraytec object
-spraytec = SprayTec(
+spraytec = Spraytec(
     append_file_path=spraytec_append_file_path,
     experiment_dir=experiment_dir,
 )

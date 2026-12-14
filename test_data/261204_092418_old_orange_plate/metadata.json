@@ -400,7 +400,667 @@
         },
         "stage_pos_z_mm": 339.3,
         "audit_csv": "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\spraytec_parsing_audit.csv",
-        "laser_intensity": 84.35
+        "laser_intensity": 84.35,
+        "software_settings": {
+          "distribution_type": "number",
+          "user_defined": {
+            "material": "Water",
+            "operator": "local_user"
+          },
+          "experiment_settings": {
+            "experiment_delay": -0.0
+          },
+          "scattering_model": {
+            "multiple_scattering": false,
+            "scattering_threshold": 0,
+            "minimum_size_um": 0.05,
+            "maximum_size_um": 2500.0,
+            "particle_ri_real": 1.33,
+            "particle_ri_absorption": 0.0,
+            "dispersant_ri": 1.0,
+            "density_kg_per_l": 1.0,
+            "analysis_version": 1
+          },
+          "hardware": {
+            "laser_wavelength_nm": 632.8,
+            "lens_mm": 300.0,
+            "instrument": "Spray",
+            "path_length_mm": 115.0,
+            "gain": null,
+            "laser_beam_waist_mm": 10.0,
+            "system_serial_number": "MAL1320656",
+            "detector_serial_number": "EC09-CDL"
+          },
+          "distribution_fitting": {
+            "curve_fit": "No fit",
+            "mesh_factor": 0,
+            "correlation_shift": 0
+          },
+          "spray_profile": {
+            "z": 50,
+            "rz_mm": 10,
+            "ry_mm": 10,
+            "y": 0,
+            "relative_concentration_percent": {
+              "R=0": 100,
+              "R=15": 100,
+              "R=30": 100,
+              "R=45": 100,
+              "R=60": 100,
+              "R=75": 100,
+              "R=90": 100,
+              "R=100": 100
+            }
+          },
+          "alarms": {
+            "min_scatter_warn": 250,
+            "min_scatter_error": 0,
+            "min_transmission_warn": 10,
+            "min_transmission_error": 0,
+            "average_background_warn": 800,
+            "average_background_error": 20000,
+            "peak_background_warn": 2000,
+            "peak_background_error": 20000,
+            "background_transmission_warn": 50,
+            "background_transmission_error": 25,
+            "average_dark_background_warn": 10000,
+            "average_dark_background_error": 20000,
+            "peak_dark_background_warn": 10000,
+            "peak_dark_background_error": 20000
+          },
+          "user_notes": {
+            "source_type": null,
+            "source_name": null,
+            "notes": null,
+            "company": null,
+            "sequence": null
+          }
+        },
+        "processing": {
+          "transmission_threshold_percent": 99.5,
+          "pre_cough_window_s": 0.08,
+          "post_cough_window_s": 0.08,
+          "arrival_nr_std": 5,
+          "scatter_averages_csv": "averages_261204_092418_old_orange_plate.txt",
+          "scatter_averaging": "Edit > Advanced Average: all records, average scatter data between trigger marks, concentration-weighted"
+        },
+        "runs": {
+          "run1": {
+            "spraytec_csv": "spraytec_261204_094352_711400.csv",
+            "first_sample": "2026-12-04T09:43:52.711400",
+            "last_sample": "2026-12-04T09:43:53.710400",
+            "nr_samples": 1000,
+            "lot": "Run no.",
+            "lot_value": 1,
+            "event": 1,
+            "background_detectors": [
+              1,
+              36
+            ],
+            "detector_range": [
+              1,
+              36
+            ],
+            "min_transmission_percent": 94.9082336426,
+            "time_of_min_transmission_s": 0.159,
+            "max_cv_ppm": 56.6269226074,
+            "time_of_max_cv_s": 0.165,
+            "nr_samples_below_transmission_threshold": 81,
+            "nr_samples_above_light_background": 238,
+            "summed_light_background": 231.86999999999998,
+            "arrival_time_s": 0.117,
+            "pre_cough": {
+              "obscuration_mean": 0.021070003520000036,
+              "obscuration_std": 0.0033647523239279152,
+              "summed_scattering_mean": 55.51475000000001,
+              "summed_scattering_std": 10.34808399837864,
+              "cv_ppm_mean": 0.05027028057956625,
+              "cv_ppm_std": 0.017147044947608898
+            },
+            "post_cough": {
+              "obscuration_mean": 0.037617492672500495,
+              "obscuration_std": 0.005531511182640797,
+              "summed_scattering_mean": 61.58187499999999,
+              "summed_scattering_std": 10.566673920130926,
+              "cv_ppm_mean": 0.10799506171606624,
+              "cv_ppm_std": 0.0387388317032742
+            },
+            "median_obscuration_percent": 1.7165985106999955,
+            "median_cv_ppm": 7.56644868851,
+            "scatter_average": {
+              "date_time": "2026-12-04T09:43:53.710400",
+              "lot": "Run no.",
+              "lot_value": 1,
+              "event": 1,
+              "nr_samples": 1000,
+              "trigger": 1,
+              "duration_s": 1,
+              "derived_parameters": {
+                "transmission_percent": {
+                  "value": 99.803314209,
+                  "std": 1.44047260284,
+                  "min": 94.9082336426,
+                  "max": 99.9942092896
+                },
+                "Dn(10)_um": {
+                  "value": 0.790536344051,
+                  "std": 22.2844543457,
+                  "min": 0.108179613948,
+                  "max": 119.346801758
+                },
+                "Dn(50)_um": {
+                  "value": 1.07821130753,
+                  "std": 28.9298667908,
+                  "min": 0.124966286123,
+                  "max": 126.966789246
+                },
+                "Dn(90)_um": {
+                  "value": 1.82364213467,
+                  "std": 110.513145447,
+                  "min": 0.133329510689,
+                  "max": 382.198486328
+                },
+                "below_10um_percent": {
+                  "value": 99.5195770264,
+                  "std": 43.5867004395,
+                  "min": 0,
+                  "max": 99.9997634888
+                },
+                "D[4,3]_um": {
+                  "value": 371.822296143,
+                  "std": 108.880752563,
+                  "min": 83.5761184692,
+                  "max": 691.339416504
+                },
+                "D[3,2]_um": {
+                  "value": 155.867263794,
+                  "std": 110.855148315,
+                  "min": 8.78144073486,
+                  "max": 492.783050537
+                },
+                "cv_ppm": {
+                  "value": 0.803695559502,
+                  "std": 4.61857700348,
+                  "min": 0.00780626805499,
+                  "max": 56.6269226074
+                },
+                "span": {
+                  "value": 0.95816642046,
+                  "std": 1.53915607929,
+                  "min": 0.103260353208,
+                  "max": 8.25805282593
+                },
+                "residual_percent": {
+                  "value": 0.966584980488,
+                  "std": 0.977330625057,
+                  "min": 0.358020365238,
+                  "max": 6.70588493347
+                }
+              },
+              "nr_samples_percent": 100.0
+            }
+          },
+          "run2": {
+            "spraytec_csv": "spraytec_261204_095031_730600.csv",
+            "first_sample": "2026-12-04T09:50:31.730600",
+            "last_sample": "2026-12-04T09:50:32.729600",
+            "nr_samples": 1000,
+            "lot": "Run no.",
+            "lot_value": 2,
+            "event": 2,
+            "background_detectors": [
+              1,
+              36
+            ],
+            "detector_range": [
+              1,
+              36
+            ],
+            "min_transmission_percent": 93.6316452026,
+            "time_of_min_transmission_s": 0.202,
+            "max_cv_ppm": 44.31980896,
+            "time_of_max_cv_s": 0.169,
+            "nr_samples_below_transmission_threshold": 131,
+            "nr_samples_above_light_background": 828,
+            "summed_light_background": 231.86999999999998,
+            "arrival_time_s": 0.117,
+            "pre_cough": {
+              "obscuration_mean": 0.03022441865625023,
+              "obscuration_std": 0.0026727811321189997,
+              "summed_scattering_mean": 54.60887499999999,
+              "summed_scattering_std": 8.318128845141498,
+              "cv_ppm_mean": 0.06522728516719,
+              "cv_ppm_std": 0.019540347260079187
+            },
+            "post_cough": {
+              "obscuration_mean": 0.10887813569875018,
+              "obscuration_std": 0.006373717651302334,
+              "summed_scattering_mean": 422.8446249999999,
+              "summed_scattering_std": 3.558782426529473,
+              "cv_ppm_mean": 1.2230853825805,
+              "cv_ppm_std": 0.07007045744154182
+            },
+            "median_obscuration_percent": 1.409965515099998,
+            "median_cv_ppm": 8.44723796844,
+            "scatter_average": {
+              "date_time": "2026-12-04T09:50:32.729600",
+              "lot": "Run no.",
+              "lot_value": 2,
+              "event": 2,
+              "nr_samples": 1000,
+              "trigger": 1,
+              "duration_s": 1,
+              "derived_parameters": {
+                "transmission_percent": {
+                  "value": 99.6411743164,
+                  "std": 1.49536311626,
+                  "min": 93.6316452026,
+                  "max": 99.9983901978
+                },
+                "Dn(10)_um": {
+                  "value": 0.953618705273,
+                  "std": 25.7881317139,
+                  "min": 0.108405224979,
+                  "max": 76.8332290649
+                },
+                "Dn(50)_um": {
+                  "value": 1.26586198807,
+                  "std": 36.5261306763,
+                  "min": 0.145275458694,
+                  "max": 107.017753601
+                },
+                "Dn(90)_um": {
+                  "value": 2.07131934166,
+                  "std": 95.9808273315,
+                  "min": 0.250928848982,
+                  "max": 305.316650391
+                },
+                "below_10um_percent": {
+                  "value": 99.5567855835,
+                  "std": 41.4318618774,
+                  "min": 0,
+                  "max": 99.9993591309
+                },
+                "D[4,3]_um": {
+                  "value": 353.035491943,
+                  "std": 100.53163147,
+                  "min": 105.150665283,
+                  "max": 540.834472656
+                },
+                "D[3,2]_um": {
+                  "value": 166.839294434,
+                  "std": 101.008995056,
+                  "min": 19.6358509064,
+                  "max": 423.443878174
+                },
+                "cv_ppm": {
+                  "value": 1.58988726139,
+                  "std": 5.44666385651,
+                  "min": 0.00215248391032,
+                  "max": 44.31980896
+                },
+                "span": {
+                  "value": 0.882956087589,
+                  "std": 1.49450457096,
+                  "min": 0.108204752207,
+                  "max": 5.98392295837
+                },
+                "residual_percent": {
+                  "value": 0.845563590527,
+                  "std": 1.99616014957,
+                  "min": 0.563096165657,
+                  "max": 7.28444051743
+                }
+              },
+              "nr_samples_percent": 100.0
+            }
+          },
+          "run3": {
+            "spraytec_csv": "spraytec_261204_095724_264200.csv",
+            "first_sample": "2026-12-04T09:57:24.264200",
+            "last_sample": "2026-12-04T09:57:25.263200",
+            "nr_samples": 1000,
+            "lot": "Run no.",
+            "lot_value": 3,
+            "event": 3,
+            "background_detectors": [
+              1,
+              36
+            ],
+            "detector_range": [
+              1,
+              36
+            ],
+            "min_transmission_percent": 88.2690124512,
+            "time_of_min_transmission_s": 0.194,
+            "max_cv_ppm": 96.3663406372,
+            "time_of_max_cv_s": 0.193,
+            "nr_samples_below_transmission_threshold": 171,
+            "nr_samples_above_light_background": 346,
+            "summed_light_background": 231.86999999999998,
+            "arrival_time_s": 0.119,
+            "pre_cough": {
+              "obscuration_mean": 0.0332313537500001,
+              "obscuration_std": 0.004408658915305304,
+              "summed_scattering_mean": 54.209875,
+              "summed_scattering_std": 8.140449387741137,
+              "cv_ppm_mean": 0.08241835534575123,
+              "cv_ppm_std": 0.03354499245597599
+            },
+            "post_cough": {
+              "obscuration_mean": 0.2737165450925012,
+              "obscuration_std": 0.003175021090884407,
+              "summed_scattering_mean": 179.28474999999997,
+              "summed_scattering_std": 310.1864590733088,
+              "cv_ppm_mean": 0.506035709381075,
+              "cv_ppm_std": 0.5956839405600872
+            },
+            "median_obscuration_percent": 1.0876770020000066,
+            "median_cv_ppm": 5.62260007858,
+            "scatter_average": {
+              "date_time": "2026-12-04T09:57:25.263200",
+              "lot": "Run no.",
+              "lot_value": 3,
+              "event": 3,
+              "nr_samples": 1000,
+              "trigger": 1,
+              "duration_s": 1,
+              "derived_parameters": {
+                "transmission_percent": {
+                  "value": 99.475402832,
+                  "std": 2.21169042587,
+                  "min": 88.2690124512,
+                  "max": 99.9823532104
+                },
+                "Dn(10)_um": {
+                  "value": 4.79018878937,
+                  "std": 18.3920288086,
+                  "min": 0.110498026013,
+                  "max": 75.840637207
+                },
+                "Dn(50)_um": {
+                  "value": 5.32952022552,
+                  "std": 25.8761730194,
+                  "min": 0.153458416462,
+                  "max": 80.7746582031
+                },
+                "Dn(90)_um": {
+                  "value": 6.67440271378,
+                  "std": 103.708358765,
+                  "min": 0.26746109128,
+                  "max": 343.656677246
+                },
+                "below_10um_percent": {
+                  "value": 97.2257766724,
+                  "std": 42.2245826721,
+                  "min": 0,
+                  "max": 99.9999160767
+                },
+                "D[4,3]_um": {
+                  "value": 397.336303711,
+                  "std": 118.110778809,
+                  "min": 92.6826934814,
+                  "max": 567.390380859
+                },
+                "D[3,2]_um": {
+                  "value": 195.422744751,
+                  "std": 108.451972961,
+                  "min": 5.10274171829,
+                  "max": 432.309356689
+                },
+                "cv_ppm": {
+                  "value": 2.88943934441,
+                  "std": 7.22079324722,
+                  "min": 0.0185976382345,
+                  "max": 96.3663406372
+                },
+                "span": {
+                  "value": 0.353542864323,
+                  "std": 1.52122497559,
+                  "min": 0.10904032737,
+                  "max": 5.77446269989
+                },
+                "residual_percent": {
+                  "value": 1.29446780682,
+                  "std": 0.765499413013,
+                  "min": 0.545025229454,
+                  "max": 4.67476844788
+                }
+              },
+              "nr_samples_percent": 100.0
+            }
+          },
+          "run4": {
+            "spraytec_csv": "spraytec_261204_100350_929400.csv",
+            "first_sample": "2026-12-04T10:03:50.929400",
+            "last_sample": "2026-12-04T10:03:51.928400",
+            "nr_samples": 1000,
+            "lot": "Run no.",
+            "lot_value": 4,
+            "event": 4,
+            "background_detectors": [
+              1,
+              36
+            ],
+            "detector_range": [
+              1,
+              36
+            ],
+            "min_transmission_percent": 94.1324615479,
+            "time_of_min_transmission_s": 0.181,
+            "max_cv_ppm": 63.6177406311,
+            "time_of_max_cv_s": 0.181,
+            "nr_samples_below_transmission_threshold": 118,
+            "nr_samples_above_light_background": 619,
+            "summed_light_background": 231.86999999999998,
+            "arrival_time_s": 0.12,
+            "pre_cough": {
+              "obscuration_mean": -0.053804206875000204,
+              "obscuration_std": 0.003072365790185129,
+              "summed_scattering_mean": 62.312125,
+              "summed_scattering_std": 8.397956104575387,
+              "cv_ppm_mean": 0.0,
+              "cv_ppm_std": 0.0
+            },
+            "post_cough": {
+              "obscuration_mean": 0.030399036410000413,
+              "obscuration_std": 0.007185082290968337,
+              "summed_scattering_mean": 483.45175,
+              "summed_scattering_std": 3.0629984390299643,
+              "cv_ppm_mean": 0.2903621338307625,
+              "cv_ppm_std": 0.06573824368870484
+            },
+            "median_obscuration_percent": 1.6430435181000007,
+            "median_cv_ppm": 8.625520706175,
+            "scatter_average": {
+              "date_time": "2026-12-04T10:03:51.928400",
+              "lot": "Run no.",
+              "lot_value": 4,
+              "event": 4,
+              "nr_samples": 892,
+              "trigger": 0,
+              "duration_s": 0.897000074387,
+              "derived_parameters": {
+                "transmission_percent": {
+                  "value": 99.6535568237,
+                  "std": 1.65412080288,
+                  "min": 94.1324615479,
+                  "max": 99.9993286133
+                },
+                "Dn(10)_um": {
+                  "value": 0.757376194,
+                  "std": 38.9344406128,
+                  "min": 0.109340049326,
+                  "max": 205.371612549
+                },
+                "Dn(50)_um": {
+                  "value": 1.00704979897,
+                  "std": 52.8057441711,
+                  "min": 0.145766198635,
+                  "max": 276.424041748
+                },
+                "Dn(90)_um": {
+                  "value": 1.58222079277,
+                  "std": 115.15789032,
+                  "min": 0.155259922147,
+                  "max": 418.887756348
+                },
+                "below_10um_percent": {
+                  "value": 99.6979598999,
+                  "std": 41.5598297119,
+                  "min": 0,
+                  "max": 99.9996185303
+                },
+                "D[4,3]_um": {
+                  "value": 352.743804932,
+                  "std": 88.9046096802,
+                  "min": 97.7667541504,
+                  "max": 567.02130127
+                },
+                "D[3,2]_um": {
+                  "value": 180.775222778,
+                  "std": 94.0269317627,
+                  "min": 12.8184404373,
+                  "max": 475.115264893
+                },
+                "cv_ppm": {
+                  "value": 1.67315340042,
+                  "std": 6.58178949356,
+                  "min": 0.000954949471634,
+                  "max": 63.6177406311
+                },
+                "span": {
+                  "value": 0.819070339203,
+                  "std": 1.53244912624,
+                  "min": 0.107964776456,
+                  "max": 17.9381713867
+                },
+                "residual_percent": {
+                  "value": 1.47749376297,
+                  "std": 0.804352164268,
+                  "min": 0.390760928392,
+                  "max": 4.60382843018
+                }
+              },
+              "nr_samples_percent": 89.2
+            }
+          },
+          "run5": {
+            "spraytec_csv": "spraytec_261204_101017_001200.csv",
+            "first_sample": "2026-12-04T10:10:17.001200",
+            "last_sample": "2026-12-04T10:10:18.000200",
+            "nr_samples": 1000,
+            "lot": "Run no.",
+            "lot_value": 5,
+            "event": 5,
+            "background_detectors": [
+              1,
+              36
+            ],
+            "detector_range": [
+              1,
+              36
+            ],
+            "min_transmission_percent": 79.7065429688,
+            "time_of_min_transmission_s": 0.195,
+            "max_cv_ppm": 270.334289551,
+            "time_of_max_cv_s": 0.195,
+            "nr_samples_below_transmission_threshold": 125,
+            "nr_samples_above_light_background": 579,
+            "summed_light_background": 231.86999999999998,
+            "arrival_time_s": 0.117,
+            "pre_cough": {
+              "obscuration_mean": 0.00943326949249972,
+              "obscuration_std": 0.0031999500643374074,
+              "summed_scattering_mean": 58.381499999999996,
+              "summed_scattering_std": 7.645890088799342,
+              "cv_ppm_mean": 0.021807674555752124,
+              "cv_ppm_std": 0.010160703130799203
+            },
+            "post_cough": {
+              "obscuration_mean": 0.2553900718737502,
+              "obscuration_std": 0.00602961685486022,
+              "summed_scattering_mean": 1000.29725,
+              "summed_scattering_std": 713.7317220391269,
+              "cv_ppm_mean": 1.6026225112377124,
+              "cv_ppm_std": 1.0378356722490856
+            },
+            "median_obscuration_percent": 1.0515441895000066,
+            "median_cv_ppm": 5.24060344696,
+            "scatter_average": {
+              "date_time": "2026-12-04T10:10:18.000200",
+              "lot": "Run no.",
+              "lot_value": 5,
+              "event": 5,
+              "nr_samples": 998,
+              "trigger": 1,
+              "duration_s": 1,
+              "derived_parameters": {
+                "transmission_percent": {
+                  "value": 99.5163116455,
+                  "std": 6.90343666077,
+                  "min": 79.7065429688,
+                  "max": 99.9995498657
+                },
+                "Dn(10)_um": {
+                  "value": 1.38044309616,
+                  "std": 87.1933517456,
+                  "min": 0.111117392778,
+                  "max": 242.08656311
+                },
+                "Dn(50)_um": {
+                  "value": 1.45845842361,
+                  "std": 109.8543396,
+                  "min": 0.154488921165,
+                  "max": 305.062774658
+                },
+                "Dn(90)_um": {
+                  "value": 1.5556845665,
+                  "std": 139.392654419,
+                  "min": 0.272497624159,
+                  "max": 390.612335205
+                },
+                "below_10um_percent": {
+                  "value": 99.9209518433,
+                  "std": 36.3474159241,
+                  "min": 0,
+                  "max": 99.9991073608
+                },
+                "D[4,3]_um": {
+                  "value": 364.004211426,
+                  "std": 102.282844543,
+                  "min": 99.192024231,
+                  "max": 529.529846191
+                },
+                "D[3,2]_um": {
+                  "value": 179.850234985,
+                  "std": 97.6661148071,
+                  "min": 10.924990654,
+                  "max": 427.377075195
+                },
+                "cv_ppm": {
+                  "value": 2.13071775436,
+                  "std": 13.6706800461,
+                  "min": 0.00106395897456,
+                  "max": 270.334289551
+                },
+                "span": {
+                  "value": 0.120155274868,
+                  "std": 1.70764231682,
+                  "min": 0.108285956085,
+                  "max": 5.53075218201
+                },
+                "residual_percent": {
+                  "value": 2.24264287949,
+                  "std": 0.89301854372,
+                  "min": 0.589177548885,
+                  "max": 5.20084476471
+                }
+              },
+              "nr_samples_percent": 99.8
+            }
+          }
+        }
       },
       "vertical_stage": {
         "name": "vertical_stage",
