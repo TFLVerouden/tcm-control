@@ -90,6 +90,8 @@ fan_off_during_experiment = true  # optional; default: true
 # Settings used in film mode.
 # Number of film pictures taken right after each other; film height and contact angle are averaged over them, with their spread as error.
 nr_film_images = 5  # optional; default: 5
+# Fill the tubes slowly ([film.priming]) until the camera sees liquid at the substrate, and count the layer infusion from that moment; false counts it from the start, with an unknown liquid level in the tubes.
+prime_until_detected = false  # optional; default: false
 
     [film.layer]
     # Film settling time in seconds.
@@ -102,6 +104,20 @@ nr_film_images = 5  # optional; default: 5
     # withdraw_volume_ml =  # prompted when required
     # Layer withdrawal rate in mL/min.
     # withdraw_rate_ml_min =  # prompted when required
+
+    [film.priming]
+    # Slow infusion rate in mL/min while filling the tubes until the camera sees liquid come out at the substrate; then the layer infusion starts.
+    # rate_ml_min =  # prompted when required
+    # Area [y_start, y_end, x_start, x_end] of the camera image watched for the liquid, around the place where it first comes out; end 0 means full extent, negative values count from the edge. [250, 0, 450, 850] since 14 December 2026.
+    # detection_roi =  # prompted when required
+    # Size in pixels of the Gaussian blur applied to the frames and the background before comparing them; must be odd.
+    blur_ksize = 5  # optional; default: 5
+    # Grey-level change (0-255) above which a pixel counts as changed.
+    pixel_threshold = 20  # optional; default: 20
+    # Fraction of the detection ROI that must change for the liquid to count as seen.
+    min_changed_fraction = 0.001  # optional; default: 0.001
+    # Number of frames in a row that must show the change.
+    consecutive_frames = 2  # optional; default: 2
 
     [film.clean_tubes]
     # Initial tube-cleaning infusion volume in mL.

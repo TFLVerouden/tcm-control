@@ -141,6 +141,39 @@ class SyringePump(PoFSerialDevice):
             log_info=log_info,
         )
 
+    def infused_volume_ml(self) -> float | None:
+        """Volume infused since the last clear (ivolume), in mL.
+
+        Replies left over from commands sent without reading are dropped
+        first. Returns None if the reply holds no volume.
+        """
+        self.ser.read_all()
+        response = self._sanitize_response_text(self._send("ivolume"))
+        # Replies look like "0.1234 ml" or "12.34 ul", possibly with a prompt
+        match = re.search(r"(\d+(?:\.\d+)?(?:[eE]-?\d+)?)\s*(ml|ul|nl|pl)",
+                          response, re.IGNORECASE)
+        if match is None:
+            return None
+        to_ml = {"ml": 1.0, "ul": 1e-3, "nl": 1e-6, "pl": 1e-9}
+        return float(match.group(1)) * to_ml[match.group(2).lower()]
+
+    def change_infusion(self, rate_ml_min: float, target_volume_ml: float) -> None:
+        """Change the rate and target volume of a running infusion.
+
+        The pump keeps running; the new rate takes over about 0.1 s after the
+        command (tested on 11 December 2026). The target counts from the first
+        irun, not from now. The rate is sent first, so it takes over as early
+        as possible. If the pump refuses either command, it is stopped and a
+        RuntimeError is raised.
+        """
+        for command in [f"{CMD_SET_IRATE} {self._format_rate(rate_ml_min)}",
+                        f"{CMD_SET_TVOLUME} {self._format_volume(target_volume_ml)}"]:
+            sentence, _ = self._decode_response(self._send(command))
+            if self._is_error_text(sentence):
+                self.stop()
+                raise RuntimeError(f"The pump refused {command!r} while infusing "
+                                   f"({sentence}); it has been stopped.")
+
     def _log_info(self, msg: str) -> None:
         print(msg)
 

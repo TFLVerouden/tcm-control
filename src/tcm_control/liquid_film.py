@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
@@ -10,15 +11,20 @@ from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
+import tifffile
+from matplotlib import rcParams
+from matplotlib.figure import Figure
 from PIL import Image, ImageDraw, ImageFont
 from skimage.filters import threshold_otsu
 
 from tcm_control import logger
+from tcm_control.camera_window import to_uint8
 from tcm_control.devices.camera import Camera, resolve_roi, validate_roi
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_control.initialise_config import CameraInputs
 from tcm_utils.io_utils import wait_with_progress
+from tcm_utils.plot_style import add_zoom_inset, set_grid, use_tcm_poster_style
 from tcm_utils.time_utils import timestamp_str
 
 if TYPE_CHECKING:
@@ -95,6 +101,218 @@ def draw_film_rois(image: np.ndarray, contact_roi: tuple[int, int, int, int] | N
 # Film creation
 # ------------------------------------------------------------------------------
 
+# Time to measure the camera noise before priming starts, in seconds
+PRIMING_BASELINE_S = 1.0
+# How often the infused volume is read during the layer infusion, in seconds;
+# each reading holds up the camera loop for about 0.2 s
+PRIMING_VOLUME_POLL_S = 0.5
+# Detection ROI outline in the preview (BGR, orange as the edge ROI)
+PRIMING_ROI_COLOUR = (0, 165, 255)
+
+
+def prime_and_infuse(
+    pump: SyringePump,
+    camera: Camera,
+    tcm: CoughMachine,
+    priming: dict,
+    infuse_volume_ml: float,
+    infuse_rate_ml_min: float,
+    *,
+    run_dir: Path | None = None,
+    preview: LayerPreview | None = None,
+    brightness: float = DEFAULT_LED_BRIGHTNESS,
+) -> dict:
+    """Fill the tubes slowly until the camera sees liquid, then infuse the layer.
+
+    The pump infuses at priming["rate_ml_min"] while the camera compares each
+    frame with a background taken just before. Once enough of the detection ROI
+    has changed (min_changed_fraction, in consecutive_frames frames in a row),
+    the pump switches to infuse_rate_ml_min without stopping, with a target of
+    infuse_volume_ml more than it has infused so far. Priming stops with an
+    error if nothing is seen within infuse_volume_ml.
+
+    priming holds the [film.priming] settings. With a run_dir, the changed
+    fraction over time is saved as tcm/priming_changed_fraction.csv and
+    priming_changed_fraction.pdf, and the detection frame as
+    camera/priming_detection_frame.tif. Returns the timings and volumes, for
+    the run metadata.
+    """
+    # ------------------------------------------------------------------
+    # 1. Background of the empty channel, with the light on
+    # ------------------------------------------------------------------
+    tcm.set_light(brightness)
+    background = to_uint8(camera.capture_frame())
+    y0, y1, x0, x1 = resolve_roi(priming["detection_roi"], *background.shape[:2])
+    ksize = (priming["blur_ksize"], priming["blur_ksize"])
+    background_blur = cv2.GaussianBlur(background[y0:y1, x0:x1], ksize, 0)
+    limit = priming["min_changed_fraction"]
+
+    # Rows of (time since priming started, changed fraction, phase)
+    log: list[tuple[float, float, str]] = []
+
+    # Grab one frame and compare its detection ROI with the background
+    def grab() -> tuple[np.ndarray, np.ndarray, float]:
+        frame = camera.capture_frame()
+        blurred = cv2.GaussianBlur(to_uint8(frame)[y0:y1, x0:x1], ksize, 0)
+        changed = cv2.absdiff(blurred, background_blur) > priming["pixel_threshold"]
+        return frame, changed, float(np.count_nonzero(changed) / changed.size)
+
+    # Show a priming frame in the preview: changed pixels in red, ROI outlined
+    def show(frame: np.ndarray, changed: np.ndarray, fraction: float) -> None:
+        if preview is None or not preview.active:
+            return
+        display = cv2.cvtColor(to_uint8(frame), cv2.COLOR_GRAY2BGR)
+        display[y0:y1, x0:x1][changed] = (0, 0, 255)
+        cv2.rectangle(display, (x0, y0), (x1 - 1, y1 - 1), PRIMING_ROI_COLOUR, 1)
+        preview.show(display, frame, f"priming  changed pixels {fraction:.3%} "
+                     f"(limit {limit:.3%})")
+
+    # ------------------------------------------------------------------
+    # 2. Measure the camera noise while nothing moves
+    # ------------------------------------------------------------------
+    if preview is not None:
+        preview.set_phase("priming")
+    start = time.perf_counter()
+    while time.perf_counter() - start < PRIMING_BASELINE_S:
+        frame, changed, fraction = grab()
+        log.append((time.perf_counter() - start - PRIMING_BASELINE_S, fraction, "baseline"))
+        show(frame, changed, fraction)
+    baseline_max = max(row[1] for row in log)
+    if baseline_max >= limit:
+        raise RuntimeError(
+            f"Up to {baseline_max:.3%} of the detection ROI changed before priming "
+            f"started (limit {limit:.3%}). Check the light, or raise [film.priming] "
+            "pixel_threshold or min_changed_fraction.")
+
+    # ------------------------------------------------------------------
+    # 3. Prime slowly until enough frames in a row show the liquid
+    # ------------------------------------------------------------------
+    # The pump's own target stops it if the liquid is never seen
+    priming_rate = priming["rate_ml_min"]
+    print(f"Priming at {priming_rate:g} mL/min until the liquid is seen "
+          f"(at most {infuse_volume_ml:g} mL)...")
+    if not pump.infuse(infuse_volume_ml, priming_rate, wait_for_completion=False,
+                       log_info=False):
+        raise RuntimeError("Priming aborted: the pump did not start infusing.")
+    t_start = time.perf_counter()
+    timeout_s = infuse_volume_ml / priming_rate * 60 + 5
+    nr_in_a_row = 0
+    while nr_in_a_row < priming["consecutive_frames"]:
+        frame, changed, fraction = grab()
+        t = time.perf_counter() - t_start
+        log.append((t, fraction, "priming"))
+        show(frame, changed, fraction)
+        nr_in_a_row = nr_in_a_row + 1 if fraction >= limit else 0
+        if t > timeout_s:
+            pump.stop()
+            raise RuntimeError(
+                f"No liquid seen after priming {infuse_volume_ml:g} mL. Check "
+                "[film.priming] detection_roi and the tubes.")
+    t_seen = t
+    detection_frame = frame
+
+    # ------------------------------------------------------------------
+    # 4. Switch to the layer infusion without stopping the pump
+    # ------------------------------------------------------------------
+    # Ask how much is infused so far and add what the slow rate added while
+    # the pump answered; the new target counts from the first irun
+    t_query = time.perf_counter() - t_start
+    volume_query_ml = pump.infused_volume_ml()
+    if volume_query_ml is None:
+        pump.stop()
+        raise RuntimeError("Could not read the infused volume when the liquid was "
+                           "seen; the pump has been stopped.")
+    t_switch = time.perf_counter() - t_start
+    volume_switch_ml = volume_query_ml + priming_rate / 60 * (t_switch - t_query)
+    target_ml = volume_switch_ml + infuse_volume_ml
+    pump.change_infusion(infuse_rate_ml_min, target_ml)
+    print(f"Liquid seen after {t_seen:.1f} s at {volume_switch_ml * 1000:.1f} uL; "
+          f"infusing {infuse_volume_ml:g} mL at {infuse_rate_ml_min:g} mL/min "
+          "to create fluid layer")
+
+    # ------------------------------------------------------------------
+    # 5. Keep logging until the pump reaches its new target
+    # ------------------------------------------------------------------
+    if preview is not None:
+        preview.set_phase("infusion")
+    timeout_s = infuse_volume_ml / infuse_rate_ml_min * 60 + 10
+    t_wait = time.perf_counter()
+    last_poll = 0.0
+    while True:
+        frame, changed, fraction = grab()
+        log.append((time.perf_counter() - t_start, fraction, "layer infusion"))
+        if preview is not None:
+            preview.update(frame)
+        if time.perf_counter() - last_poll >= PRIMING_VOLUME_POLL_S:
+            last_poll = time.perf_counter()
+            volume_ml = pump.infused_volume_ml()
+            if volume_ml is not None and volume_ml >= target_ml - 0.001:
+                break
+        if time.perf_counter() - t_wait > timeout_s:
+            pump.stop()
+            raise RuntimeError(
+                f"The pump did not reach {target_ml:.3f} mL in time; it has been "
+                "stopped. Check the pump and the syringe.")
+    # Without a preview the light is only needed for the snapshots
+    if preview is None or not preview.active:
+        tcm.set_light(0)
+
+    # ------------------------------------------------------------------
+    # 6. Results, and the files in the run folder
+    # ------------------------------------------------------------------
+    times = np.array([row[0] for row in log])
+    fractions = np.array([row[1] for row in log])
+    phases = np.array([row[2] for row in log])
+    priming_times = times[phases == "priming"]
+    result = {
+        "time_to_detection_s": t_seen,
+        "volume_at_switch_ml": volume_switch_ml,
+        "layer_target_volume_ml": target_ml,
+        "baseline_max_changed_fraction": baseline_max,
+        "changed_fraction_at_detection": float(fractions[phases == "priming"][-1]),
+        "median_frame_interval_ms": float(np.median(np.diff(priming_times)) * 1000)
+        if priming_times.size > 1 else None,
+    }
+    if run_dir is None:
+        return result
+
+    # The changed fraction per frame, with the data files in tcm/
+    tcm_dir = run_dir / logger.TCM_SUBDIR
+    tcm_dir.mkdir(parents=True, exist_ok=True)
+    with open(tcm_dir / "priming_changed_fraction.csv", "w", encoding="utf-8") as file:
+        file.write("time_s,changed_fraction,phase\n")
+        for t, value, phase in log:
+            file.write(f"{t:.4f},{value:.6f},{phase}\n")
+
+    # The frame in which the liquid was seen, with the other camera images
+    camera_dir = camera.output_dir if camera.output_dir is not None else run_dir / "camera"
+    camera_dir.mkdir(parents=True, exist_ok=True)
+    tifffile.imwrite(camera_dir / "priming_detection_frame.tif", detection_frame)
+
+    # Plot of the changed fraction, with an inset zoomed in on the detection.
+    # A Figure without pyplot, so no window objects are left behind
+    use_tcm_poster_style()
+    fig = Figure()
+    ax = fig.subplots()
+    # Lines as thin as the axes frame
+    linewidth = rcParams["axes.linewidth"]
+    for phase in ["baseline", "priming", "layer infusion"]:
+        ax.plot(times[phases == phase], fractions[phases == phase] * 100,
+                linewidth=linewidth, label=phase)
+    ax.axhline(limit * 100, color="grey", linestyle="--", linewidth=linewidth,
+               label="detection limit")
+    ax.axvline(t_seen, color="black", linestyle=":", linewidth=linewidth,
+               label="liquid seen")
+    ax.set_xlabel("Time since priming started (s)")
+    ax.set_ylabel("Changed pixels (%)")
+    set_grid(ax)
+    ax.legend(loc="upper left")
+    add_zoom_inset(ax, (t_seen - 3, t_seen + 1.5), (0, 3 * limit * 100),
+                   bounds=(0.12, 0.2, 0.4, 0.36))
+    fig.savefig(run_dir / "priming_changed_fraction.pdf", bbox_inches="tight")
+    return result
+
+
 def make_liquid_film(
     pump: SyringePump,
     camera: Camera,
@@ -109,8 +327,16 @@ def make_liquid_film(
     save_snapshots: bool = True,
     preview: LayerPreview | None = None,
     brightness: float = DEFAULT_LED_BRIGHTNESS,
-) -> None:
-    """Infuse, settle and withdraw, saving a snapshot after each step."""
+    priming: dict | None = None,
+    run_dir: Path | None = None,
+) -> dict | None:
+    """Infuse, settle and withdraw, saving a snapshot after each step.
+
+    With priming (the [film.priming] settings), the tubes are first filled
+    slowly until the camera sees liquid, and infuse_volume_ml counts from that
+    moment (see prime_and_infuse, which saves its files in run_dir). Returns
+    the priming result for the run metadata, or None without priming.
+    """
     from tcm_control.imaging import take_snapshot, wait_with_preview
 
     update = preview.update if preview is not None else None
@@ -124,17 +350,23 @@ def make_liquid_film(
                 leave_light_on=preview is not None and preview.active,
             )
 
-    # Infuse
-    print(
-        f"Infusing {infuse_volume_ml} mL at {infuse_rate_ml_min} mL/min to create fluid layer")
-    if preview is not None:
-        preview.set_phase("infusion")
-    if not pump.infuse(
-        volume_ml=infuse_volume_ml,
-        rate_ml_min=infuse_rate_ml_min,
-        update=update,
-    ):
-        raise RuntimeError("Layer creation aborted: infusion failed.")
+    # Infuse: counted from the start, or from the moment liquid is seen
+    priming_result = None
+    if priming is None:
+        print(
+            f"Infusing {infuse_volume_ml} mL at {infuse_rate_ml_min} mL/min to create fluid layer")
+        if preview is not None:
+            preview.set_phase("infusion")
+        if not pump.infuse(
+            volume_ml=infuse_volume_ml,
+            rate_ml_min=infuse_rate_ml_min,
+            update=update,
+        ):
+            raise RuntimeError("Layer creation aborted: infusion failed.")
+    else:
+        priming_result = prime_and_infuse(
+            pump, camera, tcm, priming, infuse_volume_ml, infuse_rate_ml_min,
+            run_dir=run_dir, preview=preview, brightness=brightness)
     snapshot("infusion")
 
     # Wait for layer to settle
@@ -170,6 +402,7 @@ def make_liquid_film(
                            )
     else:
         wait_with_preview(settling_time_s, preview)
+    return priming_result
 
 
 # ------------------------------------------------------------------------------

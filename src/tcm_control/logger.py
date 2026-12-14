@@ -391,6 +391,7 @@ def build_run_metadata(
     film_tubes_cleaned: bool | None = None,
     piv_nebuliser_flushed: bool | None = None,
     channel_cleaning: Sequence[Mapping[str, Any]] = (),
+    film_priming: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Combine the complete resolved configuration with runtime-only facts."""
     return {
@@ -412,6 +413,8 @@ def build_run_metadata(
             },
             # One entry per channel cleaning in film and PIV runs
             "channel_cleaning": list(channel_cleaning),
+            # One entry per film run with [film] prime_until_detected
+            "film_priming": list(film_priming),
             "processing": {
                 # The detection settings are in configuration.film.detection
                 "film_height": {

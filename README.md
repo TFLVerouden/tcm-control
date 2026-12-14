@@ -116,14 +116,17 @@ experiment_dir/
 |-- run1/
 |   |-- pressure_and_valve_in_time.pdf
 |   |-- electronics_timing.pdf
+|   |-- priming_changed_fraction.pdf (film mode with priming)
 |   |-- ops_counts_in_time.pdf     (OPS)
 |   |-- size_distributions.pdf     (OPS, with the Spraytec when recorded)
 |   |-- camera/                    (camera images, film and PIV modes)
+|   |   |-- priming_detection_frame.tif (film mode with priming)
 |   |   `-- snapshots/             (Save snapshot in a camera window)
 |   |-- tcm/
 |   |   |-- log1_YYMMDD_HHMMSS.csv
 |   |   |-- temperature_humidity.csv
-|   |   `-- film_measurement.csv   (film mode)
+|   |   |-- film_measurement.csv   (film mode)
+|   |   `-- priming_changed_fraction.csv (film mode with priming)
 |   `-- ops/                       (OPS)
 |       |-- ops<N>.csv
 |       `-- ops<N>_accumulated.pdf
@@ -170,6 +173,34 @@ used by the run are not reported as active; cleaning settling parameters appear
 after cleaning has been attempted. Configured values remain in `configuration`.
 For direct device use, `read_temperature_humidity(save_csv=path)` saves the
 reading in the same CSV format; omit `save_csv` to read without saving.
+
+The liquid level in the tubes to the substrate is unknown, so a layer
+infusion counted from the start puts a varying volume on the substrate. With
+`[film] prime_until_detected = true`, the tubes are first filled slowly at
+`[film.priming] rate_ml_min` (0.25 mL/min) while the camera watches
+`detection_roi`, the area around the place where the liquid first comes out
+(`[250, 0, 450, 850]` since 14 December 2026). Each frame is compared with a
+background taken just before: both are blurred (`blur_ksize`, default 5) and a
+pixel counts as changed when its grey level differs by more than
+`pixel_threshold` (default 20). Before the pump starts, the camera noise is
+measured for 1 s; if it already reaches the limit, the run stops with an error.
+The liquid counts as seen when at least `min_changed_fraction` of the ROI
+(default 0.001, so 0.1 %) changed in `consecutive_frames` frames in a row
+(default 2). The pump then switches to `[film.layer] infuse_rate_ml_min`
+without stopping, with a target of `infuse_volume_ml` more than it has infused
+so far, so the layer infusion counts from the moment the liquid was seen. The
+rest of the layer (settling, withdrawal) is unchanged. If nothing is seen
+within `infuse_volume_ml`, priming stops with an error. Each run saves the
+changed fraction per frame (`tcm/priming_changed_fraction.csv`), its plot with
+an inset zoomed in on the detection (`priming_changed_fraction.pdf`), and the
+frame in which the liquid was seen (`camera/priming_detection_frame.tif`).
+`metadata.json` has one entry per run under `runtime.film_priming`: the `run`,
+`time_to_detection_s`, `volume_at_switch_ml` (infused until the switch),
+`layer_target_volume_ml`, `baseline_max_changed_fraction`,
+`changed_fraction_at_detection` and `median_frame_interval_ms`. With priming,
+withdrawing 3.55 mL after 4.5 mL gave 1.32 mm films and 3.75 mL gave 1.10 mm
+(14 December 2026). `scripts/tests/test_camera_triggered_infusion.py` holds the
+tests behind this method.
 
 Film and PIV runs also contain OPS data when OPS recording is enabled. Both
 contain camera images of the empty channel, after the cough and after cleaning
@@ -839,6 +870,9 @@ experiments, but also run logs (`.csv`) saved there by separate scripts such as
 `scripts/upload_flow_curve.py`; the prompt shows how many `.csv` files there are.
 After an aborted experiment, the next completed one asks. To clean up without an
 experiment, run `python -m tcm_control.post_processing.temporary_files`.
+With priming, the window first shows the "priming" phase: the detection ROI
+outlined in orange, the changed pixels in red and the changed fraction below
+the image; after the switch it continues as the normal layer preview.
 Live thickness and contact angle use the background plate and camera scale;
 they are provisional and may be unavailable or inaccurate while the contour
 is forming. Preview frames are only saved as snapshots. A desktop display is required.

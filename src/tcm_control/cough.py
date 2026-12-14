@@ -442,6 +442,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         # automatic cleaning check; each cleaning's outcome goes to metadata
         previous_cleaned_image_path: Optional[Path] = None
         channel_cleaning: list[dict] = []
+        # One entry per film run with priming: when and at what volume the
+        # liquid was seen
+        film_priming: list[dict] = []
 
         # Protocols for each mode
         match experiment_mode:
@@ -607,7 +610,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         brightness=camera_inputs["led_brightness"],
                     ) as preview:
                         try:
-                            make_liquid_film(
+                            # With priming, the infusion counts from the moment
+                            # the camera sees liquid at the substrate
+                            priming_result = make_liquid_film(
                                 pump, camera, tcm,
                                 infuse_volume_ml=layer_inputs["infuse_volume_ml"],
                                 infuse_rate_ml_min=layer_inputs["infuse_rate_ml_min"],
@@ -616,6 +621,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 settling_time_s=layer_inputs["film_settling_time_s"],
                                 preview=preview,
                                 brightness=camera_inputs["led_brightness"],
+                                priming=(config["film"]["priming"]
+                                         if config["film"]["prime_until_detected"] else None),
+                                run_dir=run_dir,
                             )
                         except BaseException:
                             try:
@@ -624,6 +632,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                 print(
                                     f"Warning: Failed to stop syringe pump: {exc}")
                             raise
+                    if priming_result is not None:
+                        film_priming.append(
+                            {"run": "test" if is_test_run else run_idx + 1, **priming_result})
 
                     # Take a burst of pictures of the layer right after each
                     # other, keeping the light on in between
@@ -1067,6 +1078,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 film_tubes_cleaned=film_tubes_cleaned,
                 piv_nebuliser_flushed=piv_nebuliser_flushed,
                 channel_cleaning=channel_cleaning,
+                film_priming=film_priming,
             )
             # Persist full run metadata snapshot.
             logger.write_run_metadata(

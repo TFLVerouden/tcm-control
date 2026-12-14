@@ -7,6 +7,8 @@ import math
 import time
 import tomllib
 
+import numpy as np
+
 from tcm_control.camera_window import CameraWindow, to_uint8
 from tcm_control.devices.camera import Camera
 from tcm_control.devices.cough_machine import CoughMachine
@@ -94,10 +96,19 @@ class LayerPreview:
         if self.active:
             self.window.root.title(f"{self.TITLE} - {phase}")
 
-    def update(self) -> None:
+    def show(self, display: np.ndarray, frame: np.ndarray, status: str) -> None:
+        """Show an image made elsewhere (like the priming view) in the window."""
         if not self.active:
             return
-        frame = self.camera.capture_frame()
+        self.window.show(display, frame, status)
+        self.window.process_events()
+
+    def update(self, frame: np.ndarray | None = None) -> None:
+        """Show and measure a frame; a new one is captured if none is given."""
+        if not self.active:
+            return
+        if frame is None:
+            frame = self.camera.capture_frame()
         image = to_uint8(frame)
         if image.ndim != 2:
             raise ValueError(f"Unsupported preview frame shape: {frame.shape}")

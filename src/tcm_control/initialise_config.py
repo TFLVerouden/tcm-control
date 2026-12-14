@@ -316,6 +316,39 @@ class CleanTubes(Settings):
         "Number of tube-cleaning repetitions.", default=0)
 
 
+class Priming(Settings):
+    rate_ml_min: Positive | None = setting(
+        "Slow infusion rate in mL/min while filling the tubes until the camera sees liquid "
+        "come out at the substrate; then the layer infusion starts.", required_for="priming")
+    detection_roi: tuple[int, int, int, int] | None = setting(
+        "Area [y_start, y_end, x_start, x_end] of the camera image watched for the liquid, "
+        "around the place where it first comes out; end 0 means full extent, negative "
+        "values count from the edge. [250, 0, 450, 850] since 14 December 2026.",
+        required_for="priming")
+    blur_ksize: Annotated[int, Field(ge=1)] = setting(
+        "Size in pixels of the Gaussian blur applied to the frames and the background "
+        "before comparing them; must be odd.", default=5)
+    pixel_threshold: Annotated[int, Field(ge=0, le=255)] = setting(
+        "Grey-level change (0-255) above which a pixel counts as changed.", default=20)
+    min_changed_fraction: Annotated[float, Field(gt=0, le=1)] = setting(
+        "Fraction of the detection ROI that must change for the liquid to count as seen.",
+        default=0.001)
+    consecutive_frames: Annotated[int, Field(ge=1)] = setting(
+        "Number of frames in a row that must show the change.", default=2)
+
+    @field_validator("detection_roi", mode="before")
+    @classmethod
+    def check_detection_roi(cls, value: object) -> tuple[int, int, int, int] | None:
+        return None if value is None else validate_roi(value)
+
+    @field_validator("blur_ksize")
+    @classmethod
+    def check_blur_ksize(cls, value: int) -> int:
+        if value % 2 == 0:
+            raise ValueError("blur_ksize must be odd (for example 5).")
+        return value
+
+
 class FilmDetection(Settings):
     film_side: Literal["left", "right"] = setting(
         "Side of the camera image the film is on; the contact point is on the other side. "
@@ -357,7 +390,12 @@ class Film(Settings):
     nr_film_images: Annotated[int, Field(ge=1)] = setting(
         "Number of film pictures taken right after each other; film height and "
         "contact angle are averaged over them, with their spread as error.", default=5)
+    prime_until_detected: StrictBool = setting(
+        "Fill the tubes slowly ([film.priming]) until the camera sees liquid at the substrate, "
+        "and count the layer infusion from that moment; false counts it from the start, "
+        "with an unknown liquid level in the tubes.", default=False)
     layer: Layer = Field(default_factory=Layer)
+    priming: Priming = Field(default_factory=Priming)
     clean_tubes: CleanTubes = Field(default_factory=CleanTubes)
     detection: FilmDetection = Field(
         default_factory=FilmDetection,
@@ -552,6 +590,12 @@ def _prompt_required(model: Settings, contexts: set[str], prefix: str = "") -> N
             if name == "bin_boundaries_um":
                 candidate = [item.strip()
                              for item in text.strip("[]").split(",")]
+            elif name == "detection_roi":
+                try:
+                    candidate = [int(item) for item in text.strip("[]").split(",")]
+                except ValueError:
+                    print("Type four whole numbers, for example 250, 0, 450, 850")
+                    continue
             try:
                 updated = type(model).model_validate(
                     {**model.model_dump(), name: candidate})
@@ -630,6 +674,8 @@ def load_experiment_config(config_path: Path | str | None = None) -> dict[str, A
     contexts = {"always"}
     if config.experiment.mode == "film":
         contexts.add("film")
+        if config.film.prime_until_detected:
+            contexts.add("priming")
     # OPS and Spraytec can be enabled in every mode
     if config.devices.ops.enabled:
         contexts.add("ops")

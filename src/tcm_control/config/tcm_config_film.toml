@@ -47,12 +47,20 @@ fan_off_during_experiment = true
         drying_valve_current_ma = 13.0  
 
 [film]
+prime_until_detected = true
+
     [film.layer]
     film_settling_time_s = 30
     infuse_volume_ml = 4.50
     infuse_rate_ml_min = 20 
-    withdraw_volume_ml = 3.55 
+    # With priming: 3.55 gave 1.32 mm, 3.75 gave 1.10 mm (14 December 2026);
+    # 3.85 is interpolated for 1.0 mm
+    withdraw_volume_ml = 3.85 
     withdraw_rate_ml_min = 5 
+
+    [film.priming]
+    rate_ml_min = 0.25
+    detection_roi = [250, 0, 450, 850]
 
     [film.clean_tubes]
     volume_ml_layer = 3
