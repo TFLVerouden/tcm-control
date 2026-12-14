@@ -9,14 +9,14 @@ from tcm_control.clean_channel import clean_channel
 PRESSURE_BAR = 4
 OPEN_DURATION_S = 5
 DRYING_PRESSURE_BAR = 2
-DRYING_DURATION_S = 30
+DRYING_DURATION_S = 0
 DRYING_VALVE_CURRENT_MA = 13
-REPETITIONS = 3
+REPETITIONS = 1
 # Cleaning nozzle ("Henry") at the front: opens LEAD_S before the main valves
 # and closes CLOSE_BEFORE_END_S before them
 CLEANING_NOZZLE_ENABLED = True
-CLEANING_NOZZLE_LEAD_S = 0.0
-CLEANING_NOZZLE_CLOSE_BEFORE_END_S = 0.5
+CLEANING_NOZZLE_LEAD_S = 1.0
+CLEANING_NOZZLE_CLOSE_BEFORE_END_S = 2
 USE_CAMERA = True
 
 if __name__ == "__main__":

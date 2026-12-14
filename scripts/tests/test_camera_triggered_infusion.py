@@ -67,7 +67,7 @@ from tcm_utils.video_maker import make_video
 
 # Which test to run: "camera_speed", "pump_response", "detect_and_stop", "film",
 # "rate_switch"
-TEST = "rate_switch"
+TEST = "film"
 
 # Folder for the results; None opens a folder picker
 OUTPUT_DIR = "C:\\Data\\Tests\\261210_camera_triggered_infusion"
@@ -104,16 +104,16 @@ PUMP_POLL_DELAY_S = 0.1
 # (not after the last run)
 NR_RUNS = 3
 # Cleaning between runs (same as scripts/run_cleaning_routine.py)
-CLEAN_BURST_PRESSURE_BAR = 4
-CLEAN_BURST_DURATION_S = 5
+CLEAN_BURST_PRESSURE_BAR = 5
+CLEAN_BURST_DURATION_S = 2.5
 CLEAN_BURST_REPETITIONS = 3
-CLEAN_DRYING_PRESSURE_BAR = 2
+CLEAN_DRYING_PRESSURE_BAR = 2.5
 CLEAN_DRYING_DURATION_S = 30
 CLEAN_DRYING_VALVE_CURRENT_MA = 13
 # Cleaning nozzle ("Henry") at the front: opens LEAD_S before the main valves
 # and closes CLOSE_BEFORE_END_S before them
 CLEAN_NOZZLE_ENABLED = True
-CLEAN_NOZZLE_LEAD_S = 0.0
+CLEAN_NOZZLE_LEAD_S = 1.0
 CLEAN_NOZZLE_CLOSE_BEFORE_END_S = 0.5
 # The cleaned channel is compared with the run's background (the empty channel
 # before the infusion), using the config's auto-approve settings; if it differs
@@ -121,9 +121,9 @@ CLEAN_NOZZLE_CLOSE_BEFORE_END_S = 0.5
 CLEANING = CleanChannel().model_dump()
 
 # Tests 3 and 4: slow "priming" infusion until the liquid is seen
-PRIME_RATE_ML_MIN = 1.0
+PRIME_RATE_ML_MIN = 0.25
 # The pump stops by itself at this volume if nothing is seen
-PRIME_MAX_VOLUME_ML = 3.0
+PRIME_MAX_VOLUME_ML = 1.0
 # Part of the camera image (after the camera ROI) to watch: (y_start, y_end,
 # x_start, x_end); an end of 0 means the full extent, negative values count
 # from the far edge, as for the other ROIs
@@ -634,7 +634,8 @@ if __name__ == "__main__":
                               f"{WITHDRAW_RATE_ML_MIN:g} mL/min")
                         if not pump.withdraw(volume_ml=WITHDRAW_VOLUME_ML,
                                              rate_ml_min=WITHDRAW_RATE_ML_MIN):
-                            raise RuntimeError("Layer creation aborted: withdrawal failed.")
+                            raise RuntimeError(
+                                "Layer creation aborted: withdrawal failed.")
                         take_snapshot(camera, tcm, filename="film_after_withdrawal",
                                       brightness=brightness)
                         wait_with_progress(FILM_SETTLING_TIME_S,
