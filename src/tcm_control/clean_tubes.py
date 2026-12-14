@@ -5,7 +5,6 @@ from typing import Any
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_control.clean_channel import clean_channel
-from tcm_utils.io_utils import wait_for_enter
 
 
 def clean_tubes(
@@ -37,12 +36,7 @@ def clean_tubes(
             raise ValueError(
                 "Repetition volume and rate are required when cleaning repetitions are enabled.")
 
-        required_volume_ml = max(
-            volume_ml_layer, volume_ml_repetition or 0)
-        wait_for_enter(
-            "Press ENTER to confirm the syringe is filled with > "
-            f"{required_volume_ml} mL or press Ctrl+C to cancel..."
-        )
+        # The syringe content is checked once for the whole experiment in cough.py
         print(
             f"Started cleaning procedure by creating a liquid film")
         pump.infuse(

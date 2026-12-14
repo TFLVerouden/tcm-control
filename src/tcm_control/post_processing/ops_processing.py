@@ -22,6 +22,7 @@ from matplotlib.ticker import (FixedLocator, FixedFormatter, FuncFormatter, LogL
 from matplotlib.markers import TICKUP
 from matplotlib.colors import to_rgb
 from matplotlib.lines import Line2D
+from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.patches import Patch
 from natsort import natsorted
 
@@ -122,7 +123,13 @@ def center_title_over_axes(ax, ax_over) -> None:
     is final (the title keeps its usual distance above ``ax``)."""
     left, right = ax.get_position(), ax_over.get_position()
     middle = (left.x0 + right.x1) / 2
-    ax.title.set_x((middle - left.x0) / left.width)
+    x = (middle - left.x0) / left.width
+    ax.title.set_x(x)
+    # A subtitle from set_title_with_subtitle (a box at the top centre of ax)
+    # moves along
+    for artist in ax.artists:
+        if isinstance(artist, AnnotationBbox) and tuple(artist.xy) == (0.5, 1):
+            artist.xy = (x, 1)
 
 
 def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
@@ -703,9 +710,11 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
     axes.
 
     Each run is a transparent area in the colour of its OPS, with the median per
-    bin of the runs of each OPS as a line. The counts are summed over each run's
-    ``ops<N>.csv`` and not normalised. Test runs (a folder with "test" in its
-    name) are left out, as in ``size_distributions_all_runs.pdf``.
+    bin of the runs of each OPS as a line. The particles above the last bin edge
+    are shown the same way in a thin panel on the right, one bar per OPS, on the
+    same y-axis. The counts are summed over each run's ``ops<N>.csv`` and not
+    normalised. Test runs (a folder with "test" in its name) are left out, as in
+    ``size_distributions_all_runs.pdf``.
     """
     experiment_dir = Path(experiment_dir)
 
@@ -717,28 +726,37 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
     edges = np.array(
         metadata["configuration"]["devices"]["ops"]["bin_boundaries_um"], dtype=float)
     counts_per_ops: dict[str, list[np.ndarray]] = {}
+    # The particles above the last bin edge, per run, per OPS unit
+    oversize_per_ops: dict[str, list[float]] = {}
     for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
         if "test" in ops_dir.parent.name:
             continue
         # Only the ops<N>.csv files, not other CSVs in the folder
         for ops_csv in natsorted(ops_dir.glob("ops*.csv")):
             if re.fullmatch(r"ops\d+", ops_csv.stem):
-                counts, _, _ = read_bin_counts(ops_csv)
+                counts, oversize, _ = read_bin_counts(ops_csv)
                 counts_per_ops.setdefault(ops_csv.stem, []).append(counts)
+                oversize_per_ops.setdefault(ops_csv.stem, []).append(oversize)
     if not counts_per_ops:
         print(f"No OPS data in the run folders of {experiment_dir}.")
         return None
 
     # ------------------------------------------------------------------
-    # 2. Runs as transparent areas and the median per bin as a line, per OPS
+    # 2. Left: runs as transparent areas and the median per bin as a line,
+    #    per OPS
     # ------------------------------------------------------------------
     use_tcm_poster_style()
-    fig, ax = plt.subplots()
+    # Wider than usual by the side panel, so the two-column legend still fits
+    width, height = plt.rcParams["figure.figsize"]
+    fig, (ax, ax_over) = plt.subplots(
+        1, 2, sharey=True, figsize=(width * 14 / 12, height),
+        gridspec_kw={"width_ratios": [12, 2]})
     # Set the log scale first, so the filled areas reach down to the axis. From
     # one power of ten to another: from 0.1, so a single count still shows as a
     # bar, to two decades above the power of ten at or above the highest bin
     # (room for the two-row legend)
-    highest = max(np.max(runs) for runs in counts_per_ops.values())
+    highest = max(max(np.max(runs) for runs in counts_per_ops.values()),
+                  max(max(runs) for runs in oversize_per_ops.values()))
     ax.set_yscale("log")
     ax.set_ylim(0.1, LOG_LEGEND_HEADROOM ** 2 * decade_above(max(highest, 1)))
     handles = []
@@ -756,12 +774,33 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
     style_diameter_axis(ax, list(edges))
     ax.set_xlabel("Droplet diameter (µm)")
     ax.set_ylabel("Counts per bin")
+    # Title above the left subplot, centred over both after the layout (below)
     set_title_with_subtitle(ax, "OPS size distributions, all runs",
                             "Counts summed over each run, not normalised")
     ax.legend(handles=handles, loc="upper right", ncol=len(counts_per_ops))
     raise_axis_frame(ax)
+
+    # ------------------------------------------------------------------
+    # 3. Right: the particles above the last bin edge in the same way, one
+    #    bar per OPS, on the same y-axis (without ticks)
+    # ------------------------------------------------------------------
+    bar_edges = np.linspace(0.1, 0.9, len(oversize_per_ops) + 1)
+    for i, (ops_name, runs) in enumerate(oversize_per_ops.items()):
+        color = ops_color(ops_name)
+        for oversize in runs:
+            plot_binned_area(ax_over, bar_edges[i:i + 2], [oversize], color=color,
+                             alpha=0.15, white_underlay=False, outline=False)
+        ax_over.stairs([np.median(runs)], bar_edges[i:i + 2], color=color,
+                       linewidth=2, zorder=5)
+    style_oversize_axis(ax_over, edges[-1])
+    ax_over.tick_params(axis="y", which="both", length=0)
+    raise_axis_frame(ax_over)
+
+    # Style the grids last, once all y-ticks exist, so every gridline is dotted
     set_grid(ax)
-    fig.tight_layout()
+    set_grid(ax_over)
+    fig.tight_layout(w_pad=0.3)
+    center_title_over_axes(ax, ax_over)
 
     # ------------------------------------------------------------------
     # 3. Save and/or show the figure

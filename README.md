@@ -69,6 +69,30 @@ parameter commands; after using the touchscreen, communication may need to be
 re-established with a carriage return. See the [PHD Ultra manual](https://www.harvardapparatus.com/media/manuals/Product%20Manuals/PHD%20ULTRA%20Manual-70-3xxx_5419-002REV1.0.pdf)
 for connection and command details.
 
+### Syringe content
+
+The driver keeps an estimate of the syringe content in `.config/syringe.txt`
+(untracked, like the Spraytec laser intensity log). Every pump assignment adds a
+tab-separated line with the time, the change in mL (negative when infusing), the
+new content in mL and what happened. A changed infusion target (the switch from
+priming to the layer infusion) is logged as the difference with the previous
+target. The estimate is only an indication: an infusion or withdrawal that is
+stopped early still counts with its full volume. Without a log yet, you are
+asked for the current content before the pump first moves.
+
+Right after connecting the pump, `cough.py` asks how much was refilled, showing
+the estimated content (press Enter without a number if it was not refilled; a
+negative number corrects the estimate down). In film mode it then asks whether
+to clean the tubes (the cleaning itself still happens before the first run) and
+checks the syringe once for the whole experiment: tube cleaning infuses
+`[film.clean_tubes] volume_ml_layer` once, every run (test run included) uses
+the priming plus `infuse_volume_ml` minus `withdraw_volume_ml`, and the last run
+needs its full infusion before its withdrawal. Priming is counted as
+`EXPECTED_PRIMING_VOLUME_ML` per run (0.5 mL, at the top of
+`devices/syringe_pump.py`; measured about 0.29 mL per run on 14 Dec 2026). A
+warning is printed if the estimate is below the needed volume; press Enter to
+confirm the syringe holds enough.
+
 ## Pressure sensor calibration
 
 Run `src/tcm_control/calibration/pressure_calibration.py` in VS Code with the
@@ -466,7 +490,8 @@ makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
 `ops_size_distributions_all_runs.pdf` in the experiment folder: the counts per bin
 of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
 normalised. Each run is a transparent area in the colour of its OPS, and the median
-per bin of each OPS is a line; test runs are left out. Its y-axis runs from 0.1 (so
+per bin of each OPS is a line; test runs are left out. A thin panel on the right
+shows the particles above 10 µm in the same way, one bar per OPS. Its y-axis runs from 0.1 (so
 a single count shows) to two decades above the power of ten at or above the highest
 bin (room for the legend); the log y-axis of `size_distributions_all_runs_log.pdf`
 runs from one power of ten to another in the same way. Device identity, settings,
@@ -479,7 +504,10 @@ placeholder and is not an ambient humidity measurement. Unit measurements in
 the CSV are read after each bin sample and are not necessarily simultaneous.
 
 The instrument is configured to log for `max_recording_s` seconds (default
-7200), which must cover the whole experiment. Reaching that limit, missing
+7200), which must cover the whole experiment. Before connecting, `cough.py` warns
+when it is shorter than `OPS_RECORDING_S_PER_RUN` (5 min, in `devices/ops.py`)
+times the number of runs, the film test run included; press Enter to continue
+anyway or Ctrl+C to cancel and raise it. Reaching that limit, missing
 samples, or communication errors abort the run rather than
 silently producing incomplete data. Instrument logging consumes its internal
 storage. The previous user-calibration values, including shape correction 0.0,
@@ -787,8 +815,8 @@ not overwrite an existing file.
 
 Missing tank pressure and other required values are prompted only when needed.
 Leave the series directory empty to select it, or set it to `"None"` to disable
-saving. If tube cleaning is selected, missing cleaning volumes and rates are
-prompted then. Invalid configured values fail validation; prompted values are
+saving. If tube cleaning is selected (asked right after connecting the pump),
+missing cleaning volumes and rates are prompted then. Invalid configured values fail validation; prompted values are
 validated again before use.
 
 ### Camera ROI

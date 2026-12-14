@@ -5,7 +5,13 @@ from pathlib import Path
 from typing import Optional
 
 from tcm_control.devices import CoughMachine, VerticalStage, Spraytec, Camera, SyringePump, OpticalParticleSizer
-from tcm_control.devices.ops import resolve_ip_address
+from tcm_control.devices.ops import resolve_ip_address, OPS_RECORDING_S_PER_RUN
+from tcm_control.devices.syringe_pump import (
+    EXPECTED_PRIMING_VOLUME_ML,
+    enter_syringe_content,
+    log_syringe_change,
+    read_syringe_content,
+)
 from tcm_control.devices.spraytec import warn_if_experiment_dir_name_too_long, log_laser_intensity
 from tcm_control import logger
 from tcm_control.initialise_config import load_experiment_config, ops_positions, resolve_tube_cleaning
@@ -262,6 +268,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             camera_inputs["camera_gain_db"] = camera.gain_db
 
         # Connect to syringe pump in film and droplet modes
+        clean_tubes_first = False
         if experiment_mode in ["film", "droplet"]:
             syringe_inputs = config["devices"]["syringe_pump"]
             pump = SyringePump(syringe_inputs["syringe_vendor_code"],
@@ -270,6 +277,61 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                                syringe_inputs["syringe_gang"],
                                syringe_inputs["syringe_force_percent"])
             set_active_pump(pump)
+
+            # The syringe content is estimated from the syringe log, which the
+            # pump driver updates with every assignment. Without a log yet, ask
+            # for the content; otherwise ask whether the syringe was refilled
+            syringe_content_ml = read_syringe_content()
+            if syringe_content_ml is None:
+                syringe_content_ml = enter_syringe_content()
+            else:
+                refill_ml = prompt_input(
+                    "Type how much was refilled in mL and press ENTER, or press "
+                    "ENTER to continue without refilling (estimated syringe content: "
+                    f"{syringe_content_ml:.2f} mL)...",
+                    value_type="float", allow_empty=True)
+                if refill_ml:
+                    syringe_content_ml = log_syringe_change(refill_ml, "refill")
+
+        # Film mode: one syringe check for the whole experiment
+        if experiment_mode == "film":
+            # Ask now whether to clean the tubes (that happens before the first
+            # run, below), so the check includes its volume
+            clean_tubes_first = config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
+                'Press ENTER to clean the tubes before starting the experiment '
+                'or type "n" to skip...',
+                default=True)
+            if clean_tubes_first:
+                # Resolve tube-cleaning settings only when cleaning is selected
+                config["film"]["clean_tubes"] = resolve_tube_cleaning(
+                    config["film"]["clean_tubes"])
+
+            # Volume needed: each run infuses (priming plus layer) and withdraws
+            # part of it again; the last run needs its full infusion before its
+            # withdrawal. Tube cleaning infuses its layer once (its repetitions
+            # withdraw and infuse the same volume)
+            layer_inputs = config["film"]["layer"]
+            nr_film_runs = cough_inputs["nr_runs"] + \
+                (1 if cough_inputs["test_run"] else 0)
+            priming_ml = (EXPECTED_PRIMING_VOLUME_ML
+                          if config["film"]["prime_until_detected"] else 0.0)
+            run_infusion_ml = priming_ml + layer_inputs["infuse_volume_ml"]
+            run_use_ml = run_infusion_ml - layer_inputs["withdraw_volume_ml"]
+            cleaning_ml = (config["film"]["clean_tubes"]["volume_ml_layer"]
+                           if clean_tubes_first else 0.0)
+            needed_ml = cleaning_ml + \
+                (nr_film_runs - 1) * run_use_ml + run_infusion_ml
+            print(f"This experiment needs about {needed_ml:.2f} mL: {nr_film_runs} "
+                  f"run(s) using {run_use_ml:.2f} mL each (with {priming_ml:g} mL "
+                  f"priming), the last one {run_infusion_ml:.2f} mL before its "
+                  f"withdrawal, and {cleaning_ml:g} mL for tube cleaning")
+            if syringe_content_ml < needed_ml:
+                print(f"WARNING: The estimated syringe content ({syringe_content_ml:.2f} mL) "
+                      "is less than needed.")
+            wait_for_enter(
+                f"Press ENTER to confirm the syringe holds more than {needed_ml:.2f} mL "
+                f"(estimated: {syringe_content_ml:.2f} mL) or press Ctrl+C to cancel..."
+            )
 
         # Set up Spraytec and position if enabled
         vertical_stage = None
@@ -318,6 +380,20 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         ops_inputs = config["devices"]["ops"]
         if record_droplet_size_ops:
             assert ops_inputs is not None
+            # The OPS stop recording after max_recording_s, so check that this
+            # covers OPS_RECORDING_S_PER_RUN for every run (test run included)
+            nr_recorded_runs = cough_inputs["nr_runs"] + (
+                1 if experiment_mode == "film" and cough_inputs["test_run"] else 0)
+            expected_recording_s = nr_recorded_runs * OPS_RECORDING_S_PER_RUN
+            if ops_inputs["max_recording_s"] < expected_recording_s:
+                print(f"WARNING: [devices.ops] max_recording_s is "
+                      f"{ops_inputs['max_recording_s']} s, but {nr_recorded_runs} "
+                      f"run(s) of about {OPS_RECORDING_S_PER_RUN / 60:g} min need "
+                      f"{expected_recording_s} s. The OPS may stop recording before "
+                      "the last run.")
+                wait_for_enter("Press ENTER to continue anyway or press Ctrl+C to "
+                               "cancel and raise max_recording_s...")
+
             ops_geometry = config["geometry"]["ops"]
             for ops_name, ops_position in ops_positions(ops_geometry).items():
                 # Settings are shared; only the name, IP and position differ
@@ -545,44 +621,24 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         "Film mode requires an initialized camera and pump")
 
                 # PREPARATIONS =================================================
-                # Ask for cleaning protocol
+                # Clean the tubes if chosen after connecting the pump (above)
                 layer_inputs = config["film"]["layer"]
-                if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
-                    'Press ENTER to clean the tubes before starting the experiment '
-                    'or type "n" to skip...',
-                        default=True) and pump is not None:
-
-                    # Resolve tube-cleaning settings only when cleaning is selected
-                    cleaning_tube_inputs = resolve_tube_cleaning(
-                        config["film"]["clean_tubes"])
-                    config["film"]["clean_tubes"] = cleaning_tube_inputs
-
+                if clean_tubes_first:
                     clean_tubes(
                         pump,
                         tcm,
-                        cleaning_tube_inputs,
+                        config["film"]["clean_tubes"],
                         cleaning_inputs,
                     )
                     film_tubes_cleaned = True
 
                 # RUNS =========================================================
-                # Execute repeated runs
+                # Execute repeated runs (the syringe was checked once, above)
                 for run_idx in range(-1 if cough_inputs["test_run"] else 0, cough_inputs["nr_runs"]):
                     is_test_run = run_idx == -1
                     if is_test_run:
-                        wait_for_enter(
-                            "Press ENTER to confirm the syringe is filled with > "
-                            f"{layer_inputs['infuse_volume_ml']} mL for the test run "
-                            "or press Ctrl+C to cancel..."
-                        )
                         print("\nSTARTING TEST RUN")
                     else:
-                        if run_idx == 0:
-                            wait_for_enter(
-                                "Press ENTER to confirm the syringe is filled with > "
-                                f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL "
-                                "or press Ctrl+C to cancel..."
-                            )
                         print(
                             f"\nSTARTING RUN {run_idx + 1}/{cough_inputs['nr_runs']}")
 

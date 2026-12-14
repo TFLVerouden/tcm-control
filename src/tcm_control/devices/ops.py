@@ -24,6 +24,9 @@ DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
+# Expected OPS recording time per run (test run included); cough.py warns when
+# max_recording_s is shorter than this times the number of runs
+OPS_RECORDING_S_PER_RUN = 5 * 60
 # Concentration alarm threshold in particles/cm3, used when the config sets none
 DEFAULT_ALARM_THRESHOLD = 4000.0
 # Particle refractive index (real and imaginary part), used when the config sets
