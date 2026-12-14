@@ -107,8 +107,9 @@ experiment_dir/
 |-- metadata.json
 |-- film_height_contact_angle.pdf  (film mode)
 |-- temperature_humidity.pdf
-|-- size_distributions_all_runs.pdf (OPS, with the Spraytec when recorded)
+|-- size_distributions_all_runs[_log].pdf  (OPS, with the Spraytec when recorded)
 |-- ops_counts_all_runs.pdf        (OPS)
+|-- ops_size_distributions_all_runs.pdf  (OPS)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
 |   |-- ops<N>_zero.csv
@@ -337,7 +338,7 @@ grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
 0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
 pixels changed (default 0.0001, so 0.01 %), the channel is approved without the
 window or the question. Otherwise, and in the first run, which has no reference
-yet, a double beep sounds and you are asked as before. The changed fraction is
+yet, you are asked as before. The changed fraction is
 printed each time, so you can tune both thresholds. Each cleaning is recorded in
 `metadata.json` under `runtime.channel_cleaning`, with the `run` (`"test"` for
 the film test run), the number of `attempts`, whether it was `auto_approved`,
@@ -391,10 +392,12 @@ address, which is also saved there. After moving a USB connection from another
 PC, an OPS may need a power cycle.
 
 `[devices.ops]` holds the settings shared by all units: the 17 boundaries of
-the 16 size channels, the number-concentration alarm threshold, and the pre-
-and post-run times around the cough trigger. The alarm threshold is optional;
-without it, `DEFAULT_ALARM_THRESHOLD` in `devices/ops.py` (4000 particles/cm3)
-is used. After all devices are connected,
+the 16 size channels, the number-concentration alarm threshold, the particle
+refractive index, and the pre- and post-run times around the cough trigger. The
+alarm threshold is optional; without it, `DEFAULT_ALARM_THRESHOLD` in
+`devices/ops.py` (4000 particles/cm3) is used. The refractive index
+(`refractive_index_real`, `refractive_index_imaginary`) is optional too; it
+defaults to water (1.33 + 0.0i), as set in the Spraytec software. After all devices are connected,
 every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
@@ -436,7 +439,8 @@ shows, per instrument, the particles above 10 µm as a percentage of those withi
 the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
 the experiment folder shows the same for the median per bin of each instrument over
 the runs (test runs left out; the legend gives the number of runs, and the medians
-are not normalised again). Each OPS has the same colour in all
+are not normalised again), and `size_distributions_all_runs_log.pdf` the same on a
+logarithmic y-axis (4 decades, `LOG_DISTRIBUTION_DECADES` in `ops_processing.py`). Each OPS has the same colour in all
 OPS plots (`ops_color()`: OPS<N> gets categorical colour N + 1), and the Spraytec
 has the blue of its number distributions. Running `ops_processing.py` directly
 asks for an experiment folder and makes these plots; pass `averages_path` to
@@ -452,7 +456,14 @@ dashed line at t = 0 and the median of the runs per time step. The OPS samples o
 per second at a different fraction of a second in each run, so the median groups
 the samples by the whole second in which they end and is drawn at their mean time;
 test runs are drawn but left out of the median. Running `ops_processing.py` directly
-makes this plot as well. Device identity, settings,
+makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
+`ops_size_distributions_all_runs.pdf` in the experiment folder: the counts per bin
+of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
+normalised. Each run is a transparent area in the colour of its OPS, and the median
+per bin of each OPS is a line; test runs are left out. Its y-axis runs from 0.1 (so
+a single count shows) to two decades above the power of ten at or above the highest
+bin (room for the legend); the log y-axis of `size_distributions_all_runs_log.pdf`
+runs from one power of ten to another in the same way. Device identity, settings,
 connection information and position of each OPS go in the experiment metadata
 under `devices.ops.OPS<N>`. This includes `log_set_name`, the name the OPS gives
 the data set it also logs to its own memory (for example `TEST_012`), so a file
@@ -524,17 +535,18 @@ experiment_dir/
 |-- spraytec_pre_post_cough.pdf
 |-- spraytec_cough_arrival_time.pdf
 |-- spraytec_scatter_averages_in_time.pdf
-|-- spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf
+|-- spraytec_distr_<nr|vol>_avg_all_runs_scatter[_log].pdf
 |-- spraytec/                           (also holds the SSOP and SMEA copies)
 |   |-- <experiment>_averages.csv       (scatter-data averages of all runs)
 |   |-- spraytec_background.csv         (light/dark background and Dc per detector, per run)
 |   |-- spraytec_background_light.pdf
 |   |-- spraytec_background_dark.pdf
+|   |-- spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf  (number, area and volume together)
 |   `-- averaged_distributions/         (own averages and comparisons)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs.pdf           (comparison of the four averages)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf
 |       `-- log/                        (log versions of all distributions above)
-|           `-- spraytec_distr_<nr|vol>_avg_all_runs[_<filter>|_scatter]_log.pdf
+|           `-- spraytec_distr_<nr|vol>_avg_all_runs[_<filter>]_log.pdf
 `-- run1/
     |-- spraytec_transmission_cv.pdf
     |-- spraytec_residual_detectors.pdf
@@ -560,8 +572,10 @@ Distribution plots are named `spraytec_distr_<nr|vol>_<avg|in_time>[_<filter>][_
 three own sample selections below, and `scatter` for the Spraytec's own average. The
 plots of all runs have `_all_runs` after `avg`. Only the Spraytec's own
 scatter-averaged results are outside `averaged_distributions`; the comparisons are
-named without a filter, so they are listed first. All `_log` versions are in the
-`log` folder of `averaged_distributions`.
+named without a filter, so they are listed first. The `_log` versions are in the
+`log` folder of `averaged_distributions`, except the one of
+`spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf`, which is next to it in the
+experiment folder.
 
 **Sample selections.** Each run is averaged over three selections of samples, each
 in its own plot:
@@ -597,6 +611,13 @@ run's scatter-averaged distribution as an area and their median per bin as a bla
 line, so one deviating run does not set its shape (the medians are not scaled, so
 they need not add up to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
 compares that median with the pooled own averages of the three selections.
+`spraytec/spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf` shows that median
+as a number, surface area and volume distribution on one log-log plot (only a log
+version). They are the same distribution weighted by d^0, d^2 and d^3, so it shows
+how the weighting moves the peak: a volume peak at large droplets is no number peak,
+because dividing by d^3 is a line of slope -3 on log-log axes, and the number only
+rises where the volume rises faster than d^3 (in the test data only at the foot of
+the large-droplet mode, around 30-40 µm).
 `spraytec_scatter_averages_in_time.pdf` shows per run, in clock time, the obscuration
 of the averaged scattering, the share of samples used, the Cv and the fit residual,
 with the range (min to max) of the samples used as a separate bar. The value can lie
@@ -640,13 +661,23 @@ number-based percentiles (Dn): D[4,3] computed from the bins as volume fractions
 equals the exported D[4,3]. Every distribution plot is made twice: as a volume
 distribution (`vol`, the bins as they are) and as a number distribution (`nr`, the
 bins converted when they are read, n_i ~ v_i / d_i^3 with d_i the geometric bin
-centre; this reproduces the exported Dn(10), Dn(50) and Dn(90)). The percentiles in
+centre; this reproduces the exported Dn(10), Dn(50) and Dn(90)). The surface area
+distribution (a_i ~ v_i / d_i) is only used in the plot of all three. The bins are
+equally wide in log d (15 per decade), so the percentage per bin is proportional to
+dN/dlog10 d (and dV/dlog10 d). The percentiles in
 `spraytec_percentiles_moments.pdf` are those of the SOP (Dn or Dv). Samples without a
 distribution (all bins zero) are left out of the averages.
 
 The averaged size distribution of each run is shown unweighted, weighted by Cv, and
 weighted by the number concentration of each sample, on a linear and a log y-axis
-(the log axis spans `LOG_DISTRIBUTION_DECADES` decades). On the linear axis, bins
+(the log axis spans `LOG_DISTRIBUTION_DECADES` (8) decades: dividing by d^3 alone
+spans 9 decades between 1 and 1000 µm, so with fewer decades the number distribution
+of the large droplets falls below the axis). Like all log-log plots (also those of
+the OPS), the log axis runs from one power of ten to another: its top is the power
+of ten at or above the highest bin, peaks included (`decade_above()`), so no bin is
+cut off and no value is printed. The log range is shared by the same plots as the
+linear one (all plots of a run, or all plots of all runs, per distribution kind),
+but set apart from it. On the linear axis, bins
 above `PEAK_CUTOFF_PERCENT` (45%) and
 peaks in a single bin (more than `SINGLE_BIN_PEAK_FACTOR` (3) times both neighbours)
 do not set the y-range: they are cut off at the frame, with an arrow in the bin
@@ -757,18 +788,22 @@ validated again before use.
 ### Camera ROI
 
 To set up the camera, light and film detection, run
-`python scripts/camera_live_view.py`. It opens three windows, placed after
-the first frame: the live view at the top left of the screen, the camera
-controls to its right and the film measurement window below those:
+`python scripts/camera_live_view.py`. The live view opens at the top left of
+the screen after the first frame. The camera controls open to its right with
+the **Controls** button, and the film measurement window opens there too (below
+the camera controls when they are open) when the film measurement is switched
+on. Closing the live view ends the program; closing the camera controls only
+hides them, and closing the film measurement window hides it and switches the
+measurement off:
 
 - **Camera live view**: the image at its true pixel size; the window follows
   the image and cannot be stretched. Below the image: mean grey level,
   saturated and black pixels, a focus measure (higher is sharper), image size
   and frame rate, and buttons to zoom in steps from 25 % to 400 % and to save
   a snapshot, with the annotations drawn on it (tick box, on by default) or
-  as the plain frame at full bit depth. This is the same window as the other
-  camera views (see below).
-- **Camera controls**: exposure, gain, LED brightness, flip and ROI. Drag a
+  as the plain frame at full bit depth, and the **Controls** button. This is
+  the same window as the other camera views (see below).
+- **Camera controls** (hidden until **Controls**): exposure, gain, LED brightness, flip and ROI. Drag a
   slider, or type a value and press Enter. Buttons for full frame or cropped
   ROI, the film measurement on or off, **Reset** to go back to the starting
   camera settings, and **Update defaults**.
@@ -777,8 +812,9 @@ controls to its right and the film measurement window below those:
   tolerance, averaging and fit widths, background extension, contact ROI, edge
   detection ROI), with each ROI
   grouped under its own header.
-  The window is greyed out (except for the print button) until the film
-  measurement is switched on in the camera controls. Then take an
+  The window opens when the film measurement is switched on in the camera
+  controls (or with `l`); switched off, it stays open but greyed out (except
+  for the print button). Then take an
   empty-channel picture, or open one from a file (taken with the current ROI
   and flip), to measure the film live, with the height and angle (or why they
   failed) shown in the window; the other settings are usable from then on.
@@ -806,7 +842,7 @@ the full extent; a shrunk ROI does not grow back when the crop is widened
 again (use **Reset** in the film measurement window).
 
 Every button has a key, underlined on the button, which works in all three
-windows except while typing in a text field: `+`/`-` zoom, `f` full frame or
+windows except while typing in a text field: `+`/`-` zoom, `c` camera controls, `f` full frame or
 cropped ROI, `s` snapshot, `a` snapshot with or without annotations, `r`/`u`
 reset or update defaults of the camera controls, `l` film measurement on or
 off, `t` take an empty-channel picture, `o` open an empty-channel image from a
@@ -888,9 +924,13 @@ is forming. Preview frames are only saved as snapshots. A desktop display is req
 All camera views (`scripts/camera_live_view.py`, the layer preview, the channel
 cleaning check and the plain live view of `python -m tcm_control.imaging`) use
 the same window from `src/tcm_control/camera_window.py`: the image at its true
-pixel size with a status line and zoom and snapshot buttons below it. Only the
-live view script has controls, so camera settings cannot change during an
-experiment.
+pixel size with a status line and zoom, snapshot and **Controls** buttons below
+it. In the live view script and the channel cleaning check, **Controls** opens
+the camera controls (exposure, gain, LED brightness, flip and ROI). The cleaning
+check shows the channel live, so you can look closer with other settings; those
+changes are temporary: when the check closes, the camera goes back to its config
+settings, so the pictures that are measured always follow the config. In the
+layer preview the button is greyed out, and the plain live view has no controls.
 
 Film height is averaged around the highest contour point. The averaging range
 is shifted at the edges of the edge detection ROI and must contain a contour

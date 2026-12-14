@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from tcm_utils.file_dialogs import pick_file, ensure_directory_path
 from tcm_utils.io_utils import prompt_input
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, validate_flip, validate_gain, validate_roi
-from tcm_control.devices.ops import DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, validate_bin_boundaries
+from tcm_control.devices.ops import (
+    DEFAULT_ALARM_THRESHOLD, DEFAULT_MAX_RECORDING_S, DEFAULT_REFRACTIVE_INDEX_IMAGINARY,
+    DEFAULT_REFRACTIVE_INDEX_REAL, validate_bin_boundaries)
 from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_CYCLE_COUNT,
     DEFAULT_CLEAN_DRYING_DURATION_S,
@@ -83,8 +85,9 @@ class Run(Settings):
         "Controller pre-trigger wait in milliseconds.", default=0.0)
     debug_mode: StrictBool = setting(
         "Enable cough-machine debug mode.", default=False)
-    fan_off_during_experiment: StrictBool = setting(
-        "Turn off fan in electronics box during the experiment, until the final cleaning.", default=True)
+    fan_speed_during_experiment: Annotated[float, Field(ge=0, le=1)] = setting(
+        "Speed (0-1) of the fan in the electronics box during the experiment, until the "
+        "final cleaning; 0 turns it off.", default=0.0)
 
     @field_validator("nr_runs")
     @classmethod
@@ -179,7 +182,7 @@ class CleanChannel(Settings):
     auto_approve: StrictBool = setting(
         "With confirm_clean, compare the channel after cleaning with the previous run's "
         "cleaned_channel image and continue without asking when they match; otherwise "
-        "ask with a double beep.", default=True)
+        "ask.", default=True)
     auto_approve_pixel_threshold: NonNegative = setting(
         "Grey-level difference (0-255 for 8-bit images) above which a pixel counts as "
         "changed in the automatic cleaning check.", default=20.0)
@@ -532,6 +535,12 @@ class OPS(Settings):
         default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] = setting(
         "Concentration alarm threshold for OPS in particles/cm3.", default=DEFAULT_ALARM_THRESHOLD)
+    refractive_index_real: Annotated[float, Field(ge=1)] = setting(
+        "Particle refractive index (real part) for OPS; 1.33 is water, as in the Spraytec.",
+        default=DEFAULT_REFRACTIVE_INDEX_REAL)
+    refractive_index_imaginary: NonNegative = setting(
+        "Particle refractive index (imaginary part, absorption) for OPS.",
+        default=DEFAULT_REFRACTIVE_INDEX_IMAGINARY)
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
 

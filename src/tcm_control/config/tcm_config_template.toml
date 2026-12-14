@@ -23,8 +23,8 @@ test_run = true  # optional; default: true
 wait_before_run_ms = 0.0  # optional; default: 0.0
 # Enable cough-machine debug mode.
 debug_mode = false  # optional; default: false
-# Turn off fan in electronics box during the experiment, until the final cleaning.
-fan_off_during_experiment = true  # optional; default: true
+# Speed (0-1) of the fan in the electronics box during the experiment, until the final cleaning; 0 turns it off.
+fan_speed_during_experiment = 0.0  # optional; default: 0.0
 
     [run.tank]
     # Tank pressure in bar.
@@ -45,7 +45,7 @@ fan_off_during_experiment = true  # optional; default: true
     [run.clean_channel]
     # After each cleaning in film and PIV runs, show the channel and wait for confirmation that it is clean; false continues directly.
     confirm_clean = true  # optional; default: true
-    # With confirm_clean, compare the channel after cleaning with the previous run's cleaned_channel image and continue without asking when they match; otherwise ask with a double beep.
+    # With confirm_clean, compare the channel after cleaning with the previous run's cleaned_channel image and continue without asking when they match; otherwise ask.
     auto_approve = true  # optional; default: true
     # Grey-level difference (0-255 for 8-bit images) above which a pixel counts as changed in the automatic cleaning check.
     auto_approve_pixel_threshold = 20.0  # optional; default: 20.0
@@ -234,6 +234,10 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     max_recording_s = 7200  # optional; default: 7200
     # Concentration alarm threshold for OPS in particles/cm3.
     alarm_threshold = 4000.0  # optional; default: 4000.0
+    # Particle refractive index (real part) for OPS; 1.33 is water, as in the Spraytec.
+    refractive_index_real = 1.33  # optional; default: 1.33
+    # Particle refractive index (imaginary part, absorption) for OPS.
+    refractive_index_imaginary = 0.0  # optional; default: 0.0
     # Bin boundaries (17x) in micrometres, from 0.3 to 10.
     # bin_boundaries_um =  # prompted when required
 

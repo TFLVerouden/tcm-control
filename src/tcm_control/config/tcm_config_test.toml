@@ -12,7 +12,7 @@ test_run = true
 flow_curve_csv_path = "gupta_71kg_1-94m" # optional; see description
 wait_before_run_ms = 0.0  # optional; default: 0.0
 debug_mode = false  # optional; default: false
-fan_off_during_experiment = true  # optional; default: true
+fan_speed_during_experiment = 0.0  # optional; default: 0.0
 
     [run.tank]
     pressure_bar = 2.5 # prompted when required

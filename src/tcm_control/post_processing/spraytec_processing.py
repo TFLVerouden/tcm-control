@@ -81,8 +81,11 @@ POST_COUGH_WINDOW_S = 0.08
 # scattering is more than this many standard deviations above the pre-cough mean
 ARRIVAL_NR_STD = 5
 
-# The log-scale average distributions show this many decades below their maximum
-LOG_DISTRIBUTION_DECADES = 4
+# The log-scale average distributions show this many decades below their maximum.
+# The number per bin is the volume per bin divided by d^3, which alone spans 9
+# decades between 1 and 1000 µm, so with fewer decades the number distribution of
+# the large droplets (where most of the volume is) falls below the axis
+LOG_DISTRIBUTION_DECADES = 8
 
 # Scattering below this value (in scattering units) is shown as white in the
 # scattering-in-time plot; the Spraytec's default scattering threshold is 1
@@ -428,6 +431,13 @@ def _save(fig, path: Path, show: bool, tight: bool = True) -> Path:
     return path
 
 
+def decade_above(value: float) -> float:
+    """Return the power of ten at or above ``value`` (e.g. 37 -> 100, 10 -> 10).
+    The log-log distribution plots (also those in ops_processing.py) run from one
+    power of ten to another."""
+    return 10.0 ** math.ceil(math.log10(value))
+
+
 def _weighted_average(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
     """Average the rows of ``values``, skipping rows with a missing value or weight."""
     if weights is None:
@@ -572,19 +582,23 @@ def read_spraytec_run(csv_path: Path) -> dict:
 
 def _exported_bins_to_distributions(volume_percent: np.ndarray,
                                     bin_edges_um: np.ndarray) -> dict:
-    """Return the volume ("vol") and number ("nr") distribution per bin (%).
+    """Return the volume ("vol"), surface area ("area") and number ("nr")
+    distribution per bin (%).
 
     The export always holds the volume per bin (%), also when the SOP reports
     number-based percentiles (Dn): D[4,3] computed from the bins as volume
     fractions equals the exported D[4,3]. The number per bin follows from it as
     n_i ~ v_i / d_i^3 (d_i the geometric centre of bin i), which reproduces the
-    exported Dn(10), Dn(50) and Dn(90). Samples without a distribution (all bins
-    zero) become NaN in both.
+    exported Dn(10), Dn(50) and Dn(90), and the surface area per bin as
+    a_i ~ v_i / d_i. Samples without a distribution (all bins zero) become NaN in
+    all three.
     """
     centres_um = np.sqrt(bin_edges_um[:-1] * bin_edges_um[1:])
     number = volume_percent / centres_um ** 3
+    area = volume_percent / centres_um
     with np.errstate(divide="ignore", invalid="ignore"):
         return {"nr": 100 * number / number.sum(axis=-1, keepdims=True),
+                "area": 100 * area / area.sum(axis=-1, keepdims=True),
                 "vol": 100 * volume_percent / volume_percent.sum(axis=-1, keepdims=True)}
 
 
@@ -704,6 +718,7 @@ def _plot_average_distributions(
     title: str,
     subtitle: str,
     y_max: float,
+    log_top: float,
     legend_handles: list,
     path: Path,
     log_dir: Path,
@@ -716,19 +731,23 @@ def _plot_average_distributions(
     "linewidth", "linestyle", "filled" (a transparent area without outline, as
     ``plot_binned_area`` draws it) and "alpha" (of a filled area). The log version
     is saved in ``log_dir``, with "_log" added to the name; with ``log_only``, only
-    the log version is made. ``y_max`` should leave out the peaks that are cut off
-    (see ``max_without_peaks``): bins above the top of the axis are cut off, with
-    their value printed (see ``annotate_cut_off_bins``). The plot area is at
-    AVERAGE_AXES_RECT in every figure.
+    the log version is made. On the linear axis, ``y_max`` should leave out the
+    peaks that are cut off (see ``max_without_peaks``): bins above the top of the
+    axis are cut off, with their value printed (see ``annotate_cut_off_bins``). The
+    log axis needs no cut-off peaks: it runs from ``log_top``, a power of ten at or
+    above the highest bin (peaks included, see the log tops in ``limits``), down
+    LOG_DISTRIBUTION_DECADES decades. Both are shared by the plots that should line
+    up. The plot area is at AVERAGE_AXES_RECT in every figure.
     """
     saved = []
     for log in ((True,) if log_only else (False, True)):
         fig = plt.figure(figsize=FIGURE_SIZE)
         ax = fig.add_axes(AVERAGE_AXES_RECT)
         if log:
-            # Set the log scale first, so filled areas reach down to the axis
+            # Set the log scale first, so filled areas reach down to the axis.
+            # From one power of ten to another, with every bin inside
             ax.set_yscale("log")
-            ax.set_ylim(y_max * 10.0 ** -LOG_DISTRIBUTION_DECADES, y_max * 1.5)
+            ax.set_ylim(log_top * 10.0 ** -LOG_DISTRIBUTION_DECADES, log_top)
         else:
             ax.set_ylim(0, y_max * 1.05)
 
@@ -757,12 +776,14 @@ def _plot_average_distributions(
         set_grid(ax)
         ax.legend(handles=legend_handles)
 
-        # Bins that are cut off at the top: their value in the colour of the curve
-        for curve in curves:
-            annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
-                                  obstacles=[other["values"]
-                                             for other in curves],
-                                  linewidth=curve.get("linewidth", 2))
+        # Linear axis only: bins that are cut off at the top get their value in
+        # the colour of the curve (on the log axis every bin is inside)
+        if not log:
+            for curve in curves:
+                annotate_cut_off_bins(ax, curve["values"], bin_edges_um, curve["color"],
+                                      obstacles=[other["values"]
+                                                 for other in curves],
+                                      linewidth=curve.get("linewidth", 2))
         log_path = log_dir / f"{path.stem}_log{path.suffix}"
         saved.append(_save(fig, log_path if log else path, show, tight=False))
     return saved
@@ -1159,6 +1180,16 @@ def process_spraytec_experiment(
             kind: max_without_peaks(all_runs_distributions[kind], cutoff=PEAK_CUTOFF_PERCENT,
                                     single_bin_factor=SINGLE_BIN_PEAK_FACTOR)
             for kind in DISTRIBUTION_KINDS},
+        # The log axes run from a power of ten at or above the highest bin, peaks
+        # included (nothing is cut off there), shared by the same plots
+        "average_distribution_log_top": {
+            kind: decade_above(max(np.nanmax(values)
+                                   for values in average_distributions[kind]))
+            for kind in DISTRIBUTION_KINDS},
+        "all_runs_distribution_log_top": {
+            kind: decade_above(max(np.nanmax(values)
+                                   for values in all_runs_distributions[kind]))
+            for kind in DISTRIBUTION_KINDS},
         "light_background": (np.nanmin(light_backgrounds[light_backgrounds > 0]),
                              np.nanmax(light_backgrounds)),
         "dark_background_max": max(
@@ -1444,6 +1475,7 @@ def process_spraytec_experiment(
                     run["bin_edges_um"], ylabel,
                     f"Average {dist_name.lower()} distribution ({run['label']})",
                     samples_text, limits["average_distribution_max"][kind],
+                    limits["average_distribution_log_top"][kind],
                     [Line2D([], [], color=color, linewidth=2, label=label)
                      for label, color in weight_colors.items()],
                     own_dir / f"spraytec_distr_{kind}_avg_{tag}.pdf", log_dir, show)
@@ -1457,6 +1489,7 @@ def process_spraytec_experiment(
                 f"Average {dist_name.lower()} distribution ({run['label']})",
                 scatter_samples_text(
                     [run]), limits["average_distribution_max"][kind],
+                limits["average_distribution_log_top"][kind],
                 [Line2D([], [], color="#000000",
                         linewidth=2, label=scatter_label)],
                 own_dir /
@@ -1485,7 +1518,8 @@ def process_spraytec_experiment(
                 curves, run["bin_edges_um"], ylabel,
                 f"Average {dist_name.lower()} distributions compared ({run['label']})",
                 f"Own averages {WEIGHTING_IN_TEXT[SUMMARY_WEIGHTING[kind]]}, number of samples in "
-                "brackets", limits["average_distribution_max"][kind], handles,
+                "brackets", limits["average_distribution_max"][kind],
+                limits["average_distribution_log_top"][kind], handles,
                 own_dir / f"spraytec_distr_{kind}_avg.pdf", log_dir, show)
 
         # ----- 7g. Average scattering, one plot per selection of samples ------
@@ -1735,6 +1769,7 @@ def process_spraytec_experiment(
         ylabel = f"{dist_name} per bin (%)"
         weighting = SUMMARY_WEIGHTING[kind]
         y_max = limits["all_runs_distribution_max"][kind]
+        log_top = limits["all_runs_distribution_log_top"][kind]
 
         # Own averages, per selection
         for tag, experiment_average in experiment_averages[kind].items():
@@ -1752,7 +1787,7 @@ def process_spraytec_experiment(
             saved += _plot_average_distributions(
                 curves, tag_runs[0]["bin_edges_um"], ylabel,
                 f"{weighting} average {dist_name.lower()} distribution, all runs",
-                samples_text, y_max,
+                samples_text, y_max, log_top,
                 run_handles + [Line2D([], [], color="#000000", linewidth=2,
                                       label="All (pooled)")],
                 experiment_own_dir /
@@ -1767,11 +1802,12 @@ def process_spraytec_experiment(
             + [{"values": scatter_average_median[kind], "color": "#000000"}],
             runs[0]["bin_edges_um"], ylabel,
             f"Scatter-averaged {dist_name.lower()} distribution, all runs",
-            scatter_samples_text(runs), y_max,
+            scatter_samples_text(runs), y_max, log_top,
             run_handles + [Line2D([], [], color="#000000", linewidth=2,
                                   label="Median per bin")],
             output_dir / f"spraytec_distr_{kind}_avg_all_runs_scatter.pdf",
-            experiment_log_dir, show)
+            # Its log version next to it in the experiment folder
+            output_dir, show)
 
         # Comparison of the four ways to average all runs: the median per bin of the
         # scatter-averaged distributions, and the pooled own averages of each
@@ -1792,9 +1828,34 @@ def process_spraytec_experiment(
             curves, runs[0]["bin_edges_um"], ylabel,
             f"Average {dist_name.lower()} distributions compared, all runs",
             f"Own averages {WEIGHTING_IN_TEXT[weighting]}, number of samples in brackets",
-            y_max, handles,
+            y_max, log_top, handles,
             experiment_own_dir / f"spraytec_distr_{kind}_avg_all_runs.pdf",
             experiment_log_dir, show)
+
+    # Number, surface area and volume distribution on one log-log plot, in the
+    # experiment's spraytec folder: the median per bin of the scatter-averaged
+    # distributions of all runs. They are the same distribution weighted by d^0,
+    # d^2 and d^3, so this shows how the weighting moves the peak: the large
+    # droplets that hold most of the volume are few in number. Only a log version
+    # (a linear axis would hide the number tail and the volume of the small droplets)
+    area_median = np.nanmedian(
+        [run["scatter_average"]["distributions"]["area"] for run in runs], axis=0)
+    weighted_curves = [
+        ("Number", scatter_average_median["nr"], DISTRIBUTION_COLORS[0]),
+        ("Surface area", area_median, DISTRIBUTION_COLORS[1]),
+        ("Volume", scatter_average_median["vol"], DISTRIBUTION_COLORS[2]),
+    ]
+    saved += _plot_average_distributions(
+        [{"values": values, "color": color} for _, values, color in weighted_curves],
+        runs[0]["bin_edges_um"], "Per bin (%)",
+        "Scatter-averaged distributions by weighting, all runs",
+        f"Median per bin of {len(runs)} runs",
+        max(np.nanmax(values) for _, values, _ in weighted_curves),
+        decade_above(max(np.nanmax(values) for _, values, _ in weighted_curves)),
+        [Line2D([], [], color=color, linewidth=2, label=label)
+         for label, _, color in weighted_curves],
+        experiment_spraytec_dir / "spraytec_distr_nr_area_vol_avg_all_runs_scatter.pdf",
+        experiment_spraytec_dir, show, log_only=True)
 
     # ----- 8d. Pre- and post-cough values of all runs ------------------------
     # Mean and standard deviation (error bars) of the first (pre-cough) and last

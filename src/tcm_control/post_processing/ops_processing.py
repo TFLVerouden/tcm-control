@@ -3,8 +3,10 @@
 Each run folder holds the OPS data in its ``ops`` subfolder (``ops<N>.csv`` and
 ``ops<N>_accumulated.pdf``). After the experiment, ``plot_experiment_size_distributions``
 compares all OPS units with the Spraytec in ``size_distributions.pdf`` in each
-run folder, and ``plot_experiment_ops_counts`` plots the counts in time of all runs
-in ``ops_counts_all_runs.pdf`` in the experiment folder.
+run folder, ``plot_experiment_ops_counts`` plots the counts in time of all runs
+in ``ops_counts_all_runs.pdf`` in the experiment folder, and
+``plot_experiment_ops_size_distributions`` the counts per bin of all OPS units and
+runs in ``ops_size_distributions_all_runs.pdf``.
 """
 
 import csv
@@ -19,6 +21,7 @@ from matplotlib.ticker import (FixedLocator, FixedFormatter, FuncFormatter, LogL
                                MaxNLocator, NullFormatter)
 from matplotlib.markers import TICKUP
 from matplotlib.colors import to_rgb
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from natsort import natsorted
 
@@ -27,6 +30,7 @@ from tcm_control.post_processing.spraytec_processing import (
     DISTRIBUTION_COLORS as SPRAYTEC_DISTRIBUTION_COLORS,
     MAX_RUNS_IN_COLOUR,
     OVERLAY_LINE_ALPHA,
+    decade_above,
     read_spraytec_averages,
 )
 from tcm_utils.file_dialogs import pick_folder
@@ -47,9 +51,18 @@ OPS_DIRNAME = "ops"
 # distributions in the Spraytec plots
 SPRAYTEC_COLOR = SPRAYTEC_DISTRIBUTION_COLORS[1]
 
+# The log-scale comparison plots show this many decades below their highest bin.
+# Fewer than the Spraytec's own log plots (LOG_DISTRIBUTION_DECADES in
+# spraytec_processing.py): within the OPS range (0.3-10 µm) there is no d^3 tail
+# of large droplets that needs the extra decades
+LOG_DISTRIBUTION_DECADES = 4
+
 # The y-axis of the comparison plot runs to this factor times the highest bin, so
 # that the legend fits above the distributions
 LEGEND_HEADROOM = 1.6
+# The same on a logarithmic y-axis: one decade above the power of ten at or above
+# the highest bin (a power of ten, so the axis runs from decade to decade)
+LOG_LEGEND_HEADROOM = 10.0
 
 
 def ops_color(name: str) -> str:
@@ -354,10 +367,13 @@ def plot_size_distribution_curves(
     *,
     output_path: Path | None = None,
     show: bool = False,
+    log_y: bool = False,
 ) -> Path | None:
     """Plot curves from ``size_distribution_curves`` (or their medians) together:
     the distributions on the left, and a thin panel on the right with one bar per
-    instrument for the particles above the OPS range."""
+    instrument for the particles above the OPS range. With ``log_y``, the
+    distributions have a logarithmic y-axis too, from LOG_DISTRIBUTION_DECADES
+    below the power of ten at or above the highest bin to one decade above it."""
     edges = np.array(bin_boundaries_um, dtype=float)
     lo, hi = edges[0], edges[-1]
 
@@ -368,6 +384,16 @@ def plot_size_distribution_curves(
     use_tcm_poster_style()
     fig, (ax, ax_over) = plt.subplots(
         1, 2, gridspec_kw={"width_ratios": [12, 2]})
+    # Set the log scale first, so the filled areas reach down to the axis
+    y_max = max(curve["density"].max() for curve in curves)
+    if log_y:
+        # From one power of ten to another: LOG_DISTRIBUTION_DECADES below the
+        # power of ten at or above the highest bin, and one decade above it for
+        # the legend
+        ax.set_yscale("log")
+        log_top = decade_above(y_max)
+        ax.set_ylim(log_top * 10.0 ** -LOG_DISTRIBUTION_DECADES,
+                    log_top * LOG_LEGEND_HEADROOM)
     handles = []
     for curve in curves:
         plot_binned_area(ax, curve["edges"], curve["density"], x_mode="edges",
@@ -377,8 +403,8 @@ def plot_size_distribution_curves(
                              label=curve["label"]))
     style_diameter_axis(ax, list(edges))
     # Headroom above the highest bin, so the legend never covers the data
-    ax.set_ylim(0, LEGEND_HEADROOM *
-                max(curve["density"].max() for curve in curves))
+    if not log_y:
+        ax.set_ylim(0, LEGEND_HEADROOM * y_max)
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
     # Title above the left subplot, centred over both after the layout (below)
     ax.set_title(title)
@@ -555,10 +581,12 @@ def plot_experiment_size_distributions(
             "oversize_percent": float(np.median(
                 [curve["oversize_percent"] for curve in runs]))})
     if median_curves:
-        saved.append(plot_size_distribution_curves(
-            median_curves, bin_boundaries_um, "Size distributions, median of runs",
-            output_path=experiment_dir / "size_distributions_all_runs.pdf",
-            show=show))
+        # On a linear and on a logarithmic y-axis
+        for log_y, suffix in ((False, ""), (True, "_log")):
+            saved.append(plot_size_distribution_curves(
+                median_curves, bin_boundaries_um, "Size distributions, median of runs",
+                output_path=experiment_dir / f"size_distributions_all_runs{suffix}.pdf",
+                show=show, log_y=log_y))
     progress.update(1)
     progress.close()
     print(f"{len(saved)} size distribution plots saved in {experiment_dir}")
@@ -668,6 +696,85 @@ def plot_experiment_ops_counts(experiment_dir: Path, *, show: bool = False) -> P
         plt.close(fig)
     return saved_path
 
+def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
+                                           show: bool = False) -> Path | None:
+    """Plot the counts per bin of all OPS units and all runs together in
+    ``ops_size_distributions_all_runs.pdf`` in the experiment folder, on log-log
+    axes.
+
+    Each run is a transparent area in the colour of its OPS, with the median per
+    bin of the runs of each OPS as a line. The counts are summed over each run's
+    ``ops<N>.csv`` and not normalised. Test runs (a folder with "test" in its
+    name) are left out, as in ``size_distributions_all_runs.pdf``.
+    """
+    experiment_dir = Path(experiment_dir)
+
+    # ------------------------------------------------------------------
+    # 1. Counts per bin of every run, per OPS unit
+    # ------------------------------------------------------------------
+    with (experiment_dir / "metadata.json").open(encoding="utf-8") as file:
+        metadata = json.load(file)
+    edges = np.array(
+        metadata["configuration"]["devices"]["ops"]["bin_boundaries_um"], dtype=float)
+    counts_per_ops: dict[str, list[np.ndarray]] = {}
+    for ops_dir in natsorted(experiment_dir.glob(f"*/{OPS_DIRNAME}")):
+        if "test" in ops_dir.parent.name:
+            continue
+        # Only the ops<N>.csv files, not other CSVs in the folder
+        for ops_csv in natsorted(ops_dir.glob("ops*.csv")):
+            if re.fullmatch(r"ops\d+", ops_csv.stem):
+                counts, _, _ = read_bin_counts(ops_csv)
+                counts_per_ops.setdefault(ops_csv.stem, []).append(counts)
+    if not counts_per_ops:
+        print(f"No OPS data in the run folders of {experiment_dir}.")
+        return None
+
+    # ------------------------------------------------------------------
+    # 2. Runs as transparent areas and the median per bin as a line, per OPS
+    # ------------------------------------------------------------------
+    use_tcm_poster_style()
+    fig, ax = plt.subplots()
+    # Set the log scale first, so the filled areas reach down to the axis. From
+    # one power of ten to another: from 0.1, so a single count still shows as a
+    # bar, to two decades above the power of ten at or above the highest bin
+    # (room for the two-row legend)
+    highest = max(np.max(runs) for runs in counts_per_ops.values())
+    ax.set_yscale("log")
+    ax.set_ylim(0.1, LOG_LEGEND_HEADROOM ** 2 * decade_above(max(highest, 1)))
+    handles = []
+    for ops_name, runs in counts_per_ops.items():
+        color = ops_color(ops_name)
+        for counts in runs:
+            plot_binned_area(ax, edges, counts, color=color, alpha=0.15,
+                             white_underlay=False, outline=False)
+        ax.stairs(np.median(runs, axis=0), edges, color=color, linewidth=2, zorder=5)
+        name = format_ops_name(ops_name)
+        handles += [Patch(facecolor=(*to_rgb(color), 0.25), edgecolor="none",
+                          label=f"{name}, runs ({len(runs)})"),
+                    Line2D([], [], color=color, linewidth=2,
+                           label=f"{name}, median per bin")]
+    style_diameter_axis(ax, list(edges))
+    ax.set_xlabel("Droplet diameter (µm)")
+    ax.set_ylabel("Counts per bin")
+    set_title_with_subtitle(ax, "OPS size distributions, all runs",
+                            "Counts summed over each run, not normalised")
+    ax.legend(handles=handles, loc="upper right", ncol=len(counts_per_ops))
+    raise_axis_frame(ax)
+    set_grid(ax)
+    fig.tight_layout()
+
+    # ------------------------------------------------------------------
+    # 3. Save and/or show the figure
+    # ------------------------------------------------------------------
+    saved_path = experiment_dir / "ops_size_distributions_all_runs.pdf"
+    fig.savefig(saved_path)
+    print(f"Plot saved to {saved_path}")
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+    return saved_path
+
 
 if __name__ == "__main__":
     # Select an experiment folder and make the size distribution comparison of
@@ -679,3 +786,4 @@ if __name__ == "__main__":
         raise SystemExit("No experiment folder selected.")
     plot_experiment_size_distributions(experiment_dir, show=False)
     plot_experiment_ops_counts(experiment_dir, show=False)
+    plot_experiment_ops_size_distributions(experiment_dir, show=False)
