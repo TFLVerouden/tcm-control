@@ -270,15 +270,21 @@ def infuse_until_detected(pump: SyringePump, camera: Camera,
             "MIN_CHANGED_FRACTION or PIXEL_THRESHOLD, or check the light.")
 
     # --------------------------------------------------------------------------
-    # 2. Start the pump; prepare everything first so "irun" is the last step
+    # 2. Start the pump
     # --------------------------------------------------------------------------
-    pump.clear_previous_command_state()
-    pump._send(f"{CMD_SET_IRATE} {PRIME_RATE_ML_MIN:g} m/m")
-    pump._send(f"{CMD_SET_TVOLUME} {PRIME_MAX_VOLUME_ML:g} m")
+    # The driver clears the old state, sets rate and safety target, sends irun,
+    # then checks the pump status and retries once if it is not infusing. A
+    # bare irun was sometimes ignored after the previous run's withdrawal
     print(f"Infusing at {PRIME_RATE_ML_MIN:g} mL/min until liquid is seen "
           f"(at most {PRIME_MAX_VOLUME_ML:g} mL)...")
+    if not pump.infuse(PRIME_MAX_VOLUME_ML, PRIME_RATE_ML_MIN,
+                       wait_for_completion=False, log_info=False):
+        raise RuntimeError(
+            "The pump did not start infusing (see the SyringePump error above). "
+            "Check the syringe and the pump display, then run again.")
+    # Times count from here; the pump has been running for about one status
+    # check (0.2 s) already
     t_run = time.perf_counter()
-    write_now(pump, "irun")
 
     # --------------------------------------------------------------------------
     # 3. Watch until enough frames in a row show a change
