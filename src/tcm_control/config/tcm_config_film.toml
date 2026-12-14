@@ -71,8 +71,8 @@ prime_until_detected = true
     film_height_average_width_px = 128
     plate_background_extension_px = 1
     contact_angle_fit_width_px = 12
-    contact_point_roi = [158, -42, 512, -14]
-    edge_detection_roi = [0, -42, 0, -14]
+    contact_point_roi = [158, -42, 512, -16]
+    edge_detection_roi = [0, -42, 0, -16]
 
 [devices]
     [devices.syringe_pump]

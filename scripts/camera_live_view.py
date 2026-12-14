@@ -6,17 +6,19 @@ The live view opens first; the two control windows open to the right of it:
 - "Camera live view": the image at its true pixel size, with the mean grey
   level, the share of saturated (255) and black (0) pixels, a focus measure
   (higher is sharper) and the frame rate below it, and buttons to zoom, save
-  a snapshot and open the camera controls. The other camera views (layer
-  preview, cleaning check) use the same window, from tcm_control.camera_window.
-  Closing it ends the program.
-- "Camera controls": opened with the Controls button. Exposure, gain, LED
-  light, flip and ROI, and the film measurement on/off switch. Drag a slider,
-  or type a value and press Enter. Reset goes back to the starting values.
-  Closing it only hides it.
-- "Film measurement": opens when the film measurement is switched on; closing
-  it hides it and switches the measurement off. Take an empty-channel picture
-  or open one from a file, after which the [film.detection] settings are
-  usable too. Switching off and on again uses
+  a snapshot and show or hide the camera controls. The other camera views
+  (layer preview, cleaning check) use the same window, from
+  tcm_control.camera_window. Closing it ends the program.
+- "Camera controls": shown with "Show controls" and hidden with "Hide
+  controls" (the same button; its label says what a click does). Exposure,
+  gain, LED light, flip and ROI, and the film measurement button. Drag a
+  slider, or type a value and press Enter. Reset goes back to the starting
+  values. Hiding it (with the button or its X) also hides the film window and
+  switches the measurement off.
+- "Film measurement": shown with "Show film measurement", which switches the
+  measurement on; hiding it ("Hide film measurement" or its X) switches it off.
+  Take an empty-channel picture or open one from a file, after which the
+  [film.detection] settings are usable too. Switching off and on again uses
   the last empty-channel picture. Measure burst measures a burst of
   pictures as an experiment does. Changing the film side mirrors the contact
   and edge ROIs. Reset goes back to the starting values.
@@ -28,20 +30,23 @@ values as the new config defaults, after you type y in the terminal: the
 the scale in DEFAULT_SCALE_MM_PER_PX in devices/camera.py. Commit those files
 to keep them.
 
-The contact ROI is drawn in magenta and the edge detection ROI in orange. Both
+While the film measurement is on, the contact ROI is drawn in magenta and the
+edge detection ROI in orange. Both
 move and shrink with the camera ROI, so they stay on the same part of the image.
 
 Keys (in any of the windows, but not while typing in a text field); each
 button has its key underlined:
     + / -  zoom in or out
-    c      open the camera controls
+    c      show or hide the camera controls (hiding also hides the film
+           window and switches the measurement off)
     f      switch between the full frame with the ROI drawn on it and the
            cropped ROI (what experiments save)
     s      save a snapshot as TIFF in SNAPSHOT_DIR: the image as shown, or
            the cropped frame at full bit depth with annotations off
     a      switch saving the annotations in snapshots on or off
     r / u  reset the camera controls / update their defaults
-    l      switch the film measurement on or off
+    l      show or hide the film measurement window, switching the
+           measurement on or off
     t      take an empty-channel picture (measurement on)
     o      open an empty-channel image from a file instead (taken with the
            current ROI and flip)
@@ -78,7 +83,8 @@ import tifffile
 
 import tcm_control.devices.camera as camera_module
 from tcm_control import initialise_config
-from tcm_control.camera_window import (CameraWindow, SliderEntry, move_window, roi_sliders,
+from tcm_control.camera_window import (CameraWindow, SliderEntry, fit_width, move_window,
+                                       roi_sliders,
                                       shortcut, to_uint8)
 from tcm_control.devices import Camera, CoughMachine
 from tcm_control.devices.camera import DEFAULT_SCALE_MM_PER_PX, crop_to_roi, resolve_roi
@@ -288,7 +294,7 @@ if __name__ == "__main__":
         # 4. Camera controls window
         # ----------------------------------------------------------------------
         # The shared camera controls (camera_window.py), hidden until the
-        # Controls button (c) in the live view opens them. They start from the
+        # Controls button (c) in the live view opens and closes them. They start from the
         # config ROI; the camera itself captures the full frame (see above)
         controls = window.add_controls(camera, tcm, led_brightness=led, roi=roi)
         exposure_slider, gain_slider, led_slider = (
@@ -319,12 +325,19 @@ if __name__ == "__main__":
                 film_result.set("Take or open an empty-channel picture")
             else:
                 print(f"Film measurement on; empty channel {state['empty_path']}")
-            # Switching on opens the film window (switching off leaves it open)
+            # Switching on opens the film window, switching off closes it; the
+            # button label says what the next click does
             if state["measuring"]:
                 show_film_window()
+                buttons["l"].configure(**shortcut("Hide fi&lm measurement"))
+            else:
+                film.withdraw()
+                buttons["l"].configure(**shortcut("Show fi&lm measurement"))
 
-        buttons["l"] = tk.Button(view_frame, **shortcut("Fi&lm on / off"),
+        buttons["l"] = tk.Button(view_frame, **shortcut("Show fi&lm measurement"),
                                  command=toggle_measurement)
+        # Same width with either label, so the buttons after it stay in place
+        fit_width(buttons["l"], "Show fi&lm measurement", "Hide fi&lm measurement")
         buttons["l"].pack(side="left", padx=(6, 0))
 
         def reset_camera() -> None:
@@ -557,24 +570,27 @@ if __name__ == "__main__":
             state["show_binarised"] = not state["show_binarised"]
 
         def print_settings() -> None:
+            # Every line is indented like the sub-sections in the experiment
+            # TOMLs (4 spaces), so the blocks can be pasted in as they are
+            indent = "    "
             print("\nSettings for the experiment TOML:")
-            print("[devices.camera]")
-            print(f"led_brightness = {state['led']:.2f}")
-            print(f"camera_exposure_us = {state['exposure_us']}")
-            print(f"camera_gain_db = {state['gain_db']:.1f}")
+            print(f"{indent}[devices.camera]")
+            print(f"{indent}led_brightness = {state['led']:.2f}")
+            print(f"{indent}camera_exposure_us = {state['exposure_us']}")
+            print(f"{indent}camera_gain_db = {state['gain_db']:.1f}")
             print(
-                f"roi = [{', '.join(str(value) for value in current_roi())}]")
+                f"{indent}roi = [{', '.join(str(value) for value in current_roi())}]")
             flip_value = flip_var.get()
-            print(f'flip = "{"" if flip_value == "none" else flip_value}"')
-            print(f"scale_mm_per_px = {scale_var.get()}")
-            print("\n[film.detection]")
-            print(f'film_side = "{film_side_var.get()}"')
+            print(f'{indent}flip = "{"" if flip_value == "none" else flip_value}"')
+            print(f"{indent}scale_mm_per_px = {scale_var.get()}")
+            print(f"\n{indent}[film.detection]")
+            print(f'{indent}film_side = "{film_side_var.get()}"')
             for name, slider in film_sliders.items():
-                print(f"{name} = {slider.get()}")
-            print(
-                f"contact_point_roi = [{', '.join(str(s.get()) for s in contact_sliders)}]")
-            print(
-                f"edge_detection_roi = [{', '.join(str(s.get()) for s in edge_sliders)}]")
+                print(f"{indent}{name} = {slider.get()}")
+            print(f"{indent}contact_point_roi = "
+                  f"[{', '.join(str(s.get()) for s in contact_sliders)}]")
+            print(f"{indent}edge_detection_roi = "
+                  f"[{', '.join(str(s.get()) for s in edge_sliders)}]")
 
         # Buttons in two rows, so the window is no wider than the camera
         # controls: the pictures and burst on top, the view and settings below
@@ -703,8 +719,14 @@ if __name__ == "__main__":
             # Window borders on Windows are a few pixels wider than the content
             x = min(root.winfo_x() + root.winfo_width() + 16,
                     root.winfo_screenwidth() - film.winfo_reqwidth())
-            y = (controls.window.winfo_y() + controls.window.winfo_height() + 8
-                 if controls.visible() else root.winfo_y())
+            # Below the camera controls: winfo_y is the top of the window
+            # frame but winfo_rooty the top of its content (below the title
+            # bar), so the frame ends at the content bottom plus the border,
+            # which is as wide as the left one
+            controls_window = controls.window
+            border = controls_window.winfo_rootx() - controls_window.winfo_x()
+            y = (controls_window.winfo_rooty() + controls_window.winfo_height()
+                 + border + 8 if controls.visible() else root.winfo_y())
             move_window(film, x, y)
             film.lift()
 
@@ -713,6 +735,18 @@ if __name__ == "__main__":
             film.withdraw()
             if state["measuring"]:
                 toggle_measurement()
+
+        def toggle_controls() -> None:
+            # The Controls button (c) opens the camera controls; closing them
+            # also closes the film window and switches the measurement off.
+            # window.toggle_controls also switches the button label
+            window.toggle_controls()
+            if not controls.visible():
+                hide_film_window()
+
+        # The button and the window's close button (X) do the same
+        buttons["c"].configure(command=toggle_controls)
+        controls.window.protocol("WM_DELETE_WINDOW", toggle_controls)
 
         def set_film_controls(level: str) -> None:
             """Grey out (parts of) the film measurement window.
@@ -856,8 +890,9 @@ if __name__ == "__main__":
                     origin = (y0, x0)
 
             # Draw the contact and edge ROIs as on the saved processed images;
-            # the binarised measurement image has them already
-            if message is None:
+            # the binarised measurement image has them already. Only while
+            # the film measurement is on
+            if message is None and state["measuring"]:
                 rois = {}
                 for name, key in (("Contact", "contact_point_roi"),
                                   ("Edge", "edge_detection_roi")):
@@ -907,7 +942,8 @@ if __name__ == "__main__":
 
         # The keys work in all three windows (the live view and camera controls
         # have them already). Closing the live view ends the program; closing
-        # the camera controls or the film window only hides them
+        # the camera controls or the film window does the same as their
+        # show and hide buttons (for the camera controls, see toggle_controls)
         window.bind_keys(film)
         film.protocol("WM_DELETE_WINDOW", hide_film_window)
 
