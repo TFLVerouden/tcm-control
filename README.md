@@ -121,6 +121,7 @@ experiment_dir/
 |   |-- size_distributions.pdf     (OPS, with the Spraytec when recorded)
 |   |-- camera/                    (camera images, film and PIV modes)
 |   |   |-- priming_detection_frame.tif (film mode with priming)
+|   |   |-- priming_background.tif (only if the empty channel differed)
 |   |   `-- snapshots/             (Save snapshot in a camera window)
 |   |-- tcm/
 |   |   |-- log1_YYMMDD_HHMMSS.csv
@@ -182,9 +183,12 @@ infusion counted from the start puts a varying volume on the substrate. With
 (`[250, 0, 450, 850]` since 14 December 2026). Each frame is compared with the
 `empty_channel` picture of the run (also used for the plate height): both are blurred (`blur_ksize`, default 5) and a
 pixel counts as changed when its grey level differs by more than
-`pixel_threshold` (default 20). Before the pump starts, the camera noise is
-measured for 1 s; if it already reaches the limit (for example because the
-light differs from the `empty_channel` picture), the run stops with an error.
+`pixel_threshold` (default 20). Before the pump starts, the frames are checked
+for 1 s. If one already reaches the limit (for example because the light
+differs from the `empty_channel` picture), a new background picture is taken,
+saved as `camera/priming_background.tif`, and the check repeated; only if that
+still fails twice does priming stop with an error, since something then moves
+in the image.
 The liquid counts as seen when at least `min_changed_fraction` of the ROI
 (default 0.001, so 0.1 %) changed in `consecutive_frames` frames in a row
 (default 2). The pump then switches to `[film.layer] infuse_rate_ml_min`
@@ -197,7 +201,10 @@ an inset zoomed in on the detection (`priming_changed_fraction.pdf`), and the
 frame in which the liquid was seen (`camera/priming_detection_frame.tif`).
 `metadata.json` has one entry per run under `runtime.film_priming`: the `run`,
 `time_to_detection_s`, `volume_at_switch_ml` (infused until the switch),
-`layer_target_volume_ml`, `baseline_max_changed_fraction`,
+`layer_target_volume_ml`, `background_image` (`empty_channel.tif` or
+`priming_background.tif`), `empty_channel_max_changed_fraction` (how much the
+`empty_channel` picture differed), `baseline_max_changed_fraction` (the check
+that passed),
 `changed_fraction_at_detection` and `median_frame_interval_ms`. With priming,
 withdrawing 3.55 mL after 4.5 mL gave 1.32 mm films and 3.75 mL gave 1.10 mm
 (14 December 2026). `scripts/tests/test_camera_triggered_infusion.py` holds the

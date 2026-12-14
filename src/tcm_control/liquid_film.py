@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 import tifffile
-from matplotlib import rcParams
 from matplotlib.figure import Figure
 from PIL import Image, ImageDraw, ImageFont
 from skimage.filters import threshold_otsu
@@ -106,6 +105,9 @@ PRIMING_BASELINE_S = 1.0
 # How often the infused volume is read during the layer infusion, in seconds;
 # each reading holds up the camera loop for about 0.2 s
 PRIMING_VOLUME_POLL_S = 0.5
+# Background pictures tried before priming stops with an error: the
+# empty-channel picture, then new ones
+PRIMING_BACKGROUND_ATTEMPTS = 3
 # Detection ROI outline in the preview (BGR, orange as the edge ROI)
 PRIMING_ROI_COLOUR = (0, 165, 255)
 
@@ -127,7 +129,9 @@ def prime_and_infuse(
 
     The pump infuses at priming["rate_ml_min"] while the camera compares each
     frame with the empty-channel picture at background_image_path (the one
-    the plate height is measured on). Once enough of the detection ROI
+    the plate height is measured on), or with a new background picture if
+    that one differs too much before priming starts. Once enough of the
+    detection ROI
     has changed (min_changed_fraction, in consecutive_frames frames in a row),
     the pump switches to infuse_rate_ml_min without stopping, with a target of
     infuse_volume_ml more than it has infused so far. Priming stops with an
@@ -136,20 +140,24 @@ def prime_and_infuse(
     priming holds the [film.priming] settings. With a run_dir, the changed
     fraction over time is saved as tcm/priming_changed_fraction.csv and
     priming_changed_fraction.pdf, and the detection frame as
-    camera/priming_detection_frame.tif. Returns the timings and volumes, for
+    camera/priming_detection_frame.tif (and a new background as
+    camera/priming_background.tif). Returns the timings and volumes, for
     the run metadata.
     """
     # ------------------------------------------------------------------
     # 1. Background: the empty-channel picture, taken the same way as the
-    #    frames (camera.snapshot saves capture_frame unchanged). If the light
-    #    differs now, the noise check in step 2 stops the run
+    #    frames (camera.snapshot saves capture_frame unchanged). If it
+    #    differs too much now, step 2 takes a new one
     # ------------------------------------------------------------------
     tcm.set_light(brightness)
     background = to_uint8(tifffile.imread(background_image_path))
+    background_name = Path(background_image_path).name
     y0, y1, x0, x1 = resolve_roi(priming["detection_roi"], *background.shape[:2])
     ksize = (priming["blur_ksize"], priming["blur_ksize"])
     background_blur = cv2.GaussianBlur(background[y0:y1, x0:x1], ksize, 0)
     limit = priming["min_changed_fraction"]
+    # A new background picture, if one was needed (saved with the other files)
+    new_background_frame: np.ndarray | None = None
 
     # Rows of (time since priming started, changed fraction, phase)
     log: list[tuple[float, float, str]] = []
@@ -172,22 +180,42 @@ def prime_and_infuse(
                      f"(limit {limit:.3%})")
 
     # ------------------------------------------------------------------
-    # 2. Measure the camera noise while nothing moves
+    # 2. Check that nothing changes before the pump starts
     # ------------------------------------------------------------------
+    # For PRIMING_BASELINE_S, every frame must stay below the limit. If one
+    # does not (light changed, something moved since the empty-channel
+    # picture), a new background picture is taken and the check repeated
     if preview is not None:
         preview.set_phase("priming")
-    start = time.perf_counter()
-    while time.perf_counter() - start < PRIMING_BASELINE_S:
-        frame, changed, fraction = grab()
-        log.append((time.perf_counter() - start - PRIMING_BASELINE_S, fraction, "baseline"))
-        show(frame, changed, fraction)
-    baseline_max = max(row[1] for row in log)
-    if baseline_max >= limit:
-        raise RuntimeError(
-            f"Up to {baseline_max:.3%} of the detection ROI differs from the "
-            f"empty-channel picture before priming started (limit {limit:.3%}). "
-            "Check the light and that nothing moved since that picture, or raise "
-            "[film.priming] pixel_threshold or min_changed_fraction.")
+    empty_channel_max = None
+    for attempt in range(1, PRIMING_BACKGROUND_ATTEMPTS + 1):
+        baseline: list[tuple[float, float, str]] = []
+        start = time.perf_counter()
+        while time.perf_counter() - start < PRIMING_BASELINE_S:
+            frame, changed, fraction = grab()
+            baseline.append(
+                (time.perf_counter() - start - PRIMING_BASELINE_S, fraction, "baseline"))
+            show(frame, changed, fraction)
+        baseline_max = max(row[1] for row in baseline)
+        if empty_channel_max is None:
+            empty_channel_max = baseline_max
+        if baseline_max < limit:
+            break
+        if attempt == PRIMING_BACKGROUND_ATTEMPTS:
+            raise RuntimeError(
+                f"Up to {baseline_max:.3%} of the detection ROI changed while nothing "
+                f"was infused, even with {attempt - 1} new background picture(s) "
+                f"(limit {limit:.3%}). Something moves in the image or the light "
+                "flickers; check the setup, or raise [film.priming] pixel_threshold "
+                "or min_changed_fraction.")
+        print(f"Up to {baseline_max:.3%} of the detection ROI differs from "
+              f"{background_name} (limit {limit:.3%}); taking a new background picture")
+        new_background_frame = camera.capture_frame()
+        background_blur = cv2.GaussianBlur(
+            to_uint8(new_background_frame)[y0:y1, x0:x1], ksize, 0)
+        background_name = "priming_background.tif"
+    # Only the check that passed goes in the log
+    log.extend(baseline)
 
     # ------------------------------------------------------------------
     # 3. Prime slowly until enough frames in a row show the liquid
@@ -273,6 +301,9 @@ def prime_and_infuse(
         "time_to_detection_s": t_seen,
         "volume_at_switch_ml": volume_switch_ml,
         "layer_target_volume_ml": target_ml,
+        # The background used, and how much the empty-channel picture differed
+        "background_image": background_name,
+        "empty_channel_max_changed_fraction": empty_channel_max,
         "baseline_max_changed_fraction": baseline_max,
         "changed_fraction_at_detection": float(fractions[phases == "priming"][-1]),
         "median_frame_interval_ms": float(np.median(np.diff(priming_times)) * 1000)
@@ -293,21 +324,19 @@ def prime_and_infuse(
     camera_dir = camera.output_dir if camera.output_dir is not None else run_dir / "camera"
     camera_dir.mkdir(parents=True, exist_ok=True)
     tifffile.imwrite(camera_dir / "priming_detection_frame.tif", detection_frame)
+    if new_background_frame is not None:
+        tifffile.imwrite(camera_dir / "priming_background.tif", new_background_frame)
 
     # Plot of the changed fraction, with an inset zoomed in on the detection.
     # A Figure without pyplot, so no window objects are left behind
     use_tcm_poster_style()
     fig = Figure()
     ax = fig.subplots()
-    # Lines as thin as the axes frame
-    linewidth = rcParams["axes.linewidth"]
     for phase in ["baseline", "priming", "layer infusion"]:
         ax.plot(times[phases == phase], fractions[phases == phase] * 100,
-                linewidth=linewidth, label=phase)
-    ax.axhline(limit * 100, color="grey", linestyle="--", linewidth=linewidth,
-               label="detection limit")
-    ax.axvline(t_seen, color="black", linestyle=":", linewidth=linewidth,
-               label="liquid seen")
+                label=phase)
+    ax.axhline(limit * 100, color="grey", linestyle="--", label="detection limit")
+    ax.axvline(t_seen, color="black", linestyle=":", label="liquid seen")
     ax.set_xlabel("Time since priming started (s)")
     ax.set_ylabel("Changed pixels (%)")
     set_grid(ax)
