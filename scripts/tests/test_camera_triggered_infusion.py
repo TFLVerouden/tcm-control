@@ -34,6 +34,7 @@ stop in frames/, turn them into detection.mp4 at the end of each run, and then
 delete the frames (unless KEEP_FRAMES).
 """
 
+import gc
 import re
 import shutil
 import time
@@ -421,6 +422,12 @@ def make_detection_video(result: dict, out_dir: Path) -> None:
         return
     print(f"Making a video; the pump stop or switch was sent at "
           f"{result['time_to_detection_s']:.2f} s")
+    # The closed camera windows (detection, cleaning check) leave Tk objects
+    # behind that Python only deletes at its next garbage collection. If that
+    # happens in one of make_video's frame-loading threads, Tk crashes the
+    # program ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
+    # Collect them here, in the main thread, before those threads start
+    gc.collect()
     video_path = make_video(
         result["frames_dir"],
         recording_frame_rate=result["frame_rate_hz"],
