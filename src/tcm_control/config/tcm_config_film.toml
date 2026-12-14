@@ -65,6 +65,17 @@ prime_until_detected = true
     rate_ml_min_repetition = 5
     repetitions = 5
 
+    [film.detection]
+    film_side = "left"
+    canny_thr1 = 0
+    canny_thr2 = 255
+    plate_height_crossing_tolerance_px = 2
+    film_height_average_width_px = 128
+    plate_background_extension_px = 1
+    contact_angle_fit_width_px = 12
+    contact_point_roi = [158, -42, 512, -14]
+    edge_detection_roi = [0, -42, 0, -14]
+
 [devices]
     [devices.syringe_pump]
     syringe_vendor_code = "hm2"
@@ -74,18 +85,19 @@ prime_until_detected = true
     syringe_force_percent = 100
 
     [devices.camera]
-    led_brightness = 0.1  
-    camera_exposure_us = 16000  
-    roi = [512, 0, 0, 0]  
-    flip = "vertical"  
-    scale_mm_per_px = 0.015923741126914887  
+    led_brightness = 0.40
+    camera_exposure_us = 16000
+    camera_gain_db = 1.0
+    roi = [497, -127, 0, 0]
+    flip = "vertical"
+    scale_mm_per_px = 0.015923741126914887
     live_preview = true  
 
     [devices.spraytec]
     enabled = true  
     append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt" 
-    ssop_file_path = ""  
-    smea_file_path = ""  
+    ssop_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\SOP\\261204_full_layer_tests_x3.ssop"
+    smea_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Measurement Data\\261214a.smea"  
 
     [devices.ops]
     enabled = true  
