@@ -513,6 +513,10 @@ silently producing incomplete data. Instrument logging consumes its internal
 storage. The previous user-calibration values, including shape correction 0.0,
 are retained with user calibration disabled; the manual documents 0.1-3.0
 for shape correction, so verify that the instrument accepts this setting.
+Running `devices/ops.py` directly checks what one OPS does with user calibration
+on (refractive index 1.33, shape correction 1.0): it prints the channel edges
+the instrument reports before and after, asks you to note the corrected range on
+the touchscreen, and then restores the normal settings.
 See the [OPS manual](https://kenelec.com.au/wp-content/uploads/2016/06/TSI_3330_Opticle_Particle_Sizer_Manual.pdf).
 
 ### Spraytec processing

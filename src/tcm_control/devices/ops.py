@@ -535,3 +535,88 @@ class OpticalParticleSizer:
             if self._socket is not None:
                 self._socket.close()
                 self._socket = None
+
+
+if __name__ == "__main__":
+    # Check what the OPS does with user calibration (refractive index
+    # correction) switched on: does it keep our bin edges in µm and move the
+    # brightness thresholds behind them, or does it move the edges? Run this in
+    # the lab with one OPS connected; it restores the normal settings at the end.
+
+    # ------------------------------------------------------------------
+    # 0. Settings
+    # ------------------------------------------------------------------
+    OPS_NAME = "OPS1"
+    # Water, as in the Spraytec software
+    TEST_REFRACTIVE_INDEX_REAL = 1.33
+    TEST_REFRACTIVE_INDEX_IMAGINARY = 0.0
+    # Spherical droplets (the manual allows 0.1-3.0)
+    TEST_SHAPE_CORRECTION_FACTOR = 1.0
+    # The bin edges of the experiment configs
+    TEST_BIN_BOUNDARIES_UM = [
+        0.300, 0.374, 0.465, 0.579, 0.721, 0.897, 1.117, 1.391,
+        1.732, 2.156, 2.685, 3.343, 4.162, 5.182, 6.451, 8.031, 10.000,
+    ]
+
+    def print_edges(label: str, reply: str) -> None:
+        """Print the edges of an RMODECHSETUP reply next to the requested ones."""
+        print(f"\n{label}\n  raw reply: {reply}")
+        values = [value for value in reply.split(",") if value.strip()]
+        edges = [float(value) for value in values[1:]]
+        for requested, edge in zip(TEST_BIN_BOUNDARIES_UM, edges):
+            print(f"  requested {requested:6.3f} um   OPS {edge:6.3f} um"
+                  f"   ratio {edge / requested:.3f}")
+
+    # ------------------------------------------------------------------
+    # 1. Connect: the driver writes the normal settings (user calibration off)
+    # ------------------------------------------------------------------
+    ops = OpticalParticleSizer(TEST_BIN_BOUNDARIES_UM, name=OPS_NAME,
+                               ip=resolve_ip_address(OPS_NAME))
+    try:
+        print(f"\nUser calibration now: {ops._send('RMODEUSERCAL')}")
+        print_edges("Channel edges with user calibration off:",
+                    ops._send("RMODECHSETUP"))
+
+        # --------------------------------------------------------------
+        # 2. Switch user calibration on, and read the edges back
+        # --------------------------------------------------------------
+        user_cal = (f"WMODEUSERCAL 1,{DEAD_TIME_CORRECTION_ENABLED},{DENSITY:g},"
+                    f"{TEST_REFRACTIVE_INDEX_REAL:g},{TEST_REFRACTIVE_INDEX_IMAGINARY:g},"
+                    f"{TEST_SHAPE_CORRECTION_FACTOR:g}")
+        print(f"\nSending: {user_cal}")
+        ops._write(user_cal)
+        ops._write("MUPDATE")
+        ops._wait_for_status("Idle")
+        print(f"User calibration now: {ops._send('RMODEUSERCAL')}")
+        print_edges("Channel edges right after switching user calibration on:",
+                    ops._send("RMODECHSETUP"))
+
+        # --------------------------------------------------------------
+        # 3. Write our edges again with user calibration on
+        # --------------------------------------------------------------
+        boundaries = ",".join(f"{value:g}" for value in TEST_BIN_BOUNDARIES_UM)
+        try:
+            ops._write(f"WMODECHSETUP {NUMBER_OF_CHANNELS},{boundaries}")
+            ops._write("MUPDATE")
+            ops._wait_for_status("Idle")
+            print_edges("Channel edges after writing our edges again:",
+                        ops._send("RMODECHSETUP"))
+        except RuntimeError as exc:
+            print(f"\nThe OPS refused our edges with user calibration on: {exc}")
+
+        # --------------------------------------------------------------
+        # 4. Compare with the touchscreen
+        # --------------------------------------------------------------
+        wait_for_enter(
+            f"On the {OPS_NAME} touchscreen, open the channel setup and note the "
+            "'Index of Refraction Corrected' range (take a photo), then press "
+            "ENTER to restore the normal settings...")
+
+    finally:
+        # --------------------------------------------------------------
+        # 5. Restore the normal settings (user calibration off) and close
+        # --------------------------------------------------------------
+        ops._configure()
+        print(f"\nRestored. User calibration now: {ops._send('RMODEUSERCAL')}")
+        print_edges("Channel edges after restoring:", ops._send("RMODECHSETUP"))
+        ops.close()
