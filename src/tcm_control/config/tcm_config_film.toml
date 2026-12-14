@@ -49,8 +49,6 @@ prime_until_detected = true
     film_settling_time_s = 30
     infuse_volume_ml = 4.50
     infuse_rate_ml_min = 20 
-    # With priming: 3.55 gave 1.32 mm, 3.75 gave 1.10 mm (14 December 2026);
-    # 3.85 is interpolated for 1.0 mm
     withdraw_volume_ml = 3.85 
     withdraw_rate_ml_min = 5 
 
@@ -120,9 +118,9 @@ prime_until_detected = true
     z_lift_zero_mm = 339.7
 
         [geometry.spraytec.position]
-        x_ruler_mm = 731 
+        x_ruler_mm = 700 
         y_ruler_mm = 112
-        spraytec_target_z_mm = -20 
+        spraytec_target_z_mm = -10 
 
     [geometry.ops]
     position_ops1 = "Behind the cough machine, on the optical table as reference"

@@ -360,7 +360,8 @@ class OpticalParticleSizer:
                 if trigger_s is None:
                     writer.writerow(header)
                 else:
-                    writer.writerow([*header[:2], "time_since_trigger_s", *header[2:]])
+                    writer.writerow(
+                        [*header[:2], "time_since_trigger_s", *header[2:]])
                 for row in reader:
                     if len(row) != len(header):
                         continue
@@ -394,7 +395,8 @@ class OpticalParticleSizer:
             with self._record_path.open("w", newline="") as file:
                 writer = csv.writer(file)
                 writer.writerow(
-                    ["elapsed_s", "time", "trigger_elapsed_s", "sample_second_s", "valid_sample"]
+                    ["elapsed_s", "time", "trigger_elapsed_s",
+                        "sample_second_s", "valid_sample"]
                     + [f"bin_{i}_count" for i in range(1, 17)]
                     + ["above_bin_16_count", "flow_lpm", "sheath_flow_lpm",
                        "laser_current_ma", "laser_scatter_v", "flow_temperature_c",
@@ -546,7 +548,7 @@ if __name__ == "__main__":
     # ------------------------------------------------------------------
     # 0. Settings
     # ------------------------------------------------------------------
-    OPS_NAME = "OPS1"
+    OPS_NAME = "OPS2"
     # Water, as in the Spraytec software
     TEST_REFRACTIVE_INDEX_REAL = 1.33
     TEST_REFRACTIVE_INDEX_IMAGINARY = 0.0
@@ -602,7 +604,8 @@ if __name__ == "__main__":
             print_edges("Channel edges after writing our edges again:",
                         ops._send("RMODECHSETUP"))
         except RuntimeError as exc:
-            print(f"\nThe OPS refused our edges with user calibration on: {exc}")
+            print(
+                f"\nThe OPS refused our edges with user calibration on: {exc}")
 
         # --------------------------------------------------------------
         # 4. Compare with the touchscreen
@@ -618,5 +621,6 @@ if __name__ == "__main__":
         # --------------------------------------------------------------
         ops._configure()
         print(f"\nRestored. User calibration now: {ops._send('RMODEUSERCAL')}")
-        print_edges("Channel edges after restoring:", ops._send("RMODECHSETUP"))
+        print_edges("Channel edges after restoring:",
+                    ops._send("RMODECHSETUP"))
         ops.close()
