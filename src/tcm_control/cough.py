@@ -49,6 +49,7 @@ from tcm_utils.file_dialogs import ensure_directory_path, find_repo_root
 from tcm_utils.io_utils import (
     prompt_input,
     prompt_yes_no,
+    wait_for_enter,
     wait_with_progress,
     beep,
     export_all_pdfs_to_pngs_in_directory,
@@ -146,10 +147,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
         latest_experiment_name = logger.latest_experiment_display_name(
             series_directory)
-        experiment_prompt = "Enter experiment name"
+        experiment_prompt = "Type an experiment name"
         if latest_experiment_name is not None:
             experiment_prompt = (
-                "Enter experiment name "
+                "Type an experiment name "
                 f"(latest in series: {latest_experiment_name})"
             )
     else:
@@ -161,11 +162,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
     if save_data:
         experiment_name = config["experiment"]["name"]
         if experiment_name is None:
-            prompt = experiment_prompt or "Enter experiment name"
+            prompt = experiment_prompt or "Type an experiment name"
             experiment_name = prompt_input(
-                f"{prompt} (optional; press ENTER to skip): ",
+                f"{prompt} and press ENTER, or press ENTER to skip...",
                 value_type="string",
-            ).strip() or None
+                allow_empty=True,
+            )
     else:
         experiment_name = None
     config["experiment"]["name"] = experiment_name
@@ -180,6 +182,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
     output_dir: Optional[Path] = None
     console_log_path: Optional[Path] = None
+    comments_path: Optional[Path] = None
     if save_data:
         assert series_directory is not None
         assert console_log is not None
@@ -200,6 +203,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
         console_log_path = console_log.relocate(
             logger.create_console_log_path(output_dir))
         print(f"Session console log file: {console_log_path}")
+
+        # Create the comments file now, so comments can be typed into it
+        # during the measurement (they are shown and added to at the end)
+        comments_path = logger.create_comments_file(output_dir)
 
     else:
         # No output directory exists in non-saving mode
@@ -281,7 +288,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 ))
                 # Ask for the position when the config leaves it empty
                 ops_geometry[f"position_{ops_name.lower()}"] = ops_position or prompt_input(
-                    f"Describe the {ops_name} position and press ENTER: ", value_type="string"
+                    f"Type a description of the {ops_name} position and press ENTER...",
+                    value_type="string"
                 )
 
         # Set up Spraytec and position if enabled
@@ -327,22 +335,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 spraytec_inputs["ssop_file_path"] = spraytec.copy_reference_file(
                     spraytec_inputs["ssop_file_path"], file_type="ssop")
 
-            # The SOP measures its background at the start, so the windows must be clean
-            spraytec_windows_clean = prompt_yes_no(
-                "Press ENTER to confirm that the Spraytec windows are clean "
-                "or type 'n' if this was not checked: ",
-                default=True)
-
-            spraytec_laser_intensity = prompt_input(f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, and enter Spraytec laser intensity (%): ",
-                                                    value_type="float", min_value=0, max_value=100)
-            log_laser_intensity(time_start, spraytec_laser_intensity)
-
-            prompt_yes_no(
-                "Press ENTER to confirm that Spraytec SOP is waiting for a trigger...",
-                default=True)
-
         # Record every OPS continuously from here on, then zero-measure each
-        # one in turn (a single zero filter is moved between devices)
+        # one in turn (a single zero filter is moved between devices).
+        # This is done before the Spraytec SOP is started, so the SOP does
+        # not sit waiting for a trigger during the zero measurements.
         ops_dir: Optional[Path] = None
         if ops_devices:
             assert output_dir is not None and ops_inputs is not None
@@ -355,16 +351,16 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Zero-measure the OPS units one by one, skipping those already done
             for ops in ops_devices:
                 zero_done = prompt_yes_no(
-                    f"Has a zero measurement already been done on {ops.name} today? "
-                    "(press ENTER to confirm, type 'n' to record one now)",
+                    f'Press ENTER to confirm a zero measurement was already done on '
+                    f'{ops.name} today or type "n" to record one now...',
                     default=True)
                 if zero_done:
                     ops_zero_measurement_this_round[ops.name] = False
                     continue
 
                 # Record the zero window from the moment the filter is fitted
-                prompt_yes_no(f"Press ENTER once the zero filter is fitted on {ops.name}...",
-                              default=True)
+                wait_for_enter(f"Press ENTER to confirm the zero filter is fitted on "
+                               f"{ops.name} or press Ctrl+C to cancel...")
                 zero_start_s = ops.recording_s()
                 wait_with_progress(
                     wait_s=ops_inputs["zero_duration_s"],
@@ -382,8 +378,26 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
                 ops_zero_measurement_this_round[ops.name] = True
-                prompt_yes_no(f"Press ENTER to confirm that the zero filter has "
-                              f"been removed from {ops.name}...", default=True)
+                wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
+                               f"from {ops.name} or press Ctrl+C to cancel...")
+
+        # Start the Spraytec SOP once the OPS zero measurements are done
+        if record_droplet_size_spraytec:
+            # The SOP measures its background at the start, so the windows must be clean
+            spraytec_windows_clean = prompt_yes_no(
+                'Press ENTER to confirm the Spraytec windows are clean '
+                'or type "n" if this was not checked...',
+                default=True)
+
+            spraytec_laser_intensity = prompt_input(
+                f"Start Spraytec SOP {spraytec_inputs['ssop_file_path'].name}, then type "
+                "the Spraytec laser intensity in % and press ENTER...",
+                value_type="float", min_value=0, max_value=100)
+            log_laser_intensity(time_start, spraytec_laser_intensity)
+
+            wait_for_enter(
+                "Press ENTER to confirm the Spraytec SOP is waiting for a trigger "
+                "or press Ctrl+C to cancel...")
 
         # ----------------------------------------------------------------------
         # 5) Configure cough machine
@@ -533,7 +547,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 # Ask for cleaning protocol
                 layer_inputs = config["film"]["layer"]
                 if config["film"]["clean_tubes"]["repetitions"] > 0 and prompt_yes_no(
-                    "Clean the tubes before starting the experiment? (press ENTER to confirm, type 'n' to skip)",
+                    'Press ENTER to clean the tubes before starting the experiment '
+                    'or type "n" to skip...',
                         default=True) and pump is not None:
 
                     # Resolve tube-cleaning settings only when cleaning is selected
@@ -554,23 +569,19 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 for run_idx in range(-1 if cough_inputs["test_run"] else 0, cough_inputs["nr_runs"]):
                     is_test_run = run_idx == -1
                     if is_test_run:
-                        if not prompt_yes_no(
+                        wait_for_enter(
                             "Press ENTER to confirm the syringe is filled with > "
-                            f"{layer_inputs['infuse_volume_ml']} mL for the test run...",
-                            default=True,
-                        ):
-                            print("Aborted.")
-                            exit(1)
+                            f"{layer_inputs['infuse_volume_ml']} mL for the test run "
+                            "or press Ctrl+C to cancel..."
+                        )
                         print("\nSTARTING TEST RUN")
                     else:
                         if run_idx == 0:
-                            if not prompt_yes_no(
+                            wait_for_enter(
                                 "Press ENTER to confirm the syringe is filled with > "
-                                f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL...",
-                                default=True,
-                            ):
-                                print("Aborted.")
-                                exit(1)
+                                f"{layer_inputs['infuse_volume_ml']*cough_inputs['nr_runs']} mL "
+                                "or press Ctrl+C to cancel..."
+                            )
                         print(
                             f"\nSTARTING RUN {run_idx + 1}/{cough_inputs['nr_runs']}")
 
@@ -804,11 +815,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                 # FIRST RUN
                 # Ask for confirmation that the laser is turned on
-                prompt_yes_no(
-                    "Press ENTER to confirm that the PIV laser is turned on...")
+                wait_for_enter(
+                    "Press ENTER to confirm the PIV laser is turned on "
+                    "or press Ctrl+C to cancel...")
 
                 # Optionally flush the nebuliser system to remove leftover particles
-                if prompt_yes_no("Flush the nebuliser system before starting? (press ENTER to confirm, type 'n' to skip)"):
+                if prompt_yes_no(
+                        'Press ENTER to flush the nebuliser system before starting '
+                        'or type "n" to skip...'):
                     tcm.set_nebuliser_pressure(
                         flush_inputs["flush_pressure_bar"])
                     wait_with_progress(
@@ -1026,16 +1040,17 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             )
             time_finish = timestamp_str()
 
-            # Collect comments
-            comments = ask_user_for_comments(output_dir=output_dir)
+            # Show the comments typed during the experiment and ask for more
+            assert comments_path is not None
+            comments = ask_user_for_comments(comments_path)
 
             # Optional Spraytec post-processing.
             spraytec_audit_path = None
             if record_droplet_size_spraytec:
                 assert spraytec is not None
-                prompt_yes_no(
-                    "Press ENTER if the Spraytec has finished processing and exporting the measurement(s)...",
-                    default=True,
+                wait_for_enter(
+                    "Press ENTER to confirm the Spraytec has finished processing and "
+                    "exporting the measurement(s) or press Ctrl+C to cancel..."
                 )
                 spraytec_audit_path = spraytec.save_data(
                     append_file_path=config["devices"]["spraytec"]["append_file_path"],

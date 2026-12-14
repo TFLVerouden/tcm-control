@@ -21,6 +21,7 @@ from tcm_utils.io_utils import (
     pick_file,
     make_minimal_progress_bar,
     prompt_yes_no,
+    wait_for_enter,
 )
 from tcm_utils.time_utils import timestamp_str
 from pathlib import Path
@@ -187,8 +188,8 @@ class Spraytec:
         # ------------------------------------------------------------
         start_dt = _parse_start_time(start_time)
         while True:
-            prompt_yes_no("Press ENTER to confirm the averages are saved...",
-                          default=True)
+            wait_for_enter("Press ENTER to confirm the averages are saved "
+                           "or press Ctrl+C to cancel...")
             new_files = sorted(
                 (path for path in averages_dir.glob("*.txt")
                  if start_dt is None
@@ -199,8 +200,8 @@ class Spraytec:
             print(f"No .txt file was saved in {averages_dir} after the experiment "
                   "started.")
             if not prompt_yes_no(
-                    "Look again? (press ENTER for yes, or type 'n' to skip the "
-                    "averages; the Spraytec processing then fails)", default=True):
+                    'Press ENTER to look again or type "n" to skip the averages '
+                    '(the Spraytec processing then fails)...', default=True):
                 return None
         source = new_files[-1]
         if len(new_files) > 1:
@@ -623,7 +624,8 @@ class Spraytec:
                     current_size_mb = append_file_size_bytes / (1024 * 1024)
                     archive_now = prompt_yes_no(
                         "Spraytec append file is large "
-                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). Archive now? (press ENTER for yes or type 'n')?",
+                        f"({current_size_mb:.1f} MB > {max_size_mb:.1f} MB). "
+                        'Press ENTER to archive it now or type "n" to keep it...',
                         default=True,
                     )
                     if archive_now:
@@ -644,7 +646,8 @@ class Spraytec:
                     print(f"Spraytec debug: {err}")
 
                 retry_now = prompt_yes_no(
-                    "Retry Spraytec append-file parsing now? (press ENTER for yes or type 'n')",
+                    'Press ENTER to retry parsing the Spraytec append file '
+                    'or type "n" to skip saving...',
                     default=True,
                 )
                 if retry_now:
@@ -768,7 +771,7 @@ def _apply_min_rows_filter(
     should_reject = prompt_yes_no(
         "Spraytec: found "
         f"{len(short_blocks)} block(s) with fewer than {min_rows_per_block} row(s). "
-        "Reject these short outputs? (press ENTER for yes or type 'n')",
+        'Press ENTER to reject these short outputs or type "n" to keep them...',
         default=True,
     )
     if not should_reject:

@@ -141,7 +141,12 @@ experiment_dir/
 ```
 
 Experiment-wide files such as the config copy, flow curve, comments, and
-console log remain in `experiment_dir`. The example filenames are timestamped;
+console log remain in `experiment_dir`. `comments.txt` is created empty as soon
+as the experiment folder exists, and its path is printed, so you can type
+comments into it during the measurement. At the end, its contents are shown and
+you are asked for further comments, which are appended to the file; save the
+file in your editor before answering, because saving it afterwards would
+overwrite the appended text. The full file contents also go into the metadata. The example filenames are timestamped;
 the exact run-log names can vary. When calling device methods directly,
 `run()` and `receive_run_log()` save into the `output_dir` you provide.
 `detect_droplets_and_run()` treats `output_dir` as the experiment folder and
@@ -338,7 +343,7 @@ grey level differs by more than `auto_approve_pixel_threshold` (default 20, on
 0-255 for 8-bit images). If at most `auto_approve_max_changed_fraction` of the
 pixels changed (default 0.0001, so 0.01 %), the channel is approved without the
 window or the question. Otherwise, and in the first run, which has no reference
-yet, you are asked as before. The changed fraction is
+yet, a two-tone beep sounds and you are asked as before. The changed fraction is
 printed each time, so you can tune both thresholds. Each cleaning is recorded in
 `metadata.json` under `runtime.channel_cleaning`, with the `run` (`"test"` for
 the film test run), the number of `attempts`, whether it was `auto_approved`,
@@ -397,8 +402,9 @@ refractive index, and the pre- and post-run times around the cough trigger. The
 alarm threshold is optional; without it, `DEFAULT_ALARM_THRESHOLD` in
 `devices/ops.py` (4000 particles/cm3) is used. The refractive index
 (`refractive_index_real`, `refractive_index_imaginary`) is optional too; it
-defaults to water (1.33 + 0.0i), as set in the Spraytec software. After all devices are connected,
-every OPS starts recording continuously to `ops/ops<N>_full.csv` in
+defaults to water (1.33 + 0.0i), as set in the Spraytec software. After all
+devices are connected (and the Spraytec is positioned, but before its SOP is
+started), every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
 for each OPS it asks whether a zero measurement has already been done, and if

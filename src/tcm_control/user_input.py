@@ -3,9 +3,8 @@
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
-from tcm_control import logger
 from tcm_control.devices.vertical_stage import DEFAULT_POLL_INTERVAL_S, DEFAULT_TIMEOUT_S, DEFAULT_TOLERANCE_MM
-from tcm_utils.io_utils import prompt_input, prompt_yes_no, wait_with_progress
+from tcm_utils.io_utils import prompt_input, wait_for_enter, wait_with_progress
 
 if TYPE_CHECKING:
     from tcm_control.devices.vertical_stage import VerticalStage
@@ -13,20 +12,15 @@ if TYPE_CHECKING:
 
 def ask_start_confirmation(experiment_name: Optional[str],
                            confirm_before_starting_run: bool = True) -> None:
-    """Ask the user to confirm experiment start."""
+    """Ask the user to confirm experiment start (only Ctrl+C cancels)."""
     if not confirm_before_starting_run:
         return
     if experiment_name:
-        prompt = f"Press ENTER to start experiment \"{experiment_name}\"..."
+        prompt = (f"Press ENTER to start experiment \"{experiment_name}\" "
+                  "or press Ctrl+C to cancel...")
     else:
-        prompt = "Press ENTER to start experiment..."
-    result = prompt_yes_no(
-        prompt, default=True
-    )
-
-    if not result:
-        print("Aborted.")
-        raise SystemExit(1)
+        prompt = "Press ENTER to start the experiment or press Ctrl+C to cancel..."
+    wait_for_enter(prompt)
 
 
 def wait_or_confirm_next_run(
@@ -44,24 +38,43 @@ def wait_or_confirm_next_run(
         )
 
     if confirm_before_starting_next_run:
-        prompt_yes_no(
-            f"Press ENTER to continue with run {next_run_number}/{nr_runs}...",
-            default=True,
+        wait_for_enter(
+            f"Press ENTER to continue with run {next_run_number}/{nr_runs} "
+            "or press Ctrl+C to cancel..."
         )
 
 
-def ask_user_for_comments(output_dir: Path) -> str:
-    """Prompt user comments and store them in the experiment directory."""
+def ask_user_for_comments(comments_path: Path) -> str:
+    """Show the comments typed so far, ask for more and append them.
 
-    print(
-        "Enter comments for this run "
-        "(press ENTER to confirm, leave empty to skip): "
-    )
-    comments = input(">> ")
-    if comments:
-        logger.write_comments(output_dir, comments)
+    The comments file is created at the start of the experiment, so it can be
+    edited in a text editor during the measurement. The new comments are
+    appended to the file as it is on disk when ENTER is pressed. Returns the
+    full contents of the file.
+    """
+    # Show what was already typed into the file during the experiment
+    # ("utf-8-sig" also reads files that Windows Notepad saved with a BOM)
+    existing = comments_path.read_text(encoding="utf-8-sig").strip()
+    if existing:
+        print(f"\nComments so far in {comments_path.name}:")
+        print(existing)
 
-    return comments
+    # Ask for further comments. An editor that saves the file after this
+    # would overwrite the appended text, so ask to save it before answering.
+    extra = wait_for_enter(
+        f"Save {comments_path.name} if you edited it, then type any further "
+        "comments and press ENTER, or press ENTER to skip...")
+
+    # Append on a new line, after whatever the file holds now
+    if extra:
+        current = comments_path.read_text(encoding="utf-8-sig")
+        with open(comments_path, "a", encoding="utf-8") as f:
+            if current and not current.endswith("\n"):
+                f.write("\n")
+            f.write(extra + "\n")
+        print(f"Comments saved to {comments_path}")
+
+    return comments_path.read_text(encoding="utf-8-sig").strip()
 
 
 def set_spraytec_pos(
@@ -91,23 +104,23 @@ def set_spraytec_pos(
         print("Set the cough machine stage to the desired position and read off the x/y values")
         if x_ruler_mm is None:
             x_ruler_mm = prompt_input(
-                "  x: from cough machine stage ruler (along-airflow) [mm]: ",
+                "Type x from the cough machine stage ruler (along-airflow) in mm and press ENTER...",
                 value_type="float",
                 min_value=0.0,
                 max_value=1000.0,
             )
         if y_ruler_mm is None:
             y_ruler_mm = prompt_input(
-                "  y: from cough machine stage ruler (cross-airflow) [mm]: ",
+                "Type y from the cough machine stage ruler (cross-airflow) in mm and press ENTER...",
                 value_type="float",
                 min_value=2.0,
                 max_value=200.0,
             )
 
     if spraytec_target_z_mm is None:
-        print("Enter the desired measurement height z in mm; the lift will be moved automatically")
+        print("Choose the Spraytec measurement height z; the lift will be moved automatically")
         spraytec_target_z_mm = prompt_input(
-            "  z: target Spraytec height [mm]: ",
+            "Type the target Spraytec height z in mm and press ENTER...",
             value_type="float",
         )
 
