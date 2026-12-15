@@ -50,25 +50,22 @@ SPRAYTEC_MAX_DIR_NAME_LENGTH = 24
 # any previously logged measurement.
 LASER_INTENSITY_DROP_THRESHOLD = 0.5
 LASER_INTENSITY_LOG = Path(__file__).resolve().parents[3] / \
-    ".config" / "spraytec_laser_intensity.txt"
+    ".config" / "spraytec_laser_intensity.csv"
+LASER_INTENSITY_COLUMNS = ["datetime", "laser_intensity_percent"]
 
 
 def log_laser_intensity(start_time: str, intensity: float,
                         log_path: Path = LASER_INTENSITY_LOG) -> None:
     """Append the intensity to the (untracked) log and warn on a drop.
 
-    Log lines are tab-separated: experiment start time, intensity (%).
+    Each CSV row holds the experiment start time and the intensity (%).
     """
+    is_new = not log_path.exists()
     previous: list[tuple[str, float]] = []
-    if log_path.exists():
-        for line in log_path.read_text(encoding="utf-8").splitlines():
-            parts = line.split("\t")
-            if len(parts) != 2:
-                continue
-            try:
-                previous.append((parts[0], float(parts[1])))
-            except ValueError:
-                continue
+    if not is_new:
+        with log_path.open(newline="", encoding="utf-8") as f:
+            previous = [(row["datetime"], float(row["laser_intensity_percent"]))
+                        for row in csv.DictReader(f)]
 
     # Only the most recent measurement that is too far above this one
     for prev_time, prev_value in reversed(previous):
@@ -81,8 +78,11 @@ def log_laser_intensity(start_time: str, intensity: float,
             break
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8") as f:
-        f.write(f"{start_time}\t{intensity}\n")
+    with log_path.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if is_new:
+            writer.writerow(LASER_INTENSITY_COLUMNS)
+        writer.writerow([start_time, intensity])
 
 
 def warn_if_experiment_dir_name_too_long(

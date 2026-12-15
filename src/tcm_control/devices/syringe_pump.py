@@ -1,3 +1,4 @@
+import csv
 import re
 import time
 from collections.abc import Callable
@@ -8,11 +9,12 @@ from tcm_utils.io_utils import prompt_input
 from tcm_utils.time_utils import timestamp_str
 
 # The estimated syringe content is kept in this (untracked) log, like the
-# Spraytec laser intensity: one tab-separated line per pump assignment, refill
+# Spraytec laser intensity: one CSV row per pump assignment, refill
 # or typed-in content, holding the time, the change (mL), the new content (mL)
 # and what happened. It is only an indication: an assignment that is stopped
 # early still counts with its full volume
-SYRINGE_LOG = Path(__file__).resolve().parents[3] / ".config" / "syringe.txt"
+SYRINGE_LOG = Path(__file__).resolve().parents[3] / ".config" / "syringe_volume.csv"
+SYRINGE_LOG_COLUMNS = ["datetime", "change_mL", "content_mL", "note"]
 
 # Expected priming volume per film run, only used for the syringe estimate at
 # the start of an experiment (measured on 14 Dec 2026: 0.05 mL in the test run,
@@ -68,19 +70,23 @@ def read_syringe_content(log_path: Path = SYRINGE_LOG) -> float | None:
     """Return the last estimated syringe content (mL), or None without a log."""
     if not log_path.exists():
         return None
-    lines = [line for line in log_path.read_text(encoding="utf-8").splitlines()
-             if line.strip()]
-    if not lines:
+    with log_path.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
         return None
-    return float(lines[-1].split("\t")[2])
+    return float(rows[-1]["content_mL"])
 
 
 def write_syringe_line(change_ml: float, content_ml: float, note: str,
                        log_path: Path = SYRINGE_LOG) -> None:
-    """Append one line (time, change, new content, note) to the syringe log."""
+    """Append one row (time, change, new content, note) to the syringe log."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8") as f:
-        f.write(f"{timestamp_str()}\t{change_ml:+.3f}\t{content_ml:.3f}\t{note}\n")
+    is_new = not log_path.exists()
+    with log_path.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if is_new:
+            writer.writerow(SYRINGE_LOG_COLUMNS)
+        writer.writerow([timestamp_str(), f"{change_ml:+.3f}", f"{content_ml:.3f}", note])
 
 
 def enter_syringe_content(log_path: Path = SYRINGE_LOG) -> float:

@@ -71,9 +71,10 @@ for connection and command details.
 
 ### Syringe content
 
-The driver keeps an estimate of the syringe content in `.config/syringe.txt`
-(untracked, like the Spraytec laser intensity log). Every pump assignment adds a
-tab-separated line with the time, the change in mL (negative when infusing), the
+The driver keeps an estimate of the syringe content in `.config/syringe_volume.csv`
+(untracked, like the Spraytec laser intensity log
+`.config/spraytec_laser_intensity.csv`). Every pump assignment adds a
+row with the time, the change in mL (negative when infusing), the
 new content in mL and what happened. A changed infusion target (the switch from
 priming to the layer infusion) is logged as the difference with the previous
 target. The estimate is only an indication: an infusion or withdrawal that is
