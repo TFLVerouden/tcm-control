@@ -297,7 +297,8 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     f"{syringe_content_ml:.2f} mL)...",
                     value_type="float", allow_empty=True)
                 if refill_ml:
-                    syringe_content_ml = log_syringe_change(refill_ml, "refill")
+                    syringe_content_ml = log_syringe_change(
+                        refill_ml, "refill")
 
         # Film mode: one syringe check for the whole experiment
         if experiment_mode == "film":
@@ -503,7 +504,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             log_laser_intensity(time_start, spraytec_laser_intensity)
 
             wait_for_enter(
-                "Press ENTER to confirm the Spraytec SOP is waiting for a trigger "
+                "Press Start in the Spraytec software and then press ENTER to confirm it is waiting for a trigger "
                 "or press Ctrl+C to cancel...")
 
         # ----------------------------------------------------------------------
