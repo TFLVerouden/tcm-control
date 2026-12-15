@@ -1,13 +1,14 @@
 [experiment]
-name             = "protocol_check"
+name             = "dry_run"
 mode             = "piv"
 save_data        = true
-series_directory = "C:\\Data\\Tests\\261204_piv_tests"
+series_directory = "C:\\Data\\PIV\\260820_piv\\particle_size"
 
 [run]
-nr_runs                          = 3
+nr_runs                          = 5
 multi_run_interval_s             = 0.0
 confirm_before_starting_next_run = true
+test_run                         = false
 flow_curve_csv_path              = "step_10-0Lps_300ms"
 wait_before_run_ms               = 0.0
 debug_mode                       = false
@@ -23,14 +24,19 @@ fan_speed_during_experiment      = 0.0
     intermediate_time_s   = 5
 
     [run.clean_channel]
+    confirm_clean                     = true
+    auto_approve                      = true
 
         [run.clean_channel.air_bursts]
-        burst_repetitions  = 1
-        burst_duration_s   = 10.0
+        burst_repetitions  = 0 # 3
+        burst_duration_s   = 2.5
         burst_pressure_bar = 5.0
+        cleaning_nozzle_enabled = true
+        cleaning_nozzle_lead_s = 2.0
+        cleaning_nozzle_close_before_end_s = 0.0
 
         [run.clean_channel.drying]
-        drying_duration_s       = 30.0
+        drying_duration_s       = 0 # 30
         drying_pressure_bar     = 2.5
         drying_valve_current_ma = 13.0
 
@@ -42,40 +48,41 @@ fan_speed_during_experiment      = 0.0
     z_lift_zero_mm  = 339.7
 
         [geometry.spraytec.position]
-        x_ruler_mm           = ""
+        x_ruler_mm           = 865
         y_ruler_mm           = 111.6
         spraytec_target_z_mm = 0
 
     [geometry.ops]
-    position_ops2 = "slightly behind spraytec"
+    position_ops1 = "x ≈ 186 cm, y ≈ 0 cm, z ≈ 0 cm"
+    position_ops2 = "x ≈ 38 cm, y ≈ 0 cm, z ≈ -2 cm"
 
 [piv]
 
     [piv.nebuliser]
     nebulisers_enabled = false # optional; default: true
-    fill_time_s        = 20.0
+    fill_time_s        = 60.0
     pressure_bar       = 0.1
     pre_run_start_s    = 0.0
     post_run_finish_s  = 0.0
 
         [piv.nebuliser.flush]
         flush_duration_s   = 5.0
-        flush_pressure_bar = 0.3
+        flush_pressure_bar = 0.2
 
 [devices]
 
     [devices.camera]
-    led_brightness     = 1.0
-    camera_exposure_us = 1000
-    camera_gain_db     = 0.0
-    roi                = [512, 0, 0, 0]
-    flip               = "vertical"
-    scale_mm_per_px    = 0.015923741126914887
-    live_preview       = true
+    led_brightness = 0.40
+    camera_exposure_us = 16000
+    camera_gain_db = 1.0
+    roi = [497, -127, 0, 0]
+    flip = "vertical"
+    scale_mm_per_px = 0.015923741126914887
+    live_preview = true 
 
     [devices.spraytec]
     enabled          = true
-    append_file_path = ""
+    append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt"
 
     [devices.ops]
     enabled = true
@@ -100,6 +107,9 @@ fan_speed_during_experiment      = 0.0
         8.031,
         10.000,
     ]
+    max_recording_s = 3600
+    zero_duration_s = 30.0  
+    zero_max_counts = 20.0
 
         [devices.ops.user_calibration]
         refractive_index_real = 1.33  # optional; default: 1.33
