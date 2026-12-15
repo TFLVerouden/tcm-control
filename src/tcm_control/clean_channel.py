@@ -19,7 +19,7 @@ from tcm_control.devices.cough_machine import (
     DEFAULT_SETTLE_TOLERANCE_BAR, DEFAULT_SETTLE_POLL_INTERVAL_S,
 )
 from tcm_utils.io_utils import (
-    countdown_beep, load_image, make_minimal_progress_bar, prompt_yes_no,
+    beep, load_image, make_minimal_progress_bar, prompt_yes_no,
 )
 
 if TYPE_CHECKING:
@@ -146,7 +146,8 @@ def clean_channel(
             # measured always follow the config
             check_window = CameraWindow(
                 window, camera.output_dir / "snapshots", snapshot_name="channel_check")
-            controls = check_window.add_controls(camera, tcm, led_brightness=brightness)
+            controls = check_window.add_controls(
+                camera, tcm, led_brightness=brightness)
             status = ("Answer in the terminal" if redo_on_request
                       else "Close this window or press Esc to continue")
             check_window.show(frame, status=status)
@@ -172,7 +173,8 @@ def clean_channel(
             else:
                 clean = True
                 if camera is not None:
-                    print("Close the channel cleaning check window or press Esc to continue.")
+                    print(
+                        "Close the channel cleaning check window or press Esc to continue.")
                     while check_window.open:
                         show_live_frame()
                         check_window.process_events()
@@ -251,7 +253,8 @@ def _clean_once(
     if burst_repetitions < 0:
         raise ValueError("repetitions must be >= 0")
     if cleaning_nozzle_enabled and (
-        cleaning_nozzle_lead_s + burst_duration_s - cleaning_nozzle_close_before_end_s <= 0
+        cleaning_nozzle_lead_s + burst_duration_s -
+            cleaning_nozzle_close_before_end_s <= 0
     ):
         raise ValueError(
             "cleaning_nozzle_close_before_end_s must be smaller than "
@@ -348,7 +351,7 @@ def _clean_once(
             if show_prints:
                 print(f"\r{opening_msg}{' ' * clear_tail}", end="", flush=True)
 
-            countdown_beep()
+            beep()
             try:
                 # Open the proportional valve fully; air flows once the solenoid opens
                 tcm.set_valve_current(20, echo=echo)
@@ -375,7 +378,8 @@ def _clean_once(
                     tcm.close_cleaning_nozzle(echo=echo)
 
                 # Close the main solenoid at the end of the burst
-                time.sleep(max(0.0, solenoid_opened_at + burst_duration_s - time.monotonic()))
+                time.sleep(max(0.0, solenoid_opened_at +
+                           burst_duration_s - time.monotonic()))
                 tcm.close_solenoid(echo=echo)
             finally:
                 # Make sure the cleaning nozzle is closed, also after an error

@@ -985,7 +985,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             run_dir, temperature, humidity)
 
                     # Start seeding air flow
-                    beep()
+                    countdown_beep()
                     print("Turning on nebuliser air flow")
                     tcm.set_nebuliser_pressure(nebuliser_pressure_bar)
                     seeding_stopped = False
