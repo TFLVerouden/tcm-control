@@ -24,7 +24,7 @@ IP_CONFIG_LOCATION = {"filename": CONNECTIONS_FILENAME, "section": IP_ADDRESSES_
 DEFAULT_PORT = 3602
 SAMPLE_INTERVAL_S = 1
 # Upper size the OPS sizes reliably; the plots grey out the sizes above the bin
-# edge closest to it
+# edge closest to it. Default of [devices.ops.processing].do_not_trust_above_um
 DO_NOT_TRUST_ABOVE_UM = 4.0
 DEFAULT_MAX_RECORDING_S = 7200
 # Expected OPS recording time per run (test run included); cough.py warns when

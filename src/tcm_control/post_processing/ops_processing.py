@@ -9,7 +9,8 @@ After the experiment, ``plot_experiment_size_distributions`` compares all OPS
 units with the Spraytec in ``size_distributions.pdf`` in each run folder, ``plot_experiment_ops_counts`` plots the counts in time of all runs
 in ``ops_counts_all_runs.pdf`` in the experiment folder, and
 ``plot_experiment_ops_size_distributions`` the counts per bin of all OPS units and
-runs in ``ops_size_distributions_all_runs.pdf``.
+runs in ``ops_size_distributions_all_runs.pdf`` (and ``_log.pdf``, on a logarithmic
+y-axis).
 """
 
 import csv
@@ -36,7 +37,10 @@ from tcm_control.post_processing.spraytec_processing import (
     MAX_RUNS_IN_COLOUR,
     OVERLAY_LINE_ALPHA,
     decade_above,
+    in_time_range,
+    read_processing_settings,
     read_spraytec_averages,
+    time_range_text,
 )
 from tcm_utils.file_dialogs import pick_folder
 from tcm_utils.io_utils import make_minimal_progress_bar, open_with_retry
@@ -44,6 +48,18 @@ from tcm_utils.plot_style import (
     plot_binned_area, raise_axis_frame, set_grid, set_title_with_subtitle,
     use_tcm_poster_style)
 from tcm_utils.scientific_cmaps import get_color
+
+# Default processing settings. An experiment can set its own in
+# [devices.ops.processing] of the config: these are read from the configuration in
+# metadata.json, and scripts/reprocess_experiment.py can change them afterwards
+DEFAULT_OPS_PROCESSING = {
+    # Only samples that end in this time range, in seconds relative to the trigger,
+    # are counted in the size distributions (None: no limit)
+    "time_range_start_s": None,
+    "time_range_end_s": None,
+    # Sizes above the bin edge closest to this value are greyed out
+    "do_not_trust_above_um": DO_NOT_TRUST_ABOVE_UM,
+}
 
 BIN_COLUMNS = [f"bin_{i}_count" for i in range(1, 17)]
 # Counted but not sized by the OPS: every particle above the last bin edge (10 um)
@@ -87,10 +103,10 @@ def format_ops_name(name: str) -> str:
     return re.sub(r"^ops(\d+)$", r"OPS \1", name, flags=re.IGNORECASE)
 
 
-def trust_limit_um(edges) -> float:
-    """The bin edge closest to DO_NOT_TRUST_ABOVE_UM on a logarithmic scale: the
+def trust_limit_um(edges, do_not_trust_above_um: float) -> float:
+    """The bin edge closest to ``do_not_trust_above_um`` on a logarithmic scale: the
     plots grey out the sizes above it."""
-    return min(edges, key=lambda edge: abs(math.log(edge / DO_NOT_TRUST_ABOVE_UM)))
+    return min(edges, key=lambda edge: abs(math.log(edge / do_not_trust_above_um)))
 
 
 def read_ops_edges(metadata: dict) -> dict[str, np.ndarray]:
@@ -119,9 +135,9 @@ def read_ops_edges(metadata: dict) -> dict[str, np.ndarray]:
     return edges_per_ops
 
 
-def style_diameter_axis(ax, edge_sets) -> None:
+def style_diameter_axis(ax, edge_sets, do_not_trust_above_um: float) -> None:
     """Log diameter axis over the bins of one or more OPS units (one list of edges
-    per unit): grey above the bin edge closest to DO_NOT_TRUST_ABOVE_UM (the
+    per unit): grey above the bin edge closest to ``do_not_trust_above_um`` (the
     lowest of the units) up to the right edge, and ticks at 1-9 times each power
     of ten, of which the outermost ones on the axis and the decades are labelled."""
     # x-limits from the OPS bins with the usual margin, so that other data (the
@@ -131,7 +147,8 @@ def style_diameter_axis(ax, edge_sets) -> None:
     hi = max(edges[-1] for edges in edge_sets)
     margin = (hi / lo) ** plt.rcParams["axes.xmargin"]
     ax.set_xlim(lo / margin, hi * margin)
-    trust_limit = min(trust_limit_um(edges) for edges in edge_sets)
+    trust_limit = min(trust_limit_um(edges, do_not_trust_above_um)
+                      for edges in edge_sets)
     if trust_limit < hi:
         ax.axvspan(trust_limit, hi * margin, color="lightgrey",
                    alpha=0.5, linewidth=0, zorder=1)
@@ -184,13 +201,28 @@ def center_title_over_axes(ax, ax_over) -> None:
             artist.xy = (x, 1)
 
 
-def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
+def read_bin_counts(
+    ops_csv: Path, processing: dict | None = None,
+) -> tuple[np.ndarray, float, int]:
     """Return the per-bin counts and the oversize count, both summed over all
-    samples, and the sample count."""
+    samples, and the sample count.
+
+    With ``processing`` (see DEFAULT_OPS_PROCESSING), only the samples in its time
+    range are used; that needs an ``ops<N>.csv`` of a run, with the time since the
+    trigger."""
     with open_with_retry(ops_csv, newline="") as file:
         rows = list(csv.DictReader(file))
     if not rows:
         raise ValueError(f"No OPS samples in {ops_csv}")
+    if processing is not None:
+        in_range = in_time_range(
+            np.array([float(row["time_since_trigger_s"]) for row in rows]), processing)
+        rows = [row for row, use in zip(rows, in_range) if use]
+        if not rows:
+            raise ValueError(
+                f"No OPS samples in {ops_csv} {time_range_text(processing)}. Check the "
+                "time range in [devices.ops.processing] (time_range_start_s and "
+                "time_range_end_s), or set it in scripts/reprocess_experiment.py.")
     counts = np.array(
         [[float(row[column]) for column in BIN_COLUMNS] for row in rows])
     oversize = sum(float(row[OVERSIZE_COLUMN]) for row in rows)
@@ -217,16 +249,20 @@ def plot_accumulated_ops_size_distribution(
     show: bool = False,
     title: str | None = None,
     warn_above_counts: float | None = None,
+    processing: dict | None = None,
+    do_not_trust_above_um: float = DO_NOT_TRUST_ABOVE_UM,
 ) -> Path | None:
-    """Plot the counts per size bin accumulated over all samples in ``ops_csv``,
-    on the bin edges ``bin_boundaries_um`` (the corrected edges of the OPS).
+    """Plot the counts per size bin accumulated over all samples in ``ops_csv``
+    (or those in the time range of ``processing``, see ``read_bin_counts``), on the
+    bin edges ``bin_boundaries_um`` (the corrected edges of the OPS).
 
     The particles above the last bin edge are shown as a single bar in a thin
     subplot on the right, since the OPS counts them without sizing them.
     Saves a figure to ``output_path`` when given and shows it when ``show`` is true.
     ``warn_above_counts`` prints a warning for bins exceeding that many counts.
+    The sizes above ``do_not_trust_above_um`` are greyed out.
     """
-    counts, oversize, n_samples = read_bin_counts(ops_csv)
+    counts, oversize, n_samples = read_bin_counts(ops_csv, processing)
     if len(bin_boundaries_um) != len(counts) + 1:
         raise ValueError("Expected 17 OPS bin boundaries.")
     if warn_above_counts is not None:
@@ -245,10 +281,14 @@ def plot_accumulated_ops_size_distribution(
     # 2. Left: sized bins on a logarithmic diameter axis
     # ------------------------------------------------------------------
     plot_binned_area(ax, edges, counts, x_mode="edges", color=color)
-    style_diameter_axis(ax, [edges])
+    style_diameter_axis(ax, [edges], do_not_trust_above_um)
     ax.set_ylabel(f"Accumulated counts ({n_samples} s)")
     # Title above the left subplot, centred over both after the layout (below)
-    ax.set_title(title or f"{format_ops_name(ops_csv.stem)} size distribution")
+    title = title or f"{format_ops_name(ops_csv.stem)} size distribution"
+    if processing is not None and time_range_text(processing):
+        set_title_with_subtitle(ax, title, f"Samples {time_range_text(processing)}")
+    else:
+        ax.set_title(title)
     # Integer counts in scientific notation (offset ×10^n above the axis); an
     # empty measurement gets a fixed 0-5 range instead of matplotlib's -0.05-0.05
     if not counts.any() and oversize == 0:
@@ -366,10 +406,13 @@ def size_distribution_curves(
     run_dir: Path,
     edges_per_ops: dict[str, np.ndarray],
     spraytec_average: dict | None = None,
+    processing: dict | None = None,
 ) -> list[dict]:
     """Return the normalised number size distribution of each OPS of a run, on its
     bin edges in ``edges_per_ops`` (from ``read_ops_edges``), and of the Spraytec
     when ``spraytec_average`` is given (one entry of ``read_spraytec_averages``).
+    The time range in ``processing`` only limits the OPS samples: the Spraytec
+    average is made by the Spraytec software.
 
     Each distribution is normalised by its own number of particles within the OPS
     range (the outer edges of all units) and divided by the logarithmic bin width, dN/(N dlog10 D), so
@@ -390,7 +433,7 @@ def size_distribution_curves(
     ops_csvs = natsorted(path for path in (run_dir / OPS_DIRNAME).glob("ops*.csv")
                          if re.fullmatch(r"ops\d+", path.stem))
     for ops_csv in ops_csvs:
-        counts, oversize, _ = read_bin_counts(ops_csv)
+        counts, oversize, _ = read_bin_counts(ops_csv, processing)
         edges = edges_per_ops[ops_csv.stem]
         total = counts.sum()
         if total == 0:
@@ -411,6 +454,12 @@ def size_distribution_curves(
         centres = np.sqrt(st_edges[:-1] * st_edges[1:])
         inside = np.flatnonzero((centres >= lo) & (centres <= hi))
         total = st_number[inside].sum()
+        # With only large droplets, there is nothing to normalise by or compare
+        if total == 0:
+            print(f"WARNING: The Spraytec average of {run_dir.name} has no particles "
+                  "within the OPS range, so it is left out of the size distribution "
+                  "comparison.")
+            return curves
         st_edges_inside = st_edges[inside[0]:inside[-1] + 2]
         curves.append({"label": "Spraytec",
                        "edges": st_edges_inside,
@@ -426,9 +475,11 @@ def plot_size_distribution_curves(
     edges_per_ops: dict[str, np.ndarray],
     title: str,
     *,
+    subtitle: str | None = None,
     output_path: Path | None = None,
     show: bool = False,
     log_y: bool = False,
+    do_not_trust_above_um: float = DO_NOT_TRUST_ABOVE_UM,
 ) -> Path | None:
     """Plot curves from ``size_distribution_curves`` (or their medians) together:
     the distributions on the left, and a thin panel on the right with one bar per
@@ -464,13 +515,16 @@ def plot_size_distribution_curves(
         handles.append(Patch(facecolor=(*to_rgb(curve["color"]), 0.25),
                              edgecolor=curve["color"], linewidth=2,
                              label=curve["label"]))
-    style_diameter_axis(ax, edge_sets)
+    style_diameter_axis(ax, edge_sets, do_not_trust_above_um)
     # Headroom above the highest bin, so the legend never covers the data
     if not log_y:
         ax.set_ylim(0, LEGEND_HEADROOM * y_max)
     ax.set_ylabel(r"$\mathrm{d}N\,/\,(N\,\mathrm{d}\log_{10}D)$")
     # Title above the left subplot, centred over both after the layout (below)
-    ax.set_title(title)
+    if subtitle:
+        set_title_with_subtitle(ax, title, subtitle)
+    else:
+        ax.set_title(title)
     ax.legend(handles=handles, loc="upper right")
     raise_axis_frame(ax)
 
@@ -568,6 +622,10 @@ def plot_experiment_size_distributions(
     with (experiment_dir / "metadata.json").open(encoding="utf-8") as file:
         metadata = json.load(file)
     edges_per_ops = read_ops_edges(metadata)
+    processing = read_processing_settings(
+        experiment_dir, "ops", DEFAULT_OPS_PROCESSING)
+    range_text = time_range_text(processing)
+    subtitle = f"OPS samples {range_text}" if range_text else None
     spraytec_runs = metadata["runtime"]["devices"].get(
         "spraytec", {}).get("runs", {})
 
@@ -613,7 +671,7 @@ def plot_experiment_size_distributions(
     for ops_dir in ops_dirs:
         run_dir = ops_dir.parent
         curves = size_distribution_curves(
-            run_dir, edges_per_ops, spraytec_averages.get(run_dir.name))
+            run_dir, edges_per_ops, spraytec_averages.get(run_dir.name), processing)
         if not curves:
             # Printed above the bar, so it stays readable
             progress.write(f"No OPS or Spraytec data to compare in {run_dir}.")
@@ -622,7 +680,8 @@ def plot_experiment_size_distributions(
         run_label = re.sub(r"^run(\d+)$", r"run \1", run_dir.name)
         saved.append(plot_size_distribution_curves(
             curves, edges_per_ops, f"Size distributions, {run_label}",
-            output_path=run_dir / "size_distributions.pdf", show=show))
+            subtitle=subtitle, output_path=run_dir / "size_distributions.pdf", show=show,
+            do_not_trust_above_um=processing["do_not_trust_above_um"]))
         if "test" not in run_dir.name:
             for curve in curves:
                 curves_per_label.setdefault(curve["label"], []).append(curve)
@@ -648,8 +707,9 @@ def plot_experiment_size_distributions(
         for log_y, suffix in ((False, ""), (True, "_log")):
             saved.append(plot_size_distribution_curves(
                 median_curves, edges_per_ops, "Size distributions, median of runs",
-                output_path=experiment_dir / f"size_distributions_all_runs{suffix}.pdf",
-                show=show, log_y=log_y))
+                subtitle=subtitle, output_path=experiment_dir / f"size_distributions_all_runs{suffix}.pdf",
+                show=show, log_y=log_y,
+                do_not_trust_above_um=processing["do_not_trust_above_um"]))
     progress.update(1)
     progress.close()
     print(f"{len(saved)} size distribution plots saved in {experiment_dir}")
@@ -760,10 +820,11 @@ def plot_experiment_ops_counts(experiment_dir: Path, *, show: bool = False) -> P
     return saved_path
 
 def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
-                                           show: bool = False) -> Path | None:
+                                           show: bool = False) -> list[Path]:
     """Plot the counts per bin of all OPS units and all runs together in
-    ``ops_size_distributions_all_runs.pdf`` in the experiment folder, on log-log
-    axes.
+    ``ops_size_distributions_all_runs.pdf`` in the experiment folder, on a linear
+    y-axis, and in ``ops_size_distributions_all_runs_log.pdf`` on a logarithmic one.
+    Returns the saved paths.
 
     Each run is a transparent area in the colour of its OPS, with the median per
     bin of the runs of each OPS as a line. The particles above the last bin edge
@@ -780,6 +841,9 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
     with (experiment_dir / "metadata.json").open(encoding="utf-8") as file:
         metadata = json.load(file)
     edges_per_ops = read_ops_edges(metadata)
+    processing = read_processing_settings(
+        experiment_dir, "ops", DEFAULT_OPS_PROCESSING)
+    range_text = time_range_text(processing)
     counts_per_ops: dict[str, list[np.ndarray]] = {}
     # The particles above the last bin edge, per run, per OPS unit
     oversize_per_ops: dict[str, list[float]] = {}
@@ -789,86 +853,98 @@ def plot_experiment_ops_size_distributions(experiment_dir: Path, *,
         # Only the ops<N>.csv files, not other CSVs in the folder
         for ops_csv in natsorted(ops_dir.glob("ops*.csv")):
             if re.fullmatch(r"ops\d+", ops_csv.stem):
-                counts, oversize, _ = read_bin_counts(ops_csv)
+                counts, oversize, _ = read_bin_counts(ops_csv, processing)
                 counts_per_ops.setdefault(ops_csv.stem, []).append(counts)
                 oversize_per_ops.setdefault(ops_csv.stem, []).append(oversize)
     if not counts_per_ops:
         print(f"No OPS data in the run folders of {experiment_dir}.")
-        return None
+        return []
 
-    # ------------------------------------------------------------------
-    # 2. Left: runs as transparent areas and the median per bin as a line,
-    #    per OPS
-    # ------------------------------------------------------------------
-    use_tcm_poster_style()
-    # Wider than usual by the side panel, so the two-column legend still fits
-    width, height = plt.rcParams["figure.figsize"]
-    fig, (ax, ax_over) = plt.subplots(
-        1, 2, sharey=True, figsize=(width * 14 / 12, height),
-        gridspec_kw={"width_ratios": [12, 2]})
-    # Set the log scale first, so the filled areas reach down to the axis. From
-    # one power of ten to another: from 0.1, so a single count still shows as a
-    # bar, to two decades above the power of ten at or above the highest bin
-    # (room for the two-row legend)
+    # The highest count sets the y-range of both figures
     highest = max(max(np.max(runs) for runs in counts_per_ops.values()),
                   max(max(runs) for runs in oversize_per_ops.values()))
-    ax.set_yscale("log")
-    ax.set_ylim(0.1, LOG_LEGEND_HEADROOM ** 2 * decade_above(max(highest, 1)))
-    handles = []
-    for ops_name, runs in counts_per_ops.items():
-        color = ops_color(ops_name)
-        edges = edges_per_ops[ops_name]
-        for counts in runs:
-            plot_binned_area(ax, edges, counts, color=color, alpha=0.15,
-                             white_underlay=False, outline=False)
-        ax.stairs(np.median(runs, axis=0), edges, color=color, linewidth=2, zorder=5)
-        name = format_ops_name(ops_name)
-        handles += [Patch(facecolor=(*to_rgb(color), 0.25), edgecolor="none",
-                          label=f"{name}, runs ({len(runs)})"),
-                    Line2D([], [], color=color, linewidth=2,
-                           label=f"{name}, median per bin")]
-    style_diameter_axis(ax, [edges_per_ops[name] for name in counts_per_ops])
-    ax.set_xlabel("Droplet diameter (µm)")
-    ax.set_ylabel("Counts per bin")
-    # Title above the left subplot, centred over both after the layout (below)
-    set_title_with_subtitle(ax, "OPS size distributions, all runs",
-                            "Counts summed over each run, not normalised")
-    ax.legend(handles=handles, loc="upper right", ncol=len(counts_per_ops))
-    raise_axis_frame(ax)
 
-    # ------------------------------------------------------------------
-    # 3. Right: the particles above the last bin edge in the same way, one
-    #    bar per OPS, on the same y-axis (without ticks)
-    # ------------------------------------------------------------------
-    bar_edges = np.linspace(0.1, 0.9, len(oversize_per_ops) + 1)
-    for i, (ops_name, runs) in enumerate(oversize_per_ops.items()):
-        color = ops_color(ops_name)
-        for oversize in runs:
-            plot_binned_area(ax_over, bar_edges[i:i + 2], [oversize], color=color,
-                             alpha=0.15, white_underlay=False, outline=False)
-        ax_over.stairs([np.median(runs)], bar_edges[i:i + 2], color=color,
-                       linewidth=2, zorder=5)
-    style_oversize_axis(ax_over, max(edges_per_ops[name][-1] for name in counts_per_ops))
-    ax_over.tick_params(axis="y", which="both", length=0)
-    raise_axis_frame(ax_over)
+    # The same figure on a linear and on a logarithmic y-axis
+    use_tcm_poster_style()
+    saved = []
+    for log_y, suffix in ((False, ""), (True, "_log")):
+        # ------------------------------------------------------------------
+        # 2. Left: runs as transparent areas and the median per bin as a line,
+        #    per OPS
+        # ------------------------------------------------------------------
+        # Wider than usual by the side panel, so the two-column legend still fits
+        width, height = plt.rcParams["figure.figsize"]
+        fig, (ax, ax_over) = plt.subplots(
+            1, 2, sharey=True, figsize=(width * 14 / 12, height),
+            gridspec_kw={"width_ratios": [12, 2]})
+        if log_y:
+            # Set the log scale first, so the filled areas reach down to the axis.
+            # From one power of ten to another: from 0.1, so a single count still
+            # shows as a bar, to two decades above the power of ten at or above the
+            # highest bin (room for the two-row legend)
+            ax.set_yscale("log")
+            ax.set_ylim(0.1, LOG_LEGEND_HEADROOM ** 2 * decade_above(max(highest, 1)))
+        else:
+            # From zero, with room for the legend above the highest bin
+            ax.set_ylim(0, LEGEND_HEADROOM * max(highest, 1))
+        handles = []
+        for ops_name, runs in counts_per_ops.items():
+            color = ops_color(ops_name)
+            edges = edges_per_ops[ops_name]
+            for counts in runs:
+                plot_binned_area(ax, edges, counts, color=color, alpha=0.15,
+                                 white_underlay=False, outline=False)
+            ax.stairs(np.median(runs, axis=0), edges, color=color, linewidth=2, zorder=5)
+            name = format_ops_name(ops_name)
+            handles += [Patch(facecolor=(*to_rgb(color), 0.25), edgecolor="none",
+                              label=f"{name}, runs ({len(runs)})"),
+                        Line2D([], [], color=color, linewidth=2,
+                               label=f"{name}, median per bin")]
+        style_diameter_axis(ax, [edges_per_ops[name] for name in counts_per_ops],
+                            processing["do_not_trust_above_um"])
+        ax.set_xlabel("Droplet diameter (µm)")
+        ax.set_ylabel("Counts per bin")
+        # Title above the left subplot, centred over both after the layout (below)
+        set_title_with_subtitle(ax, "OPS size distributions, all runs",
+                                "Counts summed over each run, not normalised"
+                                + (f", {range_text}" if range_text else ""))
+        ax.legend(handles=handles, loc="upper right", ncol=len(counts_per_ops))
+        raise_axis_frame(ax)
 
-    # Style the grids last, once all y-ticks exist, so every gridline is dotted
-    set_grid(ax)
-    set_grid(ax_over)
-    fig.tight_layout(w_pad=0.3)
-    center_title_over_axes(ax, ax_over)
+        # ------------------------------------------------------------------
+        # 3. Right: the particles above the last bin edge in the same way, one
+        #    bar per OPS, on the same y-axis (without ticks)
+        # ------------------------------------------------------------------
+        bar_edges = np.linspace(0.1, 0.9, len(oversize_per_ops) + 1)
+        for i, (ops_name, runs) in enumerate(oversize_per_ops.items()):
+            color = ops_color(ops_name)
+            for oversize in runs:
+                plot_binned_area(ax_over, bar_edges[i:i + 2], [oversize], color=color,
+                                 alpha=0.15, white_underlay=False, outline=False)
+            ax_over.stairs([np.median(runs)], bar_edges[i:i + 2], color=color,
+                           linewidth=2, zorder=5)
+        style_oversize_axis(ax_over, max(edges_per_ops[name][-1] for name in counts_per_ops))
+        ax_over.tick_params(axis="y", which="both", length=0)
+        raise_axis_frame(ax_over)
 
-    # ------------------------------------------------------------------
-    # 3. Save and/or show the figure
-    # ------------------------------------------------------------------
-    saved_path = experiment_dir / "ops_size_distributions_all_runs.pdf"
-    fig.savefig(saved_path)
-    print(f"Plot saved to {saved_path}")
-    if show:
-        plt.show()
-    else:
-        plt.close(fig)
-    return saved_path
+        # Style the grids last, once all y-ticks exist, so every gridline is dotted
+        set_grid(ax)
+        set_grid(ax_over)
+        fig.tight_layout(w_pad=0.3)
+        center_title_over_axes(ax, ax_over)
+
+        # ------------------------------------------------------------------
+        # 4. Save and/or show the figure
+        # ------------------------------------------------------------------
+        saved_path = experiment_dir / f"ops_size_distributions_all_runs{suffix}.pdf"
+        fig.savefig(saved_path)
+        saved.append(saved_path)
+        print(f"Plot saved to {saved_path}")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+    return saved
 
 
 if __name__ == "__main__":

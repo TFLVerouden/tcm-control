@@ -48,7 +48,9 @@ def save_ops_run_data(
             ops_inputs["pre_run_s"], ops_inputs["post_run_s"])
         plot_accumulated_ops_size_distribution(
             ops_path, ops.corrected_bin_boundaries_um,
-            output_path=run_ops_dir / f"{prefix}_accumulated.pdf")
+            output_path=run_ops_dir / f"{prefix}_accumulated.pdf",
+            processing=ops_inputs["processing"],
+            do_not_trust_above_um=ops_inputs["processing"]["do_not_trust_above_um"])
         ops_paths.append(ops_path)
     # Plot the total counts of all OPS units in time in one figure, in the run
     # folder itself (like size_distributions.pdf, made after the experiment)
