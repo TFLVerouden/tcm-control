@@ -351,7 +351,10 @@ def _clean_once(
             if show_prints:
                 print(f"\r{opening_msg}{' ' * clear_tail}", end="", flush=True)
 
+            # Give the operator a chance to hear the beep before the burst starts
             beep()
+            time.sleep(1.0)
+
             try:
                 # Open the proportional valve fully; air flows once the solenoid opens
                 tcm.set_valve_current(20, echo=echo)
