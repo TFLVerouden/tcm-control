@@ -7,7 +7,7 @@ series_directory = "C:\\Data\\PIV\\260820_piv\\particle_size"
 [run]
 nr_runs                          = 5
 multi_run_interval_s             = 0.0
-confirm_before_starting_next_run = true
+confirm_before_starting_next_run = false
 test_run                         = false
 flow_curve_csv_path              = "step_10-0Lps_300ms"
 wait_before_run_ms               = 0.0
@@ -26,9 +26,10 @@ fan_speed_during_experiment      = 0.0
     [run.clean_channel]
     confirm_clean                     = true
     auto_approve                      = true
+    auto_approve_pixel_threshold      = 60.0
 
         [run.clean_channel.air_bursts]
-        burst_repetitions  = 0 # 3
+        burst_repetitions  = 3
         burst_duration_s   = 2.5
         burst_pressure_bar = 5.0
         cleaning_nozzle_enabled = true
@@ -36,7 +37,7 @@ fan_speed_during_experiment      = 0.0
         cleaning_nozzle_close_before_end_s = 0.0
 
         [run.clean_channel.drying]
-        drying_duration_s       = 0 # 30
+        drying_duration_s       = 30
         drying_pressure_bar     = 2.5
         drying_valve_current_ma = 13.0
 
@@ -59,7 +60,7 @@ fan_speed_during_experiment      = 0.0
 [piv]
 
     [piv.nebuliser]
-    nebulisers_enabled = false # optional; default: true
+    nebulisers_enabled = true # optional; default: true
     fill_time_s        = 60.0
     pressure_bar       = 0.1
     pre_run_start_s    = 0.0
