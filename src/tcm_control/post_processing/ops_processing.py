@@ -39,7 +39,7 @@ from tcm_control.post_processing.spraytec_processing import (
     read_spraytec_averages,
 )
 from tcm_utils.file_dialogs import pick_folder
-from tcm_utils.io_utils import make_minimal_progress_bar
+from tcm_utils.io_utils import make_minimal_progress_bar, open_with_retry
 from tcm_utils.plot_style import (
     plot_binned_area, raise_axis_frame, set_grid, set_title_with_subtitle,
     use_tcm_poster_style)
@@ -187,7 +187,7 @@ def center_title_over_axes(ax, ax_over) -> None:
 def read_bin_counts(ops_csv: Path) -> tuple[np.ndarray, float, int]:
     """Return the per-bin counts and the oversize count, both summed over all
     samples, and the sample count."""
-    with Path(ops_csv).open(newline="") as file:
+    with open_with_retry(ops_csv, newline="") as file:
         rows = list(csv.DictReader(file))
     if not rows:
         raise ValueError(f"No OPS samples in {ops_csv}")
@@ -295,7 +295,7 @@ def plot_accumulated_ops_size_distribution(
 def read_counts_in_time(ops_csv: Path) -> tuple[np.ndarray, np.ndarray]:
     """Return the time since the trigger and the total count over all bins of
     every sample in an ``ops<N>.csv`` file from the ops folder of a run."""
-    with Path(ops_csv).open(newline="") as file:
+    with open_with_retry(ops_csv, newline="") as file:
         rows = list(csv.DictReader(file))
     if not rows:
         raise ValueError(f"No OPS samples in {ops_csv}")

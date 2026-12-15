@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 from matplotlib.dates import AutoDateLocator, DateFormatter
 from matplotlib.lines import Line2D
 
+from tcm_utils.io_utils import open_with_retry
 from tcm_utils.plot_style import set_grid, use_tcm_poster_style
 from tcm_utils.scientific_cmaps import get_color
 
@@ -43,7 +44,7 @@ def _read_run_csvs(
     for csv_path in experiment_dir.glob(f"*/{TCM_SUBDIR}/{filename}"):
         run_dir = csv_path.parent.parent
         is_test = "test" in run_dir.name.lower()
-        with csv_path.open(newline="", encoding="utf-8") as file:
+        with open_with_retry(csv_path, newline="", encoding="utf-8") as file:
             for row in csv.DictReader(file):
                 (test_readings if is_test else run_readings).append((
                     datetime.strptime(row["time"], TIMESTAMP_FORMAT),

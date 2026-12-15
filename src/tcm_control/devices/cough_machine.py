@@ -9,7 +9,7 @@ except ImportError:
     winsound = None
 
 from tcm_utils.file_dialogs import pick_file, find_repo_root
-from tcm_utils.io_utils import make_minimal_progress_bar
+from tcm_utils.io_utils import make_minimal_progress_bar, open_with_retry
 
 from .base_serial import PoFSerialDevice
 from ..logger import TCM_SUBDIR, copy_flow_curve, create_labeled_csv_filename, run_dir_name
@@ -946,7 +946,7 @@ class CoughMachine(PoFSerialDevice):
         trig_enable_arr: list[str] = []
         has_header = False
 
-        with open(filename, "r") as csvfile:
+        with open_with_retry(filename, "r") as csvfile:
             csvreader = csv.reader(csvfile, delimiter=delimiter)
             for file_row_idx, rows in enumerate(csvreader, start=1):
                 if not rows:

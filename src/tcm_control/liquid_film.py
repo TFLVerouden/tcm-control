@@ -22,7 +22,7 @@ from tcm_control.devices.camera import Camera, resolve_roi, validate_roi
 from tcm_control.devices.cough_machine import CoughMachine
 from tcm_control.devices.syringe_pump import SyringePump
 from tcm_control.initialise_config import CameraInputs
-from tcm_utils.io_utils import wait_with_progress
+from tcm_utils.io_utils import open_with_retry, wait_with_progress
 from tcm_utils.plot_style import add_zoom_inset, set_grid, use_tcm_poster_style
 from tcm_utils.time_utils import timestamp_str
 
@@ -1253,7 +1253,7 @@ if __name__ == "__main__":
                    else csv_path.parent)
 
         # Read the previous measurement for its image paths and time
-        with csv_path.open(newline="", encoding="utf-8") as file:
+        with open_with_retry(csv_path, newline="", encoding="utf-8") as file:
             previous = next(csv.DictReader(file))
 
         # Image paths may have been written on Windows (camera\image.tif)

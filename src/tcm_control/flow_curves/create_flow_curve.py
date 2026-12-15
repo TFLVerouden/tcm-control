@@ -2,6 +2,7 @@ import csv
 from pathlib import Path
 
 from tcm_utils.cough_model import CoughModel
+from tcm_utils.io_utils import open_with_retry
 
 
 def generate_flow_curve_csv(
@@ -62,7 +63,7 @@ def generate_flow_curve_csv(
 
     output_path = Path(output_csv_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", newline="", encoding="utf-8") as handle:
+    with open_with_retry(output_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["time_ms", "flow_rate_lps", "sol_valve", "trig"])
         writer.writerows(rows)
@@ -206,7 +207,7 @@ def generate_step_curve_csv(
     else:
         output_path = Path(output_csv_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", newline="", encoding="utf-8") as handle:
+    with open_with_retry(output_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["time_ms", "flow_rate_lps", "sol_valve", "trig"])
         writer.writerows(rows)

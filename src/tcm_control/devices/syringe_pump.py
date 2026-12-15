@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tcm_control.devices.base_serial import PoFSerialDevice
-from tcm_utils.io_utils import prompt_input
+from tcm_utils.io_utils import open_with_retry, prompt_input
 from tcm_utils.time_utils import timestamp_str
 
 # The estimated syringe content is kept in this (untracked) log, like the
@@ -15,6 +15,9 @@ from tcm_utils.time_utils import timestamp_str
 # early still counts with its full volume
 SYRINGE_LOG = Path(__file__).resolve().parents[3] / ".config" / "syringe_volume.csv"
 SYRINGE_LOG_COLUMNS = ["datetime", "change_mL", "content_mL", "note"]
+# Rows that are not in the log yet, because it was locked (open in Excel) while
+# the pump was moving; they are written with the next row
+_unsaved_syringe_rows: list[list[str]] = []
 
 # Expected priming volume per film run, only used for the syringe estimate at
 # the start of an experiment (measured on 14 Dec 2026: 0.05 mL in the test run,
@@ -68,25 +71,45 @@ PROMPT_DESCRIPTIONS = {
 
 def read_syringe_content(log_path: Path = SYRINGE_LOG) -> float | None:
     """Return the last estimated syringe content (mL), or None without a log."""
+    if _unsaved_syringe_rows:
+        return float(_unsaved_syringe_rows[-1][2])
     if not log_path.exists():
         return None
-    with log_path.open(newline="", encoding="utf-8") as f:
+    with open_with_retry(log_path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     if not rows:
         return None
     return float(rows[-1]["content_mL"])
 
 
-def write_syringe_line(change_ml: float, content_ml: float, note: str,
-                       log_path: Path = SYRINGE_LOG) -> None:
-    """Append one row (time, change, new content, note) to the syringe log."""
+def save_syringe_rows(log_path: Path = SYRINGE_LOG, *, pump_moving: bool = False) -> None:
+    """Append the unsaved rows to the syringe log.
+
+    If the log is open in Excel, the operator is asked to close it. With
+    ``pump_moving`` nothing may wait, so then the rows are kept for the next time.
+    """
     log_path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not log_path.exists()
-    with log_path.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        if is_new:
-            writer.writerow(SYRINGE_LOG_COLUMNS)
-        writer.writerow([timestamp_str(), f"{change_ml:+.3f}", f"{content_ml:.3f}", note])
+    open_log = Path.open if pump_moving else open_with_retry
+    try:
+        with open_log(log_path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            if is_new:
+                writer.writerow(SYRINGE_LOG_COLUMNS)
+            writer.writerows(_unsaved_syringe_rows)
+        _unsaved_syringe_rows.clear()
+    except PermissionError:
+        print(f"WARNING: Could not write to {log_path}; it is probably open in Excel. "
+              "Close it there. These rows are written before the pump moves again: "
+              f"{_unsaved_syringe_rows}")
+
+
+def write_syringe_line(change_ml: float, content_ml: float, note: str,
+                       log_path: Path = SYRINGE_LOG, *, pump_moving: bool = False) -> None:
+    """Append one row (time, change, new content, note) to the syringe log."""
+    _unsaved_syringe_rows.append(
+        [timestamp_str(), f"{change_ml:+.3f}", f"{content_ml:.3f}", note])
+    save_syringe_rows(log_path, pump_moving=pump_moving)
 
 
 def enter_syringe_content(log_path: Path = SYRINGE_LOG) -> float:
@@ -100,16 +123,22 @@ def enter_syringe_content(log_path: Path = SYRINGE_LOG) -> float:
     return content_ml
 
 
-def log_syringe_change(change_ml: float, note: str,
-                       log_path: Path = SYRINGE_LOG) -> float:
+def log_syringe_change(change_ml: float, note: str, log_path: Path = SYRINGE_LOG, *,
+                       moving_content_ml: float | None = None) -> float:
     """Add change_ml (negative when infusing) to the estimated syringe content,
     log it and return the new content. Without a log yet, the operator is asked
-    for the current content first."""
-    content_ml = read_syringe_content(log_path)
+    for the current content first.
+
+    While the pump is moving, pass the content so far as ``moving_content_ml``:
+    the log is then not read, and nothing waits for the operator."""
+    content_ml = moving_content_ml
+    if content_ml is None:
+        content_ml = read_syringe_content(log_path)
     if content_ml is None:
         content_ml = enter_syringe_content(log_path)
     new_content_ml = content_ml + change_ml
-    write_syringe_line(change_ml, new_content_ml, note, log_path)
+    write_syringe_line(change_ml, new_content_ml, note, log_path,
+                       pump_moving=moving_content_ml is not None)
     if new_content_ml < 0:
         print(f"WARNING: The estimated syringe content is {new_content_ml:.2f} mL. "
               "Check the syringe, and correct the estimate with the refill prompt "
@@ -148,6 +177,8 @@ class SyringePump(PoFSerialDevice):
         # Target of the running infusion, so a changed target can be logged
         # in the syringe log as the difference
         self._infusion_target_ml: float | None = None
+        # Syringe content, read from the syringe log before the pump moves
+        self._syringe_content_ml: float | None = None
 
         super().__init__(
             name=name,
@@ -247,9 +278,11 @@ class SyringePump(PoFSerialDevice):
 
         # Log the difference with the previous target in the syringe log
         if self._infusion_target_ml is not None:
-            log_syringe_change(-(target_volume_ml - self._infusion_target_ml),
-                               f"infusion target changed to {target_volume_ml:.3f} mL "
-                               f"at {rate_ml_min:g} mL/min")
+            self._syringe_content_ml = log_syringe_change(
+                -(target_volume_ml - self._infusion_target_ml),
+                f"infusion target changed to {target_volume_ml:.3f} mL "
+                f"at {rate_ml_min:g} mL/min",
+                moving_content_ml=self._syringe_content_ml)
         self._infusion_target_ml = target_volume_ml
 
     def _log_info(self, msg: str) -> None:
@@ -488,9 +521,12 @@ class SyringePump(PoFSerialDevice):
         if volume_ml == 0.0:
             volume_ml = 0.001
 
-        # Without a syringe log yet, ask for the content before the pump moves
-        if read_syringe_content() is None:
-            enter_syringe_content()
+        # Before the pump moves, make sure the syringe log can be written (it may
+        # be open in Excel) and read the content. Without a log yet, ask for it
+        save_syringe_rows()
+        self._syringe_content_ml = read_syringe_content()
+        if self._syringe_content_ml is None:
+            self._syringe_content_ml = enter_syringe_content()
 
         phase_setup_cmds = [
             f"{rate_cmd} {self._format_rate(rate_ml_min)}",
@@ -502,7 +538,9 @@ class SyringePump(PoFSerialDevice):
         # Log the assignment in the syringe log: infusing empties the syringe,
         # withdrawing fills it
         change_ml = -volume_ml if phase_name == "infusion" else volume_ml
-        log_syringe_change(change_ml, f"{phase_name} at {rate_ml_min:g} mL/min")
+        self._syringe_content_ml = log_syringe_change(
+            change_ml, f"{phase_name} at {rate_ml_min:g} mL/min",
+            moving_content_ml=self._syringe_content_ml)
         self._infusion_target_ml = volume_ml if phase_name == "infusion" else None
 
         if wait_for_completion:

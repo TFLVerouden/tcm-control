@@ -11,7 +11,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, TextIO
 
-from tcm_utils.io_utils import create_timestamped_filename, save_metadata_json
+from tcm_utils.io_utils import create_timestamped_filename, open_with_retry, save_metadata_json
 from tcm_utils.time_utils import timestamp_str, timestamp_from_file
 
 RUN_LOGS_SUBDIR = "run_logs"
@@ -77,7 +77,7 @@ def write_film_measurement(
     tcm_dir.mkdir(exist_ok=True)
 
     # Keep column names and values together in the run's CSV
-    with (tcm_dir / filename).open("w", newline="", encoding="utf-8") as file:
+    with open_with_retry(tcm_dir / filename, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)

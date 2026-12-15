@@ -79,7 +79,9 @@ new content in mL and what happened. A changed infusion target (the switch from
 priming to the layer infusion) is logged as the difference with the previous
 target. The estimate is only an indication: an infusion or withdrawal that is
 stopped early still counts with its full volume. Without a log yet, you are
-asked for the current content before the pump first moves.
+asked for the current content before the pump first moves. If the log is open in
+Excel, you are asked to close it before the pump moves; while the pump is moving
+there is only a warning, and the row is written before the next pump movement.
 
 Right after connecting the pump, `cough.py` asks how much was refilled, showing
 the estimated content (press Enter without a number if it was not refilled; a

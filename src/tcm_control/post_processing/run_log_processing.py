@@ -2,6 +2,7 @@ from pathlib import Path
 import csv
 from typing import Optional
 from tcm_utils.file_dialogs import pick_file
+from tcm_utils.io_utils import open_with_retry
 from tcm_utils.plot_style import (
     use_tcm_poster_style,
     append_unit_to_last_ticklabel,
@@ -211,7 +212,7 @@ def _read_run_log_rows(
     header_found = False
     data_rows: list[list[str]] = []
 
-    with run_log_path.open("r", newline="") as f:
+    with open_with_retry(run_log_path, "r", newline="") as f:
         reader = csv.reader(f)
         for row in reader:
             if not row:

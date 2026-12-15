@@ -20,6 +20,7 @@ from typing import Literal
 from tcm_utils.io_utils import (
     pick_file,
     make_minimal_progress_bar,
+    open_with_retry,
     prompt_yes_no,
     wait_for_enter,
 )
@@ -63,7 +64,7 @@ def log_laser_intensity(start_time: str, intensity: float,
     is_new = not log_path.exists()
     previous: list[tuple[str, float]] = []
     if not is_new:
-        with log_path.open(newline="", encoding="utf-8") as f:
+        with open_with_retry(log_path, newline="", encoding="utf-8") as f:
             previous = [(row["datetime"], float(row["laser_intensity_percent"]))
                         for row in csv.DictReader(f)]
 
@@ -78,7 +79,7 @@ def log_laser_intensity(start_time: str, intensity: float,
             break
 
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", newline="", encoding="utf-8") as f:
+    with open_with_retry(log_path, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if is_new:
             writer.writerow(LASER_INTENSITY_COLUMNS)
@@ -817,7 +818,7 @@ def _load_audit_rows(audit_path: Path) -> dict[str, dict[str, str]]:
     if not audit_path.exists():
         return {}
 
-    with open(audit_path, "r", encoding="utf-8", newline="") as handle:
+    with open_with_retry(audit_path, "r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
         rows = [row for row in reader if row.get("block_id")]
     return {row["block_id"]: row for row in rows}
@@ -843,7 +844,7 @@ def _write_audit_rows(audit_path: Path, rows: list[dict[str, str]]) -> None:
         "copied_at",
     ]
 
-    with open(audit_path, "w", encoding="utf-8", newline="") as handle:
+    with open_with_retry(audit_path, "w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)

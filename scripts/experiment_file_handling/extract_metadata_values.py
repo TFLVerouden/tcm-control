@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from tcm_utils.file_dialogs import pick_folder
-from tcm_utils.io_utils import path_relative_to
+from tcm_utils.io_utils import open_with_retry, path_relative_to
 
 
 METADATA_GLOB = "metadata*.json"
@@ -74,7 +74,7 @@ def write_summary_csv(root_dir: Path, rows: list[dict[str, Any]], csv_name: str)
     # Collect numeric values per variable for aggregate rows.
     numeric_by_variable: dict[str, list[float]] = {}
 
-    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+    with open_with_retry(csv_path, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
 

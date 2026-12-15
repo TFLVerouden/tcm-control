@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from tcm_utils.file_dialogs import read_repo_config_value, write_repo_config_value
-from tcm_utils.io_utils import prompt_input, wait_for_enter
+from tcm_utils.io_utils import open_with_retry, prompt_input, wait_for_enter
 from tcm_utils.time_utils import timestamp_str
 
 from tcm_control.devices.base_serial import CONNECTIONS_FILENAME
@@ -127,13 +127,13 @@ def check_zero_log(start_time: str, log_path: Path = ZERO_LOG) -> dict[str, dict
     (YYMMDD_HHMMSS)."""
     if not log_path.exists():
         return {}
-    with log_path.open(newline="", encoding="utf-8") as file:
+    with open_with_retry(log_path, newline="", encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
 
     # Flag the rows whose folder is gone, but keep them in the log
     for row in rows:
         row["folder_exists"] = str(Path(row["ops_dir"]).is_dir())
-    with log_path.open("w", newline="", encoding="utf-8") as file:
+    with open_with_retry(log_path, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, ZERO_LOG_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
@@ -149,7 +149,7 @@ def log_zero(serial_number: str, start_time: str, total_counts: float, ops_dir: 
     """Append one zero measurement to the zero log."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not log_path.exists()
-    with log_path.open("a", newline="", encoding="utf-8") as file:
+    with open_with_retry(log_path, "a", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         if is_new:
             writer.writerow(ZERO_LOG_COLUMNS)

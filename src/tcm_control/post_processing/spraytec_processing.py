@@ -45,7 +45,7 @@ from natsort import natsorted
 from tcm_control.logger import write_run_metadata
 from tcm_control.post_processing.metadata_summary_plots import RUN_STYLE
 from tcm_utils.file_dialogs import pick_file, pick_folder
-from tcm_utils.io_utils import make_minimal_progress_bar
+from tcm_utils.io_utils import make_minimal_progress_bar, open_with_retry
 from tcm_utils.plot_style import (
     annotate_cut_off_bins,
     append_unit_to_last_ticklabel,
@@ -482,8 +482,8 @@ def read_spraytec_run(csv_path: Path) -> dict:
     """Read one per-run Spraytec export into a dictionary of settings and arrays."""
     # Read everything as text first: the export mixes text, numbers and '---'
     # (no value). The micro sign in '%N < 10µ' is stored as a broken character
-    table = pd.read_csv(csv_path, dtype=str, keep_default_na=False,
-                        encoding="utf-8", encoding_errors="replace")
+    with open_with_retry(csv_path, newline="", encoding="utf-8", errors="replace") as file:
+        table = pd.read_csv(file, dtype=str, keep_default_na=False)
     if table.empty:
         raise ValueError(
             f"No measurement samples in Spraytec export {csv_path}")
@@ -1238,7 +1238,8 @@ def process_spraytec_experiment(
     background_table = pd.concat([run["background"] for run in runs],
                                  keys=[run["name"] for run in runs], names=["run"])
     background_path = experiment_spraytec_dir / "spraytec_background.csv"
-    background_table.to_csv(background_path)
+    with open_with_retry(background_path, "w", newline="", encoding="utf-8") as file:
+        background_table.to_csv(file)
     print(f"Backgrounds saved to {background_path}")
 
     # One progress bar for all plots, instead of a line per plot: one step per run
