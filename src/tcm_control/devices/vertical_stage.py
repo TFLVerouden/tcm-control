@@ -1,7 +1,7 @@
 import time
 from typing import Optional
 
-from .base_serial import PoFSerialDevice
+from tcm_control.devices.base_serial import PoFSerialDevice
 
 
 DEFAULT_TOLERANCE_MM = 0.3
@@ -11,6 +11,11 @@ DEFAULT_POLL_INTERVAL_S = 0.2
 # Physical travel range of the lift (lift height readings) in mm
 LIFT_MIN_HEIGHT_MM = 0.0
 LIFT_MAX_HEIGHT_MM = 430.0
+
+# Lift height reading at which the Spraytec measurement volume is level with the
+# trachea exit (z = 0). Only used by the manual test at the bottom of this file;
+# experiments use z_lift_zero_mm from the config, so keep the two equal.
+DEFAULT_Z_LIFT_ZERO_MM = 339.7
 
 
 class VerticalStage(PoFSerialDevice):
@@ -173,3 +178,19 @@ class VerticalStage(PoFSerialDevice):
         _reply, lines = self._query_and_drain(
             "?", echo=echo, extra_timeout=timeout)
         return lines
+
+
+if __name__ == "__main__":
+    # Manual test: move the Spraytec to z = 0, level with the trachea exit
+    stage = VerticalStage()
+    try:
+        # Show where the lift starts
+        z_mm, z_lift_mm = stage.get_spraytec_height(DEFAULT_Z_LIFT_ZERO_MM)
+        print(f"Start: z = {z_mm:.3f} mm (lift at {z_lift_mm:.3f} mm)")
+
+        # Move to z = 0 and wait until the lift has arrived
+        z_mm, z_lift_mm = stage.set_spraytec_height(
+            0.0, z_lift_zero_mm=DEFAULT_Z_LIFT_ZERO_MM)
+        print(f"Reached: z = {z_mm:.3f} mm (lift at {z_lift_mm:.3f} mm)")
+    finally:
+        stage.close()
