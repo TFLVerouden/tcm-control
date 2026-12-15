@@ -435,6 +435,12 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Zero-measure the OPS units one by one, skipping those that the zero
             # log (.config/ops_zero.csv) already lists for today
             zeros_today = check_zero_log(time_start)
+            to_zero = [ops.name for ops in ops_devices
+                       if ops.serial_number not in zeros_today]
+            if to_zero:
+                print(f"Zero measurement still needed today for: {', '.join(to_zero)}")
+            else:
+                print("All OPS zero measurements were already performed today")
             for ops in ops_devices:
                 zero_today = zeros_today.get(ops.serial_number)
                 if zero_today is not None:
