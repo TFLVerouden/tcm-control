@@ -401,9 +401,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     bin_boundaries_um=ops_inputs["bin_boundaries_um"],
                     alarm_threshold=ops_inputs["alarm_threshold"],
                     max_recording_s=ops_inputs["max_recording_s"],
-                    refractive_index_real=ops_inputs["refractive_index_real"],
-                    refractive_index_imaginary=ops_inputs["refractive_index_imaginary"],
-                    shape_correction_factor=ops_inputs["shape_correction_factor"],
+                    refractive_index_real=ops_inputs["user_calibration"]["refractive_index_real"],
+                    refractive_index_imaginary=ops_inputs["user_calibration"]["refractive_index_imaginary"],
+                    shape_correction_factor=ops_inputs["user_calibration"]["shape_correction_factor"],
                     name=ops_name,
                     ip=resolve_ip_address(ops_name),
                 ))

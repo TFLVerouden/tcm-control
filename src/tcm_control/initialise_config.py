@@ -515,6 +515,18 @@ def ops_positions(geometry: dict[str, Any]) -> dict[str, str]:
     return {f"OPS{number}": value for number, value in numbered}
 
 
+class OPSUserCalibration(Settings):
+    refractive_index_real: Annotated[float, Field(ge=1)] = setting(
+        "Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.",
+        default=DEFAULT_REFRACTIVE_INDEX_REAL)
+    refractive_index_imaginary: NonNegative = setting(
+        "Particle refractive index (imaginary part, absorption) for the OPS user calibration.",
+        default=DEFAULT_REFRACTIVE_INDEX_IMAGINARY)
+    shape_correction_factor: Annotated[float, Field(ge=0.1, le=3.0)] = setting(
+        "Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.",
+        default=DEFAULT_SHAPE_CORRECTION_FACTOR)
+
+
 class OPS(Settings):
     enabled: StrictBool = setting(
         "Enable OPS recording (any mode).", default=False)
@@ -535,17 +547,9 @@ class OPS(Settings):
         default=DEFAULT_MAX_RECORDING_S)
     alarm_threshold: Annotated[float, Field(ge=0, le=10000)] = setting(
         "Concentration alarm threshold for OPS in particles/cm3.", default=DEFAULT_ALARM_THRESHOLD)
-    refractive_index_real: Annotated[float, Field(ge=1)] = setting(
-        "Particle refractive index (real part) for the OPS user calibration; 1.33 is water, as in the Spraytec.",
-        default=DEFAULT_REFRACTIVE_INDEX_REAL)
-    refractive_index_imaginary: NonNegative = setting(
-        "Particle refractive index (imaginary part, absorption) for the OPS user calibration.",
-        default=DEFAULT_REFRACTIVE_INDEX_IMAGINARY)
-    shape_correction_factor: Annotated[float, Field(ge=0.1, le=3.0)] = setting(
-        "Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.",
-        default=DEFAULT_SHAPE_CORRECTION_FACTOR)
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
+    user_calibration: OPSUserCalibration = Field(default_factory=OPSUserCalibration)
 
     @field_validator("bin_boundaries_um", mode="before")
     @classmethod

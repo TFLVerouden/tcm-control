@@ -100,3 +100,8 @@ fan_speed_during_experiment      = 0.0
         8.031,
         10.000,
     ]
+
+        [devices.ops.user_calibration]
+        refractive_index_real = 1.33  # optional; default: 1.33
+        refractive_index_imaginary = 0.0  # optional; default: 0.0
+        shape_correction_factor = 1.0  # optional; default: 1.0

@@ -425,11 +425,11 @@ PC, an OPS may need a power cycle.
 the 16 size channels, the number-concentration alarm threshold, the user
 calibration values, and the pre- and post-run times around the cough trigger. The
 alarm threshold is optional; without it, `DEFAULT_ALARM_THRESHOLD` in
-`devices/ops.py` (4000 particles/cm3) is used. The user calibration values are
-optional too: the particle refractive index (`refractive_index_real`,
-`refractive_index_imaginary`) defaults to water (1.33 + 0.0i), as set in the
-Spraytec software, and `shape_correction_factor` to 1.0 (spheres; the OPS accepts
-0.1-3.0).
+`devices/ops.py` (4000 particles/cm3) is used. The user calibration values, in
+`[devices.ops.user_calibration]`, are optional too: the particle refractive
+index (`refractive_index_real`, `refractive_index_imaginary`) defaults to water
+(1.33 + 0.0i), as set in the Spraytec software, and `shape_correction_factor` to
+1.0 (spheres; the OPS accepts 0.1-3.0).
 
 User calibration is switched on in every OPS. The OPS still counts in the bins
 of its factory calibration with PSL spheres (refractive index ~1.59), whose edges
