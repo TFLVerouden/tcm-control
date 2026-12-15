@@ -61,25 +61,36 @@ from tcm_utils.plot_style import (
 # Settings
 # ------------------------------------------------------------------------------
 
-# Samples with a transmission below this value see the spray. The averages are made
-# over these samples, over the samples whose summed scattering is above the summed
-# light background, and over all samples. The value is reported in the file names
-# and plot titles
-TRANSMISSION_THRESHOLD_PERCENT = 99.5
-
-# The samples up to this time are taken before the cough reaches the measurement
-# volume. They give the pre-cough values and the noise of the summed scattering
-PRE_COUGH_WINDOW_S = 0.08
-
-# The samples in this last part of each measurement are taken after the cough has
-# passed. They give the post-cough values, to compare with the pre-cough values
-# (droplets still in the beam, or left on the windows). As long as the pre-cough
-# window, so the means and standard deviations are comparable
-POST_COUGH_WINDOW_S = 0.08
-
-# The cough arrives at the first sample after the pre-cough window whose summed
-# scattering is more than this many standard deviations above the pre-cough mean
-ARRIVAL_NR_STD = 5
+# Default processing settings. An experiment can set its own in
+# [devices.spraytec.processing] of the config: these are read from the configuration
+# in metadata.json, and scripts/reprocess_experiment.py can change them afterwards
+DEFAULT_SPRAYTEC_PROCESSING = {
+    # Samples with an obscuration (100% minus the transmission) above this value see
+    # the spray. The value is reported in the plot titles
+    "obscuration_threshold_percent": 0.5,
+    # The same with a volume concentration (Cv) above this value. Can also select
+    # samples when the obscuration stays below its threshold
+    "cv_threshold_ppm": 0.5,
+    # Samples with a fit residual below this value: the size distribution describes
+    # their measured scattering well
+    "residual_threshold_percent": 5.0,
+    # Only samples in this time range, in seconds relative to the trigger mark, are
+    # averaged (None: no limit)
+    "time_range_start_s": None,
+    "time_range_end_s": None,
+    # The samples in this first part of each measurement are taken before the cough
+    # reaches the measurement volume. They give the pre-cough values and the noise of
+    # the summed scattering
+    "pre_cough_window_s": 0.08,
+    # The samples in this last part of each measurement are taken after the cough has
+    # passed. They give the post-cough values, to compare with the pre-cough values
+    # (droplets still in the beam, or left on the windows). As long as the pre-cough
+    # window, so the means and standard deviations are comparable
+    "post_cough_window_s": 0.08,
+    # The cough arrives at the first sample after the pre-cough window whose summed
+    # scattering is more than this many standard deviations above the pre-cough mean
+    "arrival_nr_std": 5.0,
+}
 
 # The log-scale average distributions show this many decades below their maximum.
 # The number per bin is the volume per bin divided by d^3, which alone spans 9
@@ -107,6 +118,8 @@ DISTRIBUTION_CMAP = cmc.devon_r
 FIT_CMAP = cmc.grayC_r
 SCATTERING_COLORS = [to_hex(SCATTERING_CMAP(f)) for f in (0.4, 0.65, 0.9)]
 DISTRIBUTION_COLORS = [to_hex(DISTRIBUTION_CMAP(f)) for f in (0.45, 0.7, 0.95)]
+# Shades of the own averages in the comparison plots, one per selection of samples
+SELECTION_SHADES = (0.95, 0.8, 0.65, 0.5, 0.35)
 FIT_COLORS = [to_hex(FIT_CMAP(f)) for f in (0.35, 0.75)]
 TRANSMISSION_COLOR = SCATTERING_COLORS[1]
 CV_COLOR = DISTRIBUTION_COLORS[1]
@@ -123,6 +136,10 @@ WEIGHTING_IN_TEXT = {"Number-weighted": "number-weighted",
 # Pre-cough window (shaded) and arrival of the cough (vertical line) in time plots
 PRE_COUGH_COLOR = "#e8e8e8"
 ARRIVAL_STYLE = {"color": "#444444", "linestyle": ":", "linewidth": 2}
+# Trigger (t = 0), in plots in time that start before it
+TRIGGER_STYLE = {"color": "#000000", "linestyle": "--", "linewidth": 2}
+# Time range of the averaged samples (shaded) in the plots in time of all runs
+TIME_RANGE_COLOR = "#e8e8e8"
 
 # Plots of all runs together: one shade per run, darker for later runs. With more
 # runs than MAX_RUNS_IN_COLOUR, all runs get the darkest shade and are overlaid with
@@ -132,10 +149,16 @@ MAX_RUNS_IN_COLOUR = 5
 OVERLAY_LINE_ALPHA = 0.3
 OVERLAY_AREA_ALPHA = 0.1
 
-# Inset of the obscuration of all runs: the time range holds this fraction of the
-# obscuration above the threshold (summed over all runs), and the y-range is set
-# by the second-highest peak, so one outlier run does not flatten the others
-INSET_OBSCURATION_FRACTION = 0.98
+# Inset of the obscuration and of the Cv of all runs: the time range holds this
+# fraction of the values above the threshold (summed over all runs), and the y-range
+# is set by the second-highest peak, so one outlier run does not flatten the others
+INSET_FRACTION = 0.98
+# Values below this fraction of the second-highest peak do not count for that time
+# range, so a long, faint tail after a high peak does not stretch the inset
+INSET_MIN_PEAK_FRACTION = 0.05
+# No inset when it would cover more than this fraction of the time axis: it would
+# hardly zoom in, and hide the data behind it
+INSET_MAX_TIME_FRACTION = 1 / 3
 
 # Size of most figures (inches), and of the less important background plots
 FIGURE_SIZE = (8, 5)
@@ -337,12 +360,17 @@ def _apply_ticks(ax, ticks: list[float]) -> None:
     ax.yaxis.set_major_locator(FixedLocator(ticks))
 
 
-def _style_time_axis(ax, t_max_s: float, t_min_s: float = 0, nbins: int = 6) -> None:
+def _style_time_axis(ax, t_min_s: float, t_max_s: float, nbins: int = 6) -> None:
     """Time since the Spraytec trigger on the x-axis, with the unit on the last tick.
+
+    When the axis starts before the trigger, the trigger (t = 0) is a dashed line, as
+    in the plots of the OPS counts in time.
 
     There is no axis label: the "s" on the last tick is enough.
     """
     ax.set_xlim(t_min_s, t_max_s)
+    if t_min_s < 0 < t_max_s:
+        ax.axvline(0, **TRIGGER_STYLE)
     ax.xaxis.set_major_locator(MaxNLocator(
         nbins=nbins, steps=[1, 2, 2.5, 5, 10]))
     append_unit_to_last_ticklabel(ax, axis="x", unit="s")
@@ -366,7 +394,7 @@ def _two_axis_time_figure(run: dict, limits: dict, left: tuple, right: tuple, ti
         _apply_ticks(ax, ticks)
         ax.set_ylabel(label, color=color)
         ax.tick_params(axis="y", labelcolor=color)
-    _style_time_axis(ax_left, limits["t_max_s"])
+    _style_time_axis(ax_left, limits["t_min_s"], limits["t_max_s"])
     _set_title(ax_left, f"{title} ({run['label']})")
     set_grid(ax_left)
     return fig, ax_left, ax_right
@@ -457,6 +485,38 @@ def _jsonable(value):
     if isinstance(value, np.integer):
         return int(value)
     return value
+
+
+def read_processing_settings(experiment_dir: Path, device: str, defaults: dict) -> dict:
+    """Return the processing settings of a device ("spraytec" or "ops") from the
+    configuration in an experiment's metadata.json, with ``defaults`` for settings
+    (or a metadata.json) that the experiment does not have."""
+    metadata_path = Path(experiment_dir) / "metadata.json"
+    if not metadata_path.exists():
+        return dict(defaults)
+    with metadata_path.open(encoding="utf-8") as file:
+        devices = json.load(file).get("configuration", {}).get("devices", {})
+    return {**defaults, **devices.get(device, {}).get("processing", {})}
+
+
+def time_range_text(processing: dict) -> str:
+    """Describe the time range of the processing settings for a subtitle (empty when
+    there is no limit). Also used in ops_processing.py."""
+    start, end = processing["time_range_start_s"], processing["time_range_end_s"]
+    if start is None and end is None:
+        return ""
+    if end is None:
+        return f"from {start:g} s after trigger"
+    if start is None:
+        return f"until {end:g} s after trigger"
+    return f"{start:g} to {end:g} s after trigger"
+
+
+def in_time_range(time_since_trigger_s: np.ndarray, processing: dict) -> np.ndarray:
+    """Return which samples are in the time range of the processing settings."""
+    start, end = processing["time_range_start_s"], processing["time_range_end_s"]
+    return ((time_since_trigger_s >= (-np.inf if start is None else start))
+            & (time_since_trigger_s <= (np.inf if end is None else end)))
 
 
 # ------------------------------------------------------------------------------
@@ -819,6 +879,10 @@ def process_spraytec_experiment(
 ) -> list[Path]:
     """Process all Spraytec exports of an experiment and return the saved plots.
 
+    The thresholds, time range and windows are the [devices.spraytec.processing]
+    settings in the configuration in metadata.json, or DEFAULT_SPRAYTEC_PROCESSING
+    for experiments without them.
+
     The scatter-data averages are read from ``averages_path``, by default the
     ``*_averages.csv`` in the experiment's ``spraytec`` folder. Without that file
     everything else is processed, and the plots of the scatter-averaged results are
@@ -834,6 +898,15 @@ def process_spraytec_experiment(
     experiment_spraytec_dir = output_dir / "spraytec"
     experiment_spraytec_dir.mkdir(parents=True, exist_ok=True)
     saved: list[Path] = []
+
+    processing = read_processing_settings(
+        experiment_dir, "spraytec", DEFAULT_SPRAYTEC_PROCESSING)
+    obscuration_threshold = processing["obscuration_threshold_percent"]
+    cv_threshold = processing["cv_threshold_ppm"]
+    residual_threshold = processing["residual_threshold_percent"]
+    pre_cough_window_s = processing["pre_cough_window_s"]
+    post_cough_window_s = processing["post_cough_window_s"]
+    arrival_nr_std = processing["arrival_nr_std"]
 
     # --------------------------------------------------------------------------
     # 1. Find and read the Spraytec export of each run
@@ -863,6 +936,19 @@ def process_spraytec_experiment(
         run["label"] = re.sub(r"^run(\d+)$", r"run \1", run["name"])
         run["out_dir"] = output_dir / run_dir.relative_to(experiment_dir)
         run["start"] = datetime.fromisoformat(run["info"]["first_sample"])
+        # The export counts the time from the start of the measurement. With a negative
+        # experiment delay in the SOP, that is before the trigger, so shift the time to
+        # have the trigger (the marked sample) at t = 0, as for the OPS. When the first
+        # sample is marked, the measurement started at the trigger: nothing to shift
+        if not (run["trigger"] == 1).any():
+            raise ValueError(
+                f"No trigger mark in {csv_path}. Check that the 'Trigger' column was "
+                "exported and that the measurement was triggered.")
+        i_trigger = int(np.argmax(run["trigger"] == 1))
+        run["trigger_s"] = float(run["time_s"][i_trigger]) if i_trigger > 0 else 0.0
+        run["time_s"] = np.round(run["time_s"] - run["trigger_s"], 6)
+        # Start of the measurement: each sample covers the duration before its time
+        run["t_start_s"] = round(float(run["time_s"][0] - run["duration_s"][0]), 6)
         runs.append(run)
     print(
         f"Processing Spraytec exports of {len(runs)} run(s) in {experiment_dir}")
@@ -927,35 +1013,55 @@ def process_spraytec_experiment(
     # --------------------------------------------------------------------------
     # 2. Sample selections, averages, pre-cough values and arrival time
     # --------------------------------------------------------------------------
-    # Three selections (filters) of samples are averaged, each into its own plot:
-    # - filter_obsc: the samples with an obscuration above the threshold (a
-    #   transmission below it; the default, used for the medians),
+    # Five selections (filters) of samples are averaged, each into its own plot:
+    # - filter_obsc: the samples with an obscuration above the threshold (the
+    #   default, used for the medians),
+    # - filter_cv: the samples with a volume concentration above the threshold,
+    # - filter_res: the samples with a fit residual below the threshold,
     # - filter_bg: the samples whose scattering, summed over detectors 1-36, is above
     #   the summed light background (also catches thin spray that hardly lowers the
     #   transmission),
     # - all: all samples, without any selection
+    # All five are limited to the time range in the processing settings, if set.
     # The Spraytec's own average is called "scatter" in the file names
-    threshold_text = f"obscuration > {100 - TRANSMISSION_THRESHOLD_PERCENT:g}%"
+    threshold_text = f"obscuration > {obscuration_threshold:g}%"
     threshold_tag = "filter_obsc"
+    cv_threshold_text = f"Cv > {cv_threshold:g} ppm"
     selection_texts = {threshold_tag: threshold_text,
+                       "filter_cv": cv_threshold_text,
+                       "filter_res": f"residual < {residual_threshold:g}%",
                        "filter_bg": "scattering > light background",
                        "all": "all samples"}
+    # Added to the subtitles of the own averages when the time range is limited
+    range_text = time_range_text(processing)
+    range_note = f", {range_text}" if range_text else ""
     for run in runs:
         run["number_cm3"] = number_concentration_per_cm3(run)
         run["summed_scattering"] = np.nansum(run["scattering"], axis=1)
         run["summed_light_background"] = float(
             run["background"].loc["light_background"].iloc[1:-1].astype(float).sum())
-        run["selections"] = {
-            threshold_tag: run["transmission"] < TRANSMISSION_THRESHOLD_PERCENT,
-            "filter_bg": run["summed_scattering"] > run["summed_light_background"],
-            "all": np.ones(len(run["time_s"]), dtype=bool),
-        }
         run["obscuration"] = 100 - run["transmission"]
-        spray = run["selections"][threshold_tag]
+        spray = run["obscuration"] > obscuration_threshold
+        in_range = in_time_range(run["time_s"], processing)
+        run["selections"] = {
+            threshold_tag: spray & in_range,
+            "filter_cv": (run["cv_ppm"] > cv_threshold) & in_range,
+            "filter_res": (run["residual"] < residual_threshold) & in_range,
+            "filter_bg": (run["summed_scattering"] > run["summed_light_background"])
+            & in_range,
+            "all": in_range,
+        }
         if not spray.any():
             print(f"WARNING: No samples in {run['name']} with an {threshold_text}, "
                   "so only the other selections are averaged and no arrival time is "
                   "found.")
+        elif not run["selections"][threshold_tag].any():
+            print(f"WARNING: No samples in {run['name']} with an {threshold_text}"
+                  f"{range_note}, so only the other selections are averaged.")
+        # A selection can only be averaged with samples that have a concentration:
+        # the others have no size distribution
+        has_average = {tag: bool((run["cv_ppm"][selected] > 0).any())
+                       for tag, selected in run["selections"].items()}
 
         # Average number and volume distribution of each selection, with three
         # weightings (None for a selection without samples)
@@ -964,7 +1070,7 @@ def process_spraytec_experiment(
         run["averages"] = {
             kind: {tag: {label: _weighted_average(run["distributions"][kind][selected],
                                                   None if w is None else w[selected])
-                         for label, w in weights.items()} if selected.any() else None
+                         for label, w in weights.items()} if has_average[tag] else None
                    for tag, selected in run["selections"].items()}
             for kind in DISTRIBUTION_KINDS}
         # Average scattering of each selection, unweighted and Cv-weighted
@@ -972,16 +1078,16 @@ def process_spraytec_experiment(
             tag: {label: _weighted_average(run["scattering"][selected],
                                            None if weights[label] is None
                                            else weights[label][selected])
-                  for label in ("Unweighted", "Cv-weighted")} if selected.any() else None
+                  for label in ("Unweighted", "Cv-weighted")} if has_average[tag] else None
             for tag, selected in run["selections"].items()}
 
         # Pre-cough values: mean and standard deviation of the samples before the
         # cough reaches the measurement volume
-        pre_cough = run["time_s"] <= PRE_COUGH_WINDOW_S
+        pre_cough = run["time_s"] <= run["t_start_s"] + pre_cough_window_s
         if spray[pre_cough].any():
             print(f"WARNING: {run['name']} has samples with {threshold_text} within "
-                  f"the pre-cough window (first {PRE_COUGH_WINDOW_S:g} s). Lower "
-                  "PRE_COUGH_WINDOW_S if the cough arrives earlier.")
+                  f"the pre-cough window (first {pre_cough_window_s:g} s). Lower "
+                  "pre_cough_window_s if the cough arrives earlier.")
         run["pre_cough"] = {
             f"{key}_{stat}": func(run[key][pre_cough])
             for key in ("obscuration", "summed_scattering", "cv_ppm")
@@ -989,12 +1095,12 @@ def process_spraytec_experiment(
 
         # Post-cough values: the same for the last samples of the measurement,
         # after the cough has passed
-        post_cough = run["time_s"] > run["time_s"][-1] - POST_COUGH_WINDOW_S
+        post_cough = run["time_s"] > run["time_s"][-1] - post_cough_window_s
         if spray[post_cough].any():
             print(f"WARNING: {run['name']} has samples with {threshold_text} within "
-                  f"the post-cough window (last {POST_COUGH_WINDOW_S:g} s), so the "
+                  f"the post-cough window (last {post_cough_window_s:g} s), so the "
                   "spray may not have passed yet. Record longer, or lower "
-                  "POST_COUGH_WINDOW_S.")
+                  "post_cough_window_s.")
         run["post_cough"] = {
             f"{key}_{stat}": func(run[key][post_cough])
             for key in ("obscuration", "summed_scattering", "cv_ppm")
@@ -1004,11 +1110,17 @@ def process_spraytec_experiment(
         # summed scattering rises far above the pre-cough noise. Only for runs where
         # the spray is seen, otherwise a noise peak would be reported
         run["arrival_level"] = (run["pre_cough"]["summed_scattering_mean"]
-                                + ARRIVAL_NR_STD * run["pre_cough"]["summed_scattering_std"])
+                                + arrival_nr_std * run["pre_cough"]["summed_scattering_std"])
         arrived = (run["summed_scattering"] >
                    run["arrival_level"]) & ~pre_cough
         run["arrival_s"] = (float(run["time_s"][np.argmax(arrived)])
                             if spray.any() and arrived.any() else np.nan)
+
+    if not any(run["averages"]["nr"]["all"] for run in runs):
+        raise ValueError(
+            f"No samples with droplets (Cv > 0) in any run{range_note}. Check the time "
+            "range in [devices.spraytec.processing] (time_range_start_s and "
+            "time_range_end_s), or set it in scripts/reprocess_experiment.py.")
 
     # Average of all runs together, for each selection: all selected samples of all
     # runs pooled (so not the mean of the run averages). The number distribution is
@@ -1055,9 +1167,9 @@ def process_spraytec_experiment(
     # other quantity, so it differs in hue: red-brown among the blue distributions,
     # blue among the red-brown scattering
     distribution_selection_colors = dict(
-        zip(selection_texts, DISTRIBUTION_COLORS[::-1]))
+        zip(selection_texts, [to_hex(DISTRIBUTION_CMAP(f)) for f in SELECTION_SHADES]))
     scattering_selection_colors = dict(
-        zip(selection_texts, SCATTERING_COLORS[::-1]))
+        zip(selection_texts, [to_hex(SCATTERING_CMAP(f)) for f in SELECTION_SHADES]))
     scatter_distribution_style = {
         "color": SCATTERING_COLORS[1], "linewidth": 2.5}
     scatter_scattering_style = {
@@ -1078,6 +1190,13 @@ def process_spraytec_experiment(
             "nr_samples_below_transmission_threshold": int(selected.sum()),
             "nr_samples_above_light_background":
                 int(run["selections"]["filter_bg"].sum()),
+            "nr_samples_above_cv_threshold":
+                int(run["selections"]["filter_cv"].sum()),
+            "nr_samples_below_residual_threshold":
+                int(run["selections"]["filter_res"].sum()),
+            # All times are relative to the trigger; this is the trigger in the time
+            # column of the export
+            "trigger_time_in_export_s": run["trigger_s"],
             "summed_light_background": run["summed_light_background"],
             # Arrival of the cough (NaN when the spray is not seen) and the values
             # before it
@@ -1126,10 +1245,8 @@ def process_spraytec_experiment(
             "spraytec", {})
         spraytec_meta["software_settings"] = _jsonable(settings)
         spraytec_meta["processing"] = {
-            "transmission_threshold_percent": TRANSMISSION_THRESHOLD_PERCENT,
-            "pre_cough_window_s": PRE_COUGH_WINDOW_S,
-            "post_cough_window_s": POST_COUGH_WINDOW_S,
-            "arrival_nr_std": ARRIVAL_NR_STD,
+            # The settings used: from the configuration, or the defaults
+            **processing,
             # None when the experiment has no averages export
             "scatter_averages_csv": averages_path.name if has_scatter else None,
             "scatter_averaging": SCATTER_AVERAGING_METHOD}
@@ -1174,8 +1291,9 @@ def process_spraytec_experiment(
     summed_scattering = np.concatenate(
         [run["summed_scattering"] for run in runs])
     limits = {
+        "t_min_s": min(run["t_start_s"] for run in runs),
         "t_max_s": span("time_s")[1],
-        "transmission": (min(span("transmission")[0], TRANSMISSION_THRESHOLD_PERCENT), 100),
+        "transmission": (min(span("transmission")[0], 100 - obscuration_threshold), 100),
         "cv_ppm": (0, span("cv_ppm")[1]),
         "residual": (0, span("residual")[1]),
         "below_10um": (span("below_10um")[0], 100),
@@ -1293,7 +1411,7 @@ def process_spraytec_experiment(
         time_s = run["time_s"]
         # Each sample covers the duration before its time stamp
         time_edges = np.concatenate(
-            [[time_s[0] - run["duration_s"][0]], time_s])
+            [[run["t_start_s"]], time_s])
 
         # ----- 7a. Transmission and Cv (run folder) ---------------------------
         fig, ax_t, ax_cv = _two_axis_time_figure(
@@ -1301,13 +1419,13 @@ def process_spraytec_experiment(
             ("Transmission (%)", TRANSMISSION_COLOR, ticks["transmission"]),
             ("Cv (ppm)", CV_COLOR, ticks["cv_ppm"]),
             "Transmission and volume concentration")
-        ax_t.axhline(TRANSMISSION_THRESHOLD_PERCENT, color=TRANSMISSION_COLOR,
+        ax_t.axhline(100 - obscuration_threshold, color=TRANSMISSION_COLOR,
                      linestyle="--", linewidth=1.5)
         ax_t.plot(time_s, run["transmission"],
                   color=TRANSMISSION_COLOR, linewidth=1.5)
         ax_cv.plot(time_s, run["cv_ppm"], color=CV_COLOR, linewidth=1.5)
         # Pre-cough window and arrival of the cough
-        ax_t.axvspan(0, PRE_COUGH_WINDOW_S,
+        ax_t.axvspan(run["t_start_s"], run["t_start_s"] + pre_cough_window_s,
                      color=PRE_COUGH_COLOR, linewidth=0, zorder=0)
         legend_handles = [
             Patch(color=PRE_COUGH_COLOR, label="Pre-cough window")]
@@ -1347,7 +1465,7 @@ def process_spraytec_experiment(
         ax.set_ylim(limits["diameter_um"][0] / 1.2,
                     limits["diameter_um"][1] * 1.2)
         ax.set_ylabel("Droplet diameter (µm)")
-        _style_time_axis(ax, limits["t_max_s"])
+        _style_time_axis(ax, limits["t_min_s"], limits["t_max_s"])
         _set_title(
             ax, f"{percentile_name}-based percentiles and moments ({run['label']})")
         set_grid(ax)
@@ -1384,7 +1502,7 @@ def process_spraytec_experiment(
                      label="Corrected scattering", extend="min")
         ax.set_ylabel("Detector")
         ax.yaxis.set_major_locator(MultipleLocator(5))
-        _style_time_axis(ax, limits["t_max_s"])
+        _style_time_axis(ax, limits["t_min_s"], limits["t_max_s"])
         _set_title(ax, f"Scattering in time ({run['label']})")
         saved.append(
             _save(fig, meta_dir / "spraytec_scattering_in_time.pdf", show, tight=False))
@@ -1392,14 +1510,14 @@ def process_spraytec_experiment(
         # Scattering summed over all detectors, with the levels used to find the
         # arrival of the cough and to select the samples above the light background
         fig, ax = _time_figure()
-        ax.axvspan(0, PRE_COUGH_WINDOW_S, color=PRE_COUGH_COLOR, linewidth=0, zorder=0,
-                   label="Pre-cough window")
+        ax.axvspan(run["t_start_s"], run["t_start_s"] + pre_cough_window_s,
+                   color=PRE_COUGH_COLOR, linewidth=0, zorder=0, label="Pre-cough window")
         ax.plot(time_s, run["summed_scattering"], color=SCATTERING_COLORS[2],
                 linewidth=1.5, label="Summed scattering")
         ax.axhline(run["summed_light_background"], color=SCATTERING_COLORS[0],
                    linestyle="--", linewidth=1.5, label="Summed light background")
         ax.axhline(run["arrival_level"], color="#444444", linestyle="-.", linewidth=1.5,
-                   label=f"Pre-cough mean + {ARRIVAL_NR_STD:g} std")
+                   label=f"Pre-cough mean + {arrival_nr_std:g} std")
         if not np.isnan(run["arrival_s"]):
             ax.axvline(run["arrival_s"], **ARRIVAL_STYLE,
                        label=f"Arrival ({run['arrival_s'] * 1000:.0f} ms)")
@@ -1407,10 +1525,10 @@ def process_spraytec_experiment(
         low, high = limits["summed_scattering"]
         ax.set_ylim(low / 1.5, high * 1.5)
         ax.set_ylabel("Summed corrected scattering")
-        _style_time_axis(ax, limits["t_max_s"])
+        _style_time_axis(ax, limits["t_min_s"], limits["t_max_s"])
         nr_above = int(run["selections"]["filter_bg"].sum())
         _set_title(ax, f"Summed scattering in time ({run['label']})",
-                   f"{nr_above} samples above the light background")
+                   f"{nr_above} samples above the light background{range_note}")
         set_grid(ax)
         ax.legend(loc="upper right")
         saved.append(
@@ -1444,11 +1562,11 @@ def process_spraytec_experiment(
             elif run["averages"][kind][threshold_tag] is not None:
                 side_distribution = run["averages"][kind][threshold_tag][weighting]
                 side_text = (f"Right: own {WEIGHTING_IN_TEXT[weighting]} average, "
-                             f"{nr_selected[threshold_tag]} samples, {threshold_text}")
+                             f"{nr_selected[threshold_tag]} samples, {threshold_text}{range_note}")
             else:
                 side_distribution = np.full(len(run["bin_edges_um"]) - 1, np.nan)
                 side_text = (f"Right: no Spraytec average, and no samples with "
-                             f"{threshold_text}")
+                             f"{threshold_text}{range_note}")
 
             # Distribution in time; the colour bar runs up to a round tick (e.g. 100%)
             fig, ax = _time_figure()
@@ -1463,7 +1581,7 @@ def process_spraytec_experiment(
                          label=ylabel, ticks=colorbar_ticks)
             ax.set_yscale("log")
             ax.set_ylabel("Droplet diameter (µm)")
-            _style_time_axis(ax, limits["t_max_s"])
+            _style_time_axis(ax, limits["t_min_s"], limits["t_max_s"])
             _set_title(ax, f"{dist_name} distribution in time ({run['label']})",
                        side_text)
 
@@ -1506,7 +1624,7 @@ def process_spraytec_experiment(
                 if averages is None:
                     continue
                 samples_text = (f"All {nr_selected[tag]} samples" if tag == "all"
-                                else f"{nr_selected[tag]} samples, {selection_texts[tag]}")
+                                else f"{nr_selected[tag]} samples, {selection_texts[tag]}") + range_note
                 saved += _plot_average_distributions(
                     [{"values": average, "color": weight_colors[label]}
                      for label, average in averages.items()],
@@ -1535,8 +1653,8 @@ def process_spraytec_experiment(
                     f"spraytec_distr_{kind}_avg_scatter.pdf", log_dir, show,
                     log_only=True)
 
-            # Comparison of the four ways to average: the scatter-averaged
-            # distribution, and the own averages of the three selections (with the
+            # Comparison of the six ways to average: the scatter-averaged
+            # distribution, and the own averages of the five selections (with the
             # summary weighting). Named without a selection, so it is listed first.
             # The Spraytec average is drawn last, on top, but listed first in the
             # legend. Without averages, only the own averages are compared
@@ -1558,8 +1676,8 @@ def process_spraytec_experiment(
             saved += _plot_average_distributions(
                 curves, run["bin_edges_um"], ylabel,
                 f"Average {dist_name.lower()} distributions compared ({run['label']})",
-                f"Own averages {WEIGHTING_IN_TEXT[weighting]}, number of samples in "
-                f"brackets{no_scatter_note}", limits["average_distribution_max"][kind],
+                f"Own averages {WEIGHTING_IN_TEXT[weighting]} (number of samples)"
+                f"{range_note}{no_scatter_note}", limits["average_distribution_max"][kind],
                 limits["average_distribution_log_top"][kind], handles,
                 own_dir / f"spraytec_distr_{kind}_avg.pdf", log_dir, show)
 
@@ -1570,7 +1688,7 @@ def process_spraytec_experiment(
                 continue
             nr_samples = int(run["selections"][tag].sum())
             samples_text = (f"All {nr_samples} samples" if tag == "all"
-                            else f"{nr_samples} samples, {selection_texts[tag]}")
+                            else f"{nr_samples} samples, {selection_texts[tag]}") + range_note
             fig, ax = plt.subplots(figsize=FIGURE_SIZE)
             for (label, average), color in zip(averages.items(), SCATTERING_COLORS[1:]):
                 ax.stairs(average, detector_edges, color=color,
@@ -1599,7 +1717,7 @@ def process_spraytec_experiment(
             saved.append(_save(
                 fig, meta_dir / "spraytec_average_scattering_scatter.pdf", show))
 
-        # Comparison with the own unweighted averages of the three selections
+        # Comparison with the own unweighted averages of the five selections
         # (the Spraytec average is close to an unweighted mean). Named without a
         # selection, so it is listed first. Without averages, only the own ones
         fig, ax = plt.subplots(figsize=FIGURE_SIZE)
@@ -1617,7 +1735,7 @@ def process_spraytec_experiment(
                   label="Light background", zorder=3)
         _style_average_scattering_axes(
             ax, limits, f"Average scattering compared ({run['label']})",
-            f"Own averages unweighted, number of samples in brackets{no_scatter_note}")
+            f"Own averages unweighted (number of samples){range_note}{no_scatter_note}")
         saved.append(_save(
             fig, own_dir / "spraytec_average_scattering.pdf", show))
         progress.update(1)
@@ -1630,15 +1748,16 @@ def process_spraytec_experiment(
     # panels: the upper one covers the peaks, the lower one zooms in on the medians
     # and scatter-averaged values (only with an averages export). Obscuration is
     # 100% minus the transmission
+    # Clock time of a time since the trigger
     def clock(run: dict, time_s) -> np.ndarray:
         return np.datetime64(run["start"]) + np.round(
-            np.asarray(time_s) * 1e6).astype("timedelta64[us]")
+            (np.asarray(time_s) + run["trigger_s"]) * 1e6).astype("timedelta64[us]")
 
     median_style = {"linestyle": "none", "marker": "_", "markersize": 18,
                     "markeredgewidth": 3}
     scatter_average_style = {"linestyle": "none", "marker": "o", "markersize": 8,
                              "markerfacecolor": "white", "markeredgewidth": 2}
-    middles = [clock(run, run["time_s"][-1] / 2) for run in runs]
+    middles = [clock(run, (run["t_start_s"] + run["time_s"][-1]) / 2) for run in runs]
     quantities = {
         "obscuration": {
             "peak_times": [clock(run, run["info"]["time_of_min_transmission_s"])
@@ -1704,7 +1823,7 @@ def process_spraytec_experiment(
         set_grid(ax_obs)
     twins["peak"].legend(handles=[
         Line2D([], [], color="#444444", label="Peak", **RUN_STYLE),
-        Line2D([], [], color="#444444", label=f"Median ({threshold_text})",
+        Line2D([], [], color="#444444", label=f"Median ({threshold_text}{range_note})",
                **median_style),
     ] + ([Line2D([], [], color="#444444", label=scatter_label,
                  **scatter_average_style)] if has_scatter else []),
@@ -1728,73 +1847,84 @@ def process_spraytec_experiment(
     saved.append(
         _save(fig, output_dir / "spraytec_obscuration_cv_in_time.pdf", show, tight=False))
 
-    # ----- 8b. Obscuration in time of all runs ------------------------------
-    threshold_obscuration = 100 - TRANSMISSION_THRESHOLD_PERCENT
-    run_colors = _run_shades(SCATTERING_CMAP, len(runs))
+    # ----- 8b. Obscuration and Cv in time of all runs -----------------------
+    # One plot each, with the threshold of the matching selection of samples
     # With many runs, they are overlaid in one colour and share one legend entry
     overlay = len(runs) > MAX_RUNS_IN_COLOUR
     line_alpha = OVERLAY_LINE_ALPHA if overlay else 1
-    fig, ax = plt.subplots(figsize=FIGURE_SIZE)
-    ax.axhline(threshold_obscuration, color="#444444", linestyle="--", linewidth=1.5,
-               label=threshold_text)
-    for i, (run, color) in enumerate(zip(runs, run_colors)):
-        label = run["label"].capitalize()
+    for key, title, ylabel, threshold, text, cmap, filename in (
+            ("obscuration", "Obscuration of all runs", "Obscuration (%)",
+             obscuration_threshold, threshold_text, SCATTERING_CMAP,
+             "spraytec_obscuration_all_runs.pdf"),
+            ("cv_ppm", "Volume concentration of all runs", "Cv (ppm)",
+             cv_threshold, cv_threshold_text, DISTRIBUTION_CMAP,
+             "spraytec_cv_all_runs.pdf")):
+        run_colors = _run_shades(cmap, len(runs))
+        fig, ax = plt.subplots(figsize=FIGURE_SIZE)
+        # Time range of the averaged samples, if it is limited
+        if range_text:
+            start, end = processing["time_range_start_s"], processing["time_range_end_s"]
+            ax.axvspan(limits["t_min_s"] if start is None else start,
+                       limits["t_max_s"] if end is None else end,
+                       color=TIME_RANGE_COLOR, linewidth=0, zorder=0)
+        ax.axhline(threshold, color="#444444", linestyle="--", linewidth=1.5, label=text)
+        for i, (run, color) in enumerate(zip(runs, run_colors)):
+            label = run["label"].capitalize()
+            if overlay:
+                label = f"Individual runs ({len(runs)})" if i == 0 else "_nolegend_"
+            ax.plot(run["time_s"], run[key], color=color, linewidth=1.5,
+                    alpha=line_alpha, label=label)
+        # Its own y-range (not matched to another axis as in 7a): up to the first
+        # round tick above the highest peak
+        peaks = sorted(float(np.nanmax(run[key])) for run in runs)
+        _apply_ticks(ax, _matched_ticks([(0, peaks[-1], "bottom")])[0])
+        ax.set_ylabel(ylabel)
+        _style_time_axis(ax, limits["t_min_s"], limits["t_max_s"])
+        _set_title(ax, title, f"Shaded: averaged samples, {range_text}" if range_text
+                   else None)
+        set_grid(ax)
+        # Horizontal legend at the top centre, inside the axes (above the inset)
+        ax.legend(loc="upper center", ncol=len(runs) + 1)
         if overlay:
-            label = f"Individual runs ({len(runs)})" if i == 0 else "_nolegend_"
-        ax.plot(run["time_s"], 100 - run["transmission"], color=color, linewidth=1.5,
-                alpha=line_alpha, label=label)
-    # Its own y-range (not matched to the Cv as in 7a): up to the first round
-    # tick above the highest peak
-    _apply_ticks(ax, _matched_ticks(
-        [(0, max(100 - run["info"]["min_transmission_percent"] for run in runs),
-          "bottom")])[0])
-    ax.set_ylabel("Obscuration (%)")
-    _style_time_axis(ax, limits["t_max_s"])
-    _set_title(ax, "Obscuration of all runs")
-    set_grid(ax)
-    # Horizontal legend at the top centre, inside the axes (above the inset)
-    ax.legend(loc="upper center", ncol=len(runs) + 1)
-    if overlay:
-        for line in ax.get_legend().get_lines():
-            line.set_alpha(1)
+            for line in ax.get_legend().get_lines():
+                line.set_alpha(1)
 
-    # Inset on the part where the spray passes. Time range: the central
-    # INSET_OBSCURATION_FRACTION of the obscuration above the threshold, summed
-    # over all runs. Height: the second-highest peak, so one outlier is cut off
-    above = np.concatenate([np.clip(100 - run["transmission"] - threshold_obscuration,
-                                    0, None) for run in runs])
-    above = np.nan_to_num(above)
-    if above.sum() > 0:
-        all_times = np.concatenate([run["time_s"] for run in runs])
-        order = np.argsort(all_times)
-        cumulative = np.cumsum(above[order]) / above.sum()
-        tail = (1 - INSET_OBSCURATION_FRACTION) / 2
-        t_start = all_times[order][np.searchsorted(cumulative, tail)]
-        t_end = all_times[order][np.searchsorted(cumulative, 1 - tail)]
-        margin = 0.1 * (t_end - t_start)
-        peaks = sorted(100 - run["info"]
-                       ["min_transmission_percent"] for run in runs)
+        # Inset on the part where the spray passes. Time range: the central
+        # INSET_FRACTION of the values above the threshold (and above a small part of
+        # the peak height), summed over all runs. Height: the second-highest peak, so
+        # one outlier is cut off
         inset_top = peaks[-2] if len(peaks) > 1 else peaks[-1]
-        inset = ax.inset_axes([0.42, 0.22, 0.55, 0.58])
-        inset.axhline(threshold_obscuration, color="#444444", linestyle="--",
-                      linewidth=1)
-        for run, color in zip(runs, run_colors):
-            inset.plot(run["time_s"], 100 - run["transmission"], color=color,
-                       linewidth=1.2, alpha=line_alpha)
-        inset.set_ylim(0, inset_top * 1.05)
-        inset.tick_params(labelsize="small")
-        _style_time_axis(inset, t_end + margin, t_start - margin, nbins=4)
-        set_grid(inset)
-        ax.indicate_inset_zoom(inset, edgecolor="#444444")
-    saved.append(
-        _save(fig, output_dir / "spraytec_obscuration_all_runs.pdf", show))
+        inset_level = max(threshold, INSET_MIN_PEAK_FRACTION * inset_top)
+        above = np.concatenate([np.clip(run[key] - inset_level, 0, None) for run in runs])
+        above = np.nan_to_num(above)
+        if above.sum() > 0:
+            all_times = np.concatenate([run["time_s"] for run in runs])
+            order = np.argsort(all_times)
+            cumulative = np.cumsum(above[order]) / above.sum()
+            tail = (1 - INSET_FRACTION) / 2
+            t_start = all_times[order][np.searchsorted(cumulative, tail)]
+            t_end = all_times[order][np.searchsorted(cumulative, 1 - tail)]
+            if (t_end - t_start <= INSET_MAX_TIME_FRACTION
+                    * (limits["t_max_s"] - limits["t_min_s"])):
+                margin = 0.1 * (t_end - t_start)
+                inset = ax.inset_axes([0.42, 0.22, 0.55, 0.58])
+                inset.axhline(threshold, color="#444444", linestyle="--", linewidth=1)
+                for run, color in zip(runs, run_colors):
+                    inset.plot(run["time_s"], run[key], color=color,
+                               linewidth=1.2, alpha=line_alpha)
+                inset.set_ylim(0, inset_top * 1.05)
+                inset.tick_params(labelsize="small")
+                _style_time_axis(inset, t_start - margin, t_end + margin, nbins=4)
+                set_grid(inset)
+                ax.indicate_inset_zoom(inset, edgecolor="#444444")
+        saved.append(_save(fig, output_dir / filename, show))
 
     # ----- 8c. Average distributions of all runs ----------------------------
     # For the number and the volume distribution. Per selection: each run as a
     # transparent area, and the pooled average of all selected samples of all runs
     # (not the mean of the run averages) as a black line. The Spraytec averages: each
     # run as an area and their median per bin as a black line. And a comparison of the
-    # four ways. Only the Spraytec average is in the experiment folder; the own
+    # five ways. Only the Spraytec average is in the experiment folder; the own
     # averages and the comparison are in a subfolder of the experiment's spraytec
     # folder, all log versions in a log folder in there
     experiment_own_dir = experiment_spraytec_dir / OWN_AVERAGES_DIRNAME
@@ -1825,7 +1955,7 @@ def process_spraytec_experiment(
             nr_samples = sum(int(run["selections"][tag].sum())
                              for run in tag_runs)
             samples_text = (f"All {nr_samples} samples" if tag == "all"
-                            else f"{nr_samples} samples, {selection_texts[tag]}")
+                            else f"{nr_samples} samples, {selection_texts[tag]}") + range_note
             colors, area_alpha, run_handles = run_areas(tag_runs)
             curves = [{"values": run["averages"][kind][tag][weighting],
                        "color": color, "filled": True, "alpha": area_alpha}
@@ -1857,7 +1987,7 @@ def process_spraytec_experiment(
                 # Its log version next to it in the experiment folder
                 output_dir, show)
 
-        # Comparison of the four ways to average all runs: the median per bin of the
+        # Comparison of the six ways to average all runs: the median per bin of the
         # scatter-averaged distributions, and the pooled own averages of each
         # selection. Named without a selection, so it is listed first. The Spraytec
         # mean is drawn last, on top, but listed first in the legend. Without
@@ -1878,8 +2008,8 @@ def process_spraytec_experiment(
         saved += _plot_average_distributions(
             curves, runs[0]["bin_edges_um"], ylabel,
             f"Average {dist_name.lower()} distributions compared, all runs",
-            f"Own averages {WEIGHTING_IN_TEXT[weighting]}, number of samples in "
-            f"brackets{no_scatter_note}",
+            f"Own averages {WEIGHTING_IN_TEXT[weighting]} (number of samples)"
+            f"{range_note}{no_scatter_note}",
             y_max, log_top, handles,
             experiment_own_dir / f"spraytec_distr_{kind}_avg_all_runs.pdf",
             experiment_log_dir, show)
@@ -1943,8 +2073,8 @@ def process_spraytec_experiment(
     _style_clock_axis(axes[2], starts)
     fig.align_ylabels(axes)
     _set_title(axes[0], "Spraytec before and after the cough",
-               f"First {PRE_COUGH_WINDOW_S * 1000:g} ms and last "
-               f"{POST_COUGH_WINDOW_S * 1000:g} ms of each measurement: mean and std")
+               f"First {pre_cough_window_s * 1000:g} ms and last "
+               f"{post_cough_window_s * 1000:g} ms of each measurement: mean and std")
     saved.append(
         _save(fig, output_dir / "spraytec_pre_post_cough.pdf", show))
 
@@ -1962,8 +2092,8 @@ def process_spraytec_experiment(
     set_grid(ax)
     _style_clock_axis(ax, starts)
     _set_title(ax, "Arrival time of the cough",
-               f"First sample after {PRE_COUGH_WINDOW_S * 1000:g} ms with summed "
-               f"scattering > pre-cough mean + {ARRIVAL_NR_STD:g} std")
+               f"First sample after the first {pre_cough_window_s * 1000:g} ms with summed "
+               f"scattering > pre-cough mean + {arrival_nr_std:g} std")
     saved.append(
         _save(fig, output_dir / "spraytec_cough_arrival_time.pdf", show))
 
