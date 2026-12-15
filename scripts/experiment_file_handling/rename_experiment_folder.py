@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import re
 from pathlib import Path
@@ -7,11 +8,16 @@ from typing import Any
 
 # This script assumes an editable install. Install once from repo root: `pip install -e .`
 
+from tcm_control.devices.spraytec import AUDIT_FILENAME, EXPERIMENT_SPRAYTEC_SUBDIR
 from tcm_utils.file_dialogs import pick_folder
-from tcm_utils.io_utils import prompt_input, prompt_yes_no
+from tcm_utils.io_utils import open_with_retry, prompt_input, prompt_yes_no
 
 
 METADATA_GLOB = "*metadata.json"
+# The Spraytec averages file is named after the experiment folder
+AVERAGES_SUFFIX = "_averages.csv"
+# Experiment folders are named YYMMDD_HHMMSS_<experiment name>
+TIMESTAMP_PREFIX = re.compile(r"^\d{6}_\d{6}(_|$)")
 INVALID_FOLDER_CHARS = re.compile(r"[<>:\"/\\|?*\x00]")
 
 
@@ -32,8 +38,13 @@ def is_valid_folder_name(name: str) -> tuple[bool, str | None]:
 
 
 def _replace_path_segment(path_text: str, old_name: str, new_name: str) -> str:
-    """Replace one path segment name while preserving separators."""
-    pattern = re.compile(rf"(^|[\\/]){re.escape(old_name)}(?=([\\/]|$))")
+    """Replace one path segment name while preserving separators.
+
+    Also replaces it in the file name of the Spraytec averages (<name>_averages.csv).
+    """
+    pattern = re.compile(
+        rf"(^|[\\/]){re.escape(old_name)}"
+        rf"(?=([\\/]|{re.escape(AVERAGES_SUFFIX)}$|$))")
     return pattern.sub(rf"\g<1>{new_name}", path_text)
 
 
@@ -59,45 +70,118 @@ def _find_string_occurrences(payload: Any, needle: str, prefix: str = "") -> lis
     return hits
 
 
-def update_metadata_output_dir(
+def update_metadata_known_fields(
         metadata_path: Path,
         *,
         old_folder_name: str,
         new_folder_name: str,
-) -> tuple[bool, list[str]]:
-    """Update ``runtime.output_dir`` and return changed flag + unexpected hits."""
+        experiment_name: str | None,
+        update_experiment_name: bool,
+) -> tuple[bool, list[str], int]:
+    """Update the fields that always follow the folder name, and the Spraytec audit file.
+
+    These are ``runtime.output_dir``, the Spraytec averages file and, with
+    ``update_experiment_name``, ``configuration.experiment.name``. Returns whether
+    the metadata changed, the other fields that still contain the old folder name,
+    and the number of updated audit rows.
+    """
     with metadata_path.open("r", encoding="utf-8") as fh:
         payload = json.load(fh)
 
+    # Metadata from before the configuration/runtime layout has none of these fields
+    configuration = payload.get("configuration") or {}
+    runtime = payload.get("runtime") or {}
     changed = False
-    experiment_dict: dict[str, Any] | None = (
-        payload.get("runtime") if isinstance(payload, dict) else None
-    )
-    output_dir = (
-        experiment_dict.get("output_dir")
-        if isinstance(experiment_dict, dict)
-        else None
-    )
 
-    if isinstance(experiment_dict, dict) and isinstance(output_dir, str):
-        updated_output_dir = _replace_path_segment(
-            output_dir,
-            old_name=old_folder_name,
-            new_name=new_folder_name,
-        )
-        if updated_output_dir != output_dir:
-            experiment_dict["output_dir"] = updated_output_dir
+    # Output directory
+    old_output_dir = runtime.get("output_dir")
+    new_output_dir = old_output_dir
+    if old_output_dir:
+        new_output_dir = _replace_path_segment(
+            old_output_dir, old_folder_name, new_folder_name)
+        if new_output_dir != old_output_dir:
+            runtime["output_dir"] = new_output_dir
             changed = True
+
+    # Experiment name, which is the folder name without the timestamp
+    experiment = configuration.get("experiment") or {}
+    if (update_experiment_name and "name" in experiment
+            and experiment["name"] != experiment_name):
+        experiment["name"] = experiment_name
+        changed = True
+
+    # Spraytec averages file, which is renamed together with the folder
+    spraytec = (runtime.get("devices") or {}).get("spraytec") or {}
+    for section, key in (
+        (spraytec, "averages_copy_path"),
+        (spraytec.get("processing") or {}, "scatter_averages_csv"),
+    ):
+        if section.get(key):
+            updated = _replace_path_segment(
+                section[key], old_folder_name, new_folder_name)
+            if updated != section[key]:
+                section[key] = updated
+                changed = True
 
     if changed:
         with metadata_path.open("w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2)
 
-    all_hits = _find_string_occurrences(payload, old_folder_name)
-    expected_field = "runtime.output_dir"
-    unexpected_hits = [hit for hit in all_hits if hit != expected_field]
+    # Spraytec audit file, which is in the same folder as the append file
+    audit_rows = 0
+    append_file_path = ((configuration.get("devices") or {}).get(
+        "spraytec") or {}).get("append_file_path")
+    if append_file_path and new_output_dir != old_output_dir:
+        audit_rows = update_spraytec_audit(
+            Path(append_file_path).parent / AUDIT_FILENAME,
+            old_output_dir, new_output_dir)
 
-    return changed, unexpected_hits
+    # Report any other fields with the old folder name
+    updated_fields = {
+        "runtime.output_dir",
+        "configuration.experiment.name",
+        "runtime.devices.spraytec.averages_copy_path",
+        "runtime.devices.spraytec.processing.scatter_averages_csv",
+    }
+    other_hits = [hit for hit in _find_string_occurrences(payload, old_folder_name)
+                  if hit not in updated_fields]
+
+    return changed, other_hits, audit_rows
+
+
+def update_spraytec_audit(audit_path: Path, old_dir: str, new_dir: str) -> int:
+    """Update the paths of one experiment in the Spraytec audit file.
+
+    The audit file is shared by all experiments, so only paths inside ``old_dir``
+    are changed. Returns the number of updated rows.
+    """
+    if not audit_path.exists():
+        print(f"WARNING: Spraytec audit file not found, so not updated: {audit_path}")
+        return 0
+
+    with open_with_retry(audit_path, "r", encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        fieldnames = reader.fieldnames
+        rows = list(reader)
+
+    updated_rows = 0
+    for row in rows:
+        row_changed = False
+        for column in ("experiment_dir", "experiment_csv"):
+            path_text = row.get(column) or ""
+            # The separator prevents matching folders that only start with the same name
+            if path_text == old_dir or path_text.startswith((old_dir + "\\", old_dir + "/")):
+                row[column] = new_dir + path_text[len(old_dir):]
+                row_changed = True
+        updated_rows += row_changed
+
+    if updated_rows > 0:
+        with open_with_retry(audit_path, "w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    return updated_rows
 
 
 def _replace_folder_name_in_payload_strings(
@@ -213,7 +297,7 @@ def main() -> int:
     confirm = prompt_yes_no(
         (
             f"Rename folder '{source_folder.name}' to '{target_folder.name}' "
-            "and update metadata JSON files? (press ENTER to rename, type 'n' to cancel)"
+            "and update the metadata and Spraytec files? (press ENTER to rename, type 'n' to cancel)"
         ),
         default=True,
     )
@@ -224,20 +308,34 @@ def main() -> int:
     source_folder.rename(target_folder)
     print(f"Renamed folder:\n  from: {source_folder}\n  to:   {target_folder}")
 
+    # Rename the Spraytec averages file, which is named after the folder
+    averages_dir = target_folder / EXPERIMENT_SPRAYTEC_SUBDIR
+    old_averages_path = averages_dir / f"{source_folder.name}{AVERAGES_SUFFIX}"
+    if old_averages_path.exists():
+        new_averages_path = averages_dir / f"{target_folder.name}{AVERAGES_SUFFIX}"
+        old_averages_path.rename(new_averages_path)
+        print(f"Renamed Spraytec averages file to {new_averages_path.name}")
+
     metadata_paths = sorted(target_folder.rglob(METADATA_GLOB))
     if not metadata_paths:
         print("No metadata JSON files found. Rename complete.")
         return 0
 
     changed_count = 0
+    audit_row_count = 0
+    experiment_name = TIMESTAMP_PREFIX.sub("", target_folder.name) or None
     unexpected_occurrences: dict[Path, list[str]] = {}
 
     for metadata_path in metadata_paths:
-        changed, unexpected_hits = update_metadata_output_dir(
+        changed, unexpected_hits, audit_rows = update_metadata_known_fields(
             metadata_path,
             old_folder_name=source_folder.name,
             new_folder_name=target_folder.name,
+            experiment_name=experiment_name,
+            # Experiments in subfolders (when renaming a series folder) keep their name
+            update_experiment_name=metadata_path == target_folder / "metadata.json",
         )
+        audit_row_count += audit_rows
         if changed:
             changed_count += 1
         if unexpected_hits:
@@ -247,6 +345,7 @@ def main() -> int:
         f"Checked {len(metadata_paths)} metadata JSON file(s); "
         f"updated {changed_count} file(s)."
     )
+    print(f"Updated {audit_row_count} row(s) in the Spraytec audit file.")
 
     if unexpected_occurrences:
         print("Found old folder name in additional JSON fields:")
@@ -282,7 +381,7 @@ def main() -> int:
         else:
             print("Skipped updating additional JSON references.")
     else:
-        print("No old folder-name references found outside experiment.output_dir.")
+        print("No other references to the old folder name found.")
 
     # Final confirmation that the new folder name still passes validation.
     valid, message = is_valid_folder_name(target_folder.name)
