@@ -459,8 +459,8 @@ the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
 each OPS without a zero measurement that day asks you to fit the filter, records
 `zero_duration_s` seconds as `ops/ops<N>_zero.csv`, plots it, warns if any bin
-accumulates more than `zero_max_counts` counts, and asks you to remove the filter
-again. The zero measurements are logged in `.config/ops_zero.csv` (untracked): the
+accumulates more than `zero_max_counts` counts, and asks you to move the filter to
+the next OPS that needs one, or to remove it after the last. The zero measurements are logged in `.config/ops_zero.csv` (untracked): the
 OPS serial number, the experiment start time, the total counts (all bins plus the
 particles above the last bin edge), the path to the `ops` folder of the experiment
 and `folder_exists`. That last column is updated for all rows at the start of every

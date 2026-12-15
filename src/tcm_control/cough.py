@@ -435,10 +435,11 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             # Zero-measure the OPS units one by one, skipping those that the zero
             # log (.config/ops_zero.csv) already lists for today
             zeros_today = check_zero_log(time_start)
-            to_zero = [ops.name for ops in ops_devices
+            to_zero = [ops for ops in ops_devices
                        if ops.serial_number not in zeros_today]
             if to_zero:
-                print(f"Zero measurement still needed today for: {', '.join(to_zero)}")
+                print("Zero measurement still needed today for: "
+                      f"{', '.join(ops.name for ops in to_zero)}")
             else:
                 print("All OPS zero measurements were already performed today")
             for ops in ops_devices:
@@ -448,18 +449,21 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                           f"({zero_today['total_counts']} counts, experiment "
                           f"started at {zero_today['datetime']})")
                     ops_zero_measurement_this_round[ops.name] = False
-                    continue
 
-                # Record the zero window from the moment the filter is fitted
+            # The filter is fitted on the first OPS here, and moved to the next
+            # one at the end of each measurement
+            if to_zero:
                 wait_for_enter(f"Press ENTER to confirm the zero filter is fitted on "
-                               f"{ops.name} or press Ctrl+C to cancel...")
+                               f"{to_zero[0].name} or press Ctrl+C to cancel...")
+            for i, ops in enumerate(to_zero):
+                # Record the zero window from the moment the filter is fitted
                 zero_start_s = ops.recording_s()
                 wait_with_progress(
                     wait_s=ops_inputs["zero_duration_s"],
                     label=f"Recording {ops.name} zero measurement...",
                 )
 
-                # Save and plot the zero window, then free the filter for the next OPS
+                # Save and plot the zero window
                 prefix = ops.name.lower()
                 zero_path = ops.extract_zero(
                     ops_dir / f"{prefix}_zero.csv", zero_start_s, ops_inputs["zero_duration_s"])
@@ -474,8 +478,15 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                 log_zero(ops.serial_number, time_start,
                          zero_counts.sum() + zero_oversize, ops_dir)
                 ops_zero_measurement_this_round[ops.name] = True
-                wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
-                               f"from {ops.name} or press Ctrl+C to cancel...")
+
+                # Move the filter to the next OPS, or remove it after the last one
+                if i + 1 < len(to_zero):
+                    wait_for_enter(f"Press ENTER to confirm the zero filter is moved "
+                                   f"from {ops.name} to {to_zero[i + 1].name} "
+                                   "or press Ctrl+C to cancel...")
+                else:
+                    wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
+                                   f"from {ops.name} or press Ctrl+C to cancel...")
 
         # Start the Spraytec SOP once the OPS zero measurements are done
         if record_droplet_size_spraytec:
