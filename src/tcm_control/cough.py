@@ -975,6 +975,14 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                         assert ops_inputs is not None
                         wait_for_ops_pre_run(ops_devices, ops_inputs)
 
+                    # Record the ambient conditions immediately before the cough
+                    temperature, humidity = tcm.read_temperature_humidity(
+                        show_reading=True,
+                    )
+                    if run_dir is not None:
+                        logger.write_ambient_measurement(
+                            run_dir, temperature, humidity)
+
                     # Start seeding air flow
                     beep()
                     print("Turning on nebuliser air flow")
@@ -983,7 +991,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
 
                     # If an error occurs, the nebuliser will always be turned off
                     try:
-
                         # Optional pre-run seeding airflow lead-in time for stable nebulisation
                         if nebuliser_inputs["pre_run_start_s"] > 0:
                             print(
@@ -991,14 +998,6 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                             )
                             time.sleep(
                                 float(nebuliser_inputs["pre_run_start_s"]))
-
-                        # Record the ambient conditions immediately before the cough
-                        temperature, humidity = tcm.read_temperature_humidity(
-                            show_reading=True,
-                        )
-                        if run_dir is not None:
-                            logger.write_ambient_measurement(
-                                run_dir, temperature, humidity)
 
                         # Mark the trigger on every OPS right before the cough
                         for ops in ops_devices:
