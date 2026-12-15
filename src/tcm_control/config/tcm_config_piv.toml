@@ -1,5 +1,5 @@
 [experiment]
-name             = "dry_run"
+name             = ""
 mode             = "piv"
 save_data        = true
 series_directory = "C:\\Data\\PIV\\260820_piv\\particle_size"
@@ -38,7 +38,7 @@ fan_speed_during_experiment      = 0.0
 
         [run.clean_channel.drying]
         drying_duration_s       = 30
-        drying_pressure_bar     = 2.5
+        drying_pressure_bar     = 1.5
         drying_valve_current_ma = 13.0
 
 [geometry]
@@ -49,9 +49,9 @@ fan_speed_during_experiment      = 0.0
     z_lift_zero_mm  = 339.7
 
         [geometry.spraytec.position]
-        x_ruler_mm           = 865
+        x_ruler_mm           = 867
         y_ruler_mm           = 111.6
-        spraytec_target_z_mm = 0
+        spraytec_target_z_mm = -5
 
     [geometry.ops]
     position_ops1 = "x ≈ 186 cm, y ≈ 0 cm, z ≈ 0 cm"
@@ -84,6 +84,14 @@ fan_speed_during_experiment      = 0.0
     [devices.spraytec]
     enabled          = true
     append_file_path = "C:\\Users\\Public\\Documents\\Malvern Instruments\\Spraytec\\Export Data\\SPRAYTEC_APPEND_FILE.txt"
+
+        [devices.spraytec.processing]
+        obscuration_threshold_percent = 0.02
+        cv_threshold_ppm = 0.4
+        residual_threshold_percent = 5.0
+        pre_cough_window_s = 0.2
+        post_cough_window_s = 0.2
+        arrival_nr_std = 5.0
 
     [devices.ops]
     enabled = true
