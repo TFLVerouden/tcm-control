@@ -5,7 +5,12 @@ from pathlib import Path
 from typing import Optional
 
 from tcm_control.devices import CoughMachine, VerticalStage, Spraytec, Camera, SyringePump, OpticalParticleSizer
-from tcm_control.devices.ops import resolve_ip_address, OPS_RECORDING_S_PER_RUN
+from tcm_control.devices.ops import (
+    OPS_RECORDING_S_PER_RUN,
+    check_zero_log,
+    log_zero,
+    resolve_ip_address,
+)
 from tcm_control.devices.syringe_pump import (
     EXPECTED_PRIMING_VOLUME_ML,
     enter_syringe_content,
@@ -33,6 +38,7 @@ from tcm_control.post_processing.ops_processing import (
     plot_experiment_ops_counts,
     plot_experiment_ops_size_distributions,
     plot_experiment_size_distributions,
+    read_bin_counts,
 )
 from tcm_control.post_processing.spraytec_processing import process_spraytec_experiment
 from tcm_control.post_processing.temporary_files import remove_temporary_files
@@ -426,13 +432,15 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             for ops in ops_devices:
                 ops.start_recording(ops_dir)
 
-            # Zero-measure the OPS units one by one, skipping those already done
+            # Zero-measure the OPS units one by one, skipping those that the zero
+            # log (.config/ops_zero.csv) already lists for today
+            zeros_today = check_zero_log(time_start)
             for ops in ops_devices:
-                zero_done = prompt_yes_no(
-                    f'Press ENTER to confirm a zero measurement was already done on '
-                    f'{ops.name} today or type "n" to record one now...',
-                    default=True)
-                if zero_done:
+                zero_today = zeros_today.get(ops.serial_number)
+                if zero_today is not None:
+                    print(f"{ops.name} zero measurement already done today "
+                          f"({zero_today['total_counts']} counts, experiment "
+                          f"started at {zero_today['datetime']})")
                     ops_zero_measurement_this_round[ops.name] = False
                     continue
 
@@ -455,6 +463,10 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
                 )
+                # Log the zero measurement, so it is not asked for again today
+                zero_counts, zero_oversize, _ = read_bin_counts(zero_path)
+                log_zero(ops.serial_number, time_start,
+                         zero_counts.sum() + zero_oversize, ops_dir)
                 ops_zero_measurement_this_round[ops.name] = True
                 wait_for_enter(f"Press ENTER to confirm the zero filter is removed "
                                f"from {ops.name} or press Ctrl+C to cancel...")

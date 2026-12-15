@@ -454,10 +454,16 @@ devices are connected (and the Spraytec is positioned, but before its SOP is
 started), every OPS starts recording continuously to `ops/ops<N>_full.csv` in
 the experiment folder until the end of the experiment (one-second samples).
 It then goes through the units one at a time, since there is one zero filter:
-for each OPS it asks whether a zero measurement has already been done, and if
-not, asks you to fit the filter, records `zero_duration_s` seconds as
-`ops/ops<N>_zero.csv`, plots it, warns if any bin accumulates more than
-`zero_max_counts` counts, and asks you to remove the filter again.
+each OPS without a zero measurement that day asks you to fit the filter, records
+`zero_duration_s` seconds as `ops/ops<N>_zero.csv`, plots it, warns if any bin
+accumulates more than `zero_max_counts` counts, and asks you to remove the filter
+again. The zero measurements are logged in `.config/ops_zero.csv` (untracked): the
+OPS serial number, the experiment start time, the total counts (all bins plus the
+particles above the last bin edge), the path to the `ops` folder of the experiment
+and `folder_exists`. That last column is updated for all rows at the start of every
+experiment with an OPS; rows are never removed, and a measurement still counts for
+its day when its folder is gone. To repeat a zero measurement on the same day,
+delete the row of that OPS from the file.
 Each trigger is marked on every OPS in the `trigger_elapsed_s` column of its
 full recording; after each run, the interval from `pre_run_s` before to
 `post_run_s` after the trigger is copied to `ops/ops<N>.csv` in the run folder,

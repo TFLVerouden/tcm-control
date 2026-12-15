@@ -42,6 +42,13 @@ DEFAULT_SHAPE_CORRECTION_FACTOR = 1.0
 # Refractive-index-corrected bin edges per OPS unit and user calibration, read
 # off the touchscreens (see the comments in the file)
 CORRECTED_EDGES_TABLE = Path(__file__).resolve().parent / "lookup_tables" / "ops_bin_edges.toml"
+# The zero measurements are kept in this (untracked) log, so each OPS is only
+# zero-measured once a day: one row per measurement, holding the OPS serial
+# number, the experiment start time, the counts accumulated over all bins
+# (oversize included), the ops folder of the experiment, and whether that folder
+# still existed at the last check
+ZERO_LOG = Path(__file__).resolve().parents[3] / ".config" / "ops_zero.csv"
+ZERO_LOG_COLUMNS = ["serial_number", "datetime", "total_counts", "ops_dir", "folder_exists"]
 POLL_INTERVAL_S = 0.05
 SAMPLE_WAIT_TIMEOUT_S = 10.0
 START_TIMEOUT_S = 30.0
@@ -112,6 +119,42 @@ def lookup_corrected_edges(
                     f"needs {len(bin_boundaries_um)} increasing corrected_bin_boundaries_um.")
             return corrected
     return None
+
+
+def check_zero_log(start_time: str, log_path: Path = ZERO_LOG) -> dict[str, dict[str, str]]:
+    """Update the folder_exists column of the zero log, and return the last zero
+    measurement (log row) per OPS serial number on the day of ``start_time``
+    (YYMMDD_HHMMSS)."""
+    if not log_path.exists():
+        return {}
+    with log_path.open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+
+    # Flag the rows whose folder is gone, but keep them in the log
+    for row in rows:
+        row["folder_exists"] = str(Path(row["ops_dir"]).is_dir())
+    with log_path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, ZERO_LOG_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    # A measurement counts for its day, also when its folder has been removed
+    today = start_time.split("_")[0]
+    return {row["serial_number"]: row for row in rows
+            if row["datetime"].split("_")[0] == today}
+
+
+def log_zero(serial_number: str, start_time: str, total_counts: float, ops_dir: Path,
+             log_path: Path = ZERO_LOG) -> None:
+    """Append one zero measurement to the zero log."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    is_new = not log_path.exists()
+    with log_path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if is_new:
+            writer.writerow(ZERO_LOG_COLUMNS)
+        writer.writerow([serial_number, start_time, f"{total_counts:.0f}",
+                         Path(ops_dir).resolve(), True])
 
 
 def resolve_ip_address(name: str) -> str:
