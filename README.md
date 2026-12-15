@@ -136,7 +136,7 @@ experiment_dir/
 |-- temperature_humidity.pdf
 |-- size_distributions_all_runs[_log].pdf  (OPS, with the Spraytec when recorded)
 |-- ops_counts_all_runs.pdf        (OPS)
-|-- ops_size_distributions_all_runs.pdf  (OPS)
+|-- ops_size_distributions_all_runs[_log].pdf  (OPS)
 |-- ops/                           (OPS)
 |   |-- ops<N>_full.csv
 |   |-- ops<N>_zero.csv
@@ -472,7 +472,7 @@ full recording; after each run, the interval from `pre_run_s` before to
 `post_run_s` after the trigger is copied to `ops/ops<N>.csv` in the run folder,
 with a `time_since_trigger_s` column, and plotted as a summed size
 distribution (`ops/ops<N>_accumulated.pdf`). The sizes above the bin edge closest
-to `DO_NOT_TRUST_ABOVE_UM` (4 µm, in `devices/ops.py`) are shaded grey; with
+to `do_not_trust_above_um` (4 µm, in `[devices.ops.processing]`) are shaded grey; with
 several OPS units on one axis, from the lowest such edge. The particles above the
 last bin edge,
 which the OPS counts but does not size (`above_bin_16_count`), are shown as a
@@ -500,7 +500,9 @@ distribution is normalised by its own number of particles within the OPS range
 different bins of both instruments compare directly; only the Spraytec bins with
 their geometric centre in the OPS range are used. The thin panel on the right
 shows, per instrument, the particles above the last bin edge as a percentage of those within
-the OPS range, on its own logarithmic axis. `size_distributions_all_runs.pdf` in
+the OPS range, on its own logarithmic axis. An instrument without any particles
+within the OPS range in a run is left out of that run's plot and of the median, with
+a warning. `size_distributions_all_runs.pdf` in
 the experiment folder shows the same for the median per bin of each instrument over
 the runs (test runs left out; the legend gives the number of runs, and the medians
 are not normalised again), and `size_distributions_all_runs_log.pdf` the same on a
@@ -522,10 +524,11 @@ the samples by the whole second in which they end and is drawn at their mean tim
 test runs are drawn but left out of the median. Running `ops_processing.py` directly
 makes this plot as well. Last, `plot_experiment_ops_size_distributions()` makes
 `ops_size_distributions_all_runs.pdf` in the experiment folder: the counts per bin
-of all OPS units on log-log axes, summed over each run's `ops<N>.csv` and not
+of all OPS units on a linear y-axis, summed over each run's `ops<N>.csv` and not
 normalised. Each run is a transparent area in the colour of its OPS, and the median
 per bin of each OPS is a line; test runs are left out. A thin panel on the right
-shows the particles above the last bin edge in the same way, one bar per OPS. Its y-axis runs from 0.1 (so
+shows the particles above the last bin edge in the same way, one bar per OPS.
+`ops_size_distributions_all_runs_log.pdf` shows the same on a logarithmic y-axis, from 0.1 (so
 a single count shows) to two decades above the power of ten at or above the highest
 bin (room for the legend); the log y-axis of `size_distributions_all_runs_log.pdf`
 runs from one power of ten to another in the same way. Device identity, settings,
@@ -547,6 +550,45 @@ silently producing incomplete data. Instrument logging consumes its internal
 storage.
 See the [OPS manual](https://kenelec.com.au/wp-content/uploads/2016/06/TSI_3330_Opticle_Particle_Sizer_Manual.pdf).
 
+### Processing settings and processing again
+
+The settings of the processing after an experiment are in the config, in
+`[devices.spraytec.processing]` and `[devices.ops.processing]`. All are optional:
+
+| Setting | Default | Used for |
+| --- | --- | --- |
+| spraytec `obscuration_threshold_percent` | 0.5 | `filter_obsc` averages, medians, arrival time |
+| spraytec `cv_threshold_ppm` | 0.5 | `filter_cv` averages |
+| spraytec `residual_threshold_percent` | 5 | `filter_res` averages |
+| spraytec `time_range_start_s`, `time_range_end_s` | no limit | samples in our own averages and medians |
+| spraytec `pre_cough_window_s`, `post_cough_window_s` | 0.08 | pre- and post-cough values, arrival time |
+| spraytec `arrival_nr_std` | 5 | arrival time |
+| ops `time_range_start_s`, `time_range_end_s` | no limit | samples in the OPS size distributions |
+| ops `do_not_trust_above_um` | 4 | sizes above it are greyed out in the OPS plots (still counted) |
+
+The time ranges are in seconds relative to the trigger (negative is before it). For
+the Spraytec, the trigger is the marked sample in the export. The all-runs plots
+of the obscuration and Cv shade the time range, and the other plots state it in their
+subtitle. It does not change the average made by the Spraytec software, the peaks or
+the arrival time. An OPS sample takes 1 s and counts when it ends in the range; the
+range must include at least 1 s of `pre_run_s` to `post_run_s`. The plots of the OPS
+counts in time always show all samples.
+
+The processing reads the settings from `configuration` in `metadata.json`, and uses the
+defaults (`DEFAULT_SPRAYTEC_PROCESSING` and `DEFAULT_OPS_PROCESSING`) for experiments
+without them. To process an experiment again with other settings, set the constants at
+the top of `scripts/reprocess_experiment.py` and run it:
+
+```shell
+python scripts/reprocess_experiment.py
+```
+
+It asks for the experiment folder, replaces **all** processing settings in
+`metadata.json` by the constants (and prints the old and new values), and makes the
+plots after an experiment again, over the old ones, with their PNGs. Own averages that
+no longer have any samples are removed. The measured data and the copy of the config
+TOML do not change, so that TOML still has the original settings.
+
 ### Spraytec processing
 
 After the Spraytec exports are saved in the run folders, `cough.py` runs
@@ -565,8 +607,10 @@ the low-precision duplicates, and the Rosin-Rammler parameters are not used. All
 y-ranges and colour ranges are shared by the runs of one experiment. Scattering,
 backgrounds and transmission are red-brown; the size distribution and Cv are blue
 (so the Spraytec contrasts with the OPS units in the OPS comparison plots); the fit
-is grey. Time axes show the time since the Spraytec trigger, with the unit on
-the last tick. The plots in time of a run (`spraytec_transmission_cv.pdf`,
+is grey. Time axes show all samples against the time since the Spraytec trigger, with
+the unit on the last tick. When the SOP has a negative experiment delay, the measurement
+starts before the trigger: the axis then starts below zero (at -1 s for -1000 ms), and the
+trigger at t = 0 is a dashed line, as in the OPS plots. The plots in time of a run (`spraytec_transmission_cv.pdf`,
 `spraytec_distr_nr_in_time.pdf`, `spraytec_scattering_in_time.pdf`, ...) are a bit
 wider (`TIME_FIGURE_SIZE`, 9.45 x 5 inch) and have their plot area at the same place in
 the page (`TIME_AXES_RECT`), with or without a colour bar, second y-axis or side
@@ -616,6 +660,7 @@ experiment_dir/
 |-- metadata.json                       (Spraytec settings added, see below)
 |-- spraytec_obscuration_cv_in_time.pdf
 |-- spraytec_obscuration_all_runs.pdf
+|-- spraytec_cv_all_runs.pdf
 |-- spraytec_pre_post_cough.pdf
 |-- spraytec_cough_arrival_time.pdf
 |-- spraytec_scatter_averages_in_time.pdf
@@ -627,7 +672,7 @@ experiment_dir/
 |   |-- spraytec_background_dark.pdf
 |   |-- spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf  (number, area and volume together)
 |   `-- averaged_distributions/         (own averages and comparisons)
-|       |-- spraytec_distr_<nr|vol>_avg_all_runs.pdf           (comparison of the four averages)
+|       |-- spraytec_distr_<nr|vol>_avg_all_runs.pdf           (comparison of the six averages)
 |       |-- spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf
 |       `-- log/                        (log versions of all distributions above)
 |           `-- spraytec_distr_<nr|vol>_avg_all_runs[_<filter>]_log.pdf
@@ -643,9 +688,9 @@ experiment_dir/
         |-- spraytec_summed_scattering_in_time.pdf
         |-- spraytec_average_scattering_scatter.pdf
         `-- averaged_distributions/     (own averages and comparisons)
-            |-- spraytec_distr_<nr|vol>_avg.pdf          (comparison of the four averages)
+            |-- spraytec_distr_<nr|vol>_avg.pdf          (comparison of the six averages)
             |-- spraytec_distr_<nr|vol>_avg_<filter>.pdf
-            |-- spraytec_average_scattering.pdf          (comparison of the four averages)
+            |-- spraytec_average_scattering.pdf          (comparison of the six averages)
             |-- spraytec_average_scattering_<filter>.pdf
             `-- log/
                 `-- spraytec_distr_<nr|vol>_avg[_<filter>|_scatter]_log.pdf
@@ -653,7 +698,7 @@ experiment_dir/
 
 Distribution plots are named `spraytec_distr_<nr|vol>_<avg|in_time>[_<filter>][_log].pdf`:
 `nr` for the number and `vol` for the volume distribution, `<filter>` one of the
-three own sample selections below, and `scatter` for the Spraytec's own average. The
+five own sample selections below, and `scatter` for the Spraytec's own average. The
 plots of all runs have `_all_runs` after `avg`. Only the Spraytec's own
 scatter-averaged results are outside `averaged_distributions`; the comparisons are
 named without a filter, so they are listed first. The `_log` versions are in the
@@ -661,19 +706,23 @@ named without a filter, so they are listed first. The `_log` versions are in the
 `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf`, which is next to it in the
 experiment folder.
 
-**Sample selections.** Each run is averaged over three selections of samples, each
-in its own plot:
+**Sample selections.** Each run is averaged over five selections of samples, each
+in its own plot (all limited to the time range in the processing settings, if set):
 
-- `filter_obsc`: samples with an obscuration above 0.5% (a transmission below
-  `TRANSMISSION_THRESHOLD_PERCENT`, 99.5%). This is the main selection: the medians
+- `filter_obsc`: samples with an obscuration (100% minus the transmission) above
+  `obscuration_threshold_percent` (0.5%). This is the main selection: the medians
   and the obscuration plots use it. The threshold is in the titles and legends
   ("obscuration > 0.5%").
+- `filter_cv`: samples with a volume concentration above `cv_threshold_ppm`
+  (0.5 ppm). Can also select samples when the obscuration stays below its threshold.
+- `filter_res`: samples with a fit residual below `residual_threshold_percent` (5%), so
+  only samples whose scattering is described well by their size distribution.
 - `filter_bg`: samples whose scattering, summed over detectors 1-36, is above the
   summed light background. This also catches thin spray that hardly lowers the
   transmission, mostly in the tail of the cough.
 - `all`: all samples, without selection.
 
-**Scatter-averaged results.** The fourth way to average is that of the Spraytec
+**Scatter-averaged results.** The sixth way to average is that of the Spraytec
 software: it averages the scattering of the run and fits one size distribution to
 it. It leaves out samples without a concentration (Cv = 0, transmission at or above
 100%), so not always all samples are used; the share used is printed in the plot
@@ -683,7 +732,7 @@ to do little more than leave out these samples. Each run shows the scatter-avera
 distribution in the side panel of `spraytec_distr_<nr|vol>_in_time.pdf` (and on a log
 axis in `spraytec_distr_<nr|vol>_avg_scatter_log.pdf`), the scatter-averaged
 scattering in `spraytec_average_scattering_scatter.pdf` (with the light background),
-and a comparison of the four ways in `averaged_distributions`:
+and a comparison of the six ways in `averaged_distributions`:
 `spraytec_distr_<nr|vol>_avg.pdf` (the own averages with the summary weighting, see
 below) and `spraytec_average_scattering.pdf` (the own averages unweighted). In the
 comparisons, the Spraytec average is a thick line drawn on top, in the colour of the
@@ -694,7 +743,7 @@ all runs together, `spraytec_distr_<nr|vol>_avg_all_runs_scatter.pdf` shows each
 run's scatter-averaged distribution as an area and their median per bin as a black
 line, so one deviating run does not set its shape (the medians are not scaled, so
 they need not add up to 100%), and `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs.pdf`
-compares that median with the pooled own averages of the three selections.
+compares that median with the pooled own averages of the five selections.
 `spraytec/spraytec_distr_nr_area_vol_avg_all_runs_scatter_log.pdf` shows that median
 as a number, surface area and volume distribution on one log-log plot (only a log
 version). They are the same distribution weighted by d^0, d^2 and d^3, so it shows
@@ -712,13 +761,13 @@ used. The averaged transmission is that of the averaged detector-0 signal, not t
 mean transmission of the samples.
 
 **Pre- and post-cough values and arrival time.** The samples in the first
-`PRE_COUGH_WINDOW_S` (80 ms) are taken before the cough reaches the measurement
-volume, those in the last `POST_COUGH_WINDOW_S` (80 ms) after it has passed (a
+`pre_cough_window_s` (80 ms) are taken before the cough reaches the measurement
+volume, those in the last `post_cough_window_s` (80 ms) after it has passed (a
 warning is printed if any of these is above the obscuration threshold). Their mean
 and standard deviation of the obscuration, summed scattering and Cv are stored per
 run; the post-cough values show what the cough leaves behind (droplets still in the
 beam, or on the windows). The cough arrives at the first later sample whose summed
-scattering is more than `ARRIVAL_NR_STD` (5) standard deviations above the pre-cough
+scattering is more than `arrival_nr_std` (5) standard deviations above the pre-cough
 mean. The arrival time is only reported for runs with samples below the transmission
 threshold, otherwise a noise peak would be reported. A warning is printed if samples
 below the threshold fall inside the pre-cough window. `spraytec_transmission_cv.pdf`
@@ -792,15 +841,18 @@ panel has the time axis.
 with the legend in one row at the top centre. Its y-axis runs to the first round tick
 above the highest peak (not matched to the Cv, as in the plot above). Its inset zooms
 in on the passing spray: the time range holds the central
-`INSET_OBSCURATION_FRACTION` (98%) of the obscuration above the threshold, summed
-over all runs, plus a 10% margin. The height is set by the second-highest peak, so
-one outlier run is cut off. `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf`
-exists for each of the three selections. It shows the average distribution of each
+`INSET_FRACTION` (98%) of the obscuration above the threshold (and above 5% of the
+second-highest peak, `INSET_MIN_PEAK_FRACTION`), summed
+over all runs, plus a 10% margin. There is no inset when that is more than a third of
+the time axis (`INSET_MAX_TIME_FRACTION`). The height is set by the second-highest peak, so
+one outlier run is cut off. `spraytec_cv_all_runs.pdf` shows the volume
+concentration of all runs in the same way, with the Cv threshold. `averaged_distributions/spraytec_distr_<nr|vol>_avg_all_runs_<filter>.pdf`
+exists for each of the five selections. It shows the average distribution of each
 run as a transparent area and, as a black line, the average of all selected samples
 of the experiment pooled together (not the mean of the run averages). Both are
 number-weighted for the number distribution and Cv-weighted for the volume
 distribution.
-The three all-runs plots share one y-range, and the per-run average plots share
+The all-runs plots share one y-range, and the per-run average plots share
 another. With more than `MAX_RUNS_IN_COLOUR` (5) runs, the runs in the all-runs
 plots are no longer told apart: they are overlaid in one colour with some
 transparency, and share one legend entry. Titles of plots of a selection of samples
@@ -814,15 +866,19 @@ printed if runs differ; the first run is stored. `runtime.devices.spraytec.runs`
 holds per run the export name, first/last sample time and number of samples,
 `Lot`/`Event`, the background and detector ranges, the minimum transmission and
 maximum Cv with their times, the number of samples below the transmission threshold
-and above the light background, the summed light background, `arrival_time_s`,
+(100% minus the obscuration threshold), above the Cv threshold, below the residual threshold
+and above the light background (all within the time range), `trigger_time_in_export_s` (the
+trigger in the time column of the export; all other times are relative to the trigger,
+but before 15 December 2026 they were relative to the start of the measurement), the summed light background, `arrival_time_s`,
 `pre_cough` and `post_cough` (means and standard deviations), and the median obscuration and Cv of
 the samples below the threshold. Its `scatter_average` holds the Spraytec average of
 the run (`null` without an averages export): time stamp, `Lot`/`Event`, `trigger` and `duration_s` of the averaged
 interval, `nr_samples` used and `nr_samples_percent` (of the run's samples), and
 `derived_parameters` (transmission, percentiles, fraction below 10 µm, D[4,3],
 D[3,2], Cv, span and residual, each with `value`, `std`, `min` and `max`).
-`runtime.devices.spraytec.processing` records the transmission threshold, the
-pre- and post-cough windows, `ARRIVAL_NR_STD`, the name of the averages file
+`runtime.devices.spraytec.processing` records the processing settings that were used
+(see above; before 15 December 2026 the obscuration threshold was stored as
+`transmission_threshold_percent`), the name of the averages file
 (`scatter_averages_csv`) and how the averages were made (`scatter_averaging`).
 
 ## Config and metadata extension guide
