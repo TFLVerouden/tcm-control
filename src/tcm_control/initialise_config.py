@@ -25,6 +25,8 @@ from tcm_control.devices.cough_machine import (
     DEFAULT_CLEAN_VALVE_OPEN_DURATION_S,
     MAX_PRESSURE_BAR,
 )
+from tcm_control.post_processing.ops_processing import DEFAULT_OPS_PROCESSING
+from tcm_control.post_processing.spraytec_processing import DEFAULT_SPRAYTEC_PROCESSING
 
 
 NonNegative = Annotated[float, Field(ge=0)]
@@ -461,6 +463,47 @@ class SpraytecGeometry(Settings):
     position: SpraytecPosition = Field(default_factory=SpraytecPosition)
 
 
+class TimeRange(Settings):
+    @model_validator(mode="after")
+    def start_before_end(self) -> TimeRange:
+        if (self.time_range_start_s is not None and self.time_range_end_s is not None
+                and self.time_range_start_s >= self.time_range_end_s):
+            raise ValueError("time_range_start_s must be smaller than time_range_end_s")
+        return self
+
+
+class SpraytecProcessing(TimeRange):
+    obscuration_threshold_percent: Annotated[float, Field(ge=0, lt=100)] = setting(
+        "Samples with an obscuration above this value (in percent) are averaged in the "
+        "filter_obsc plots and used for the medians.",
+        default=DEFAULT_SPRAYTEC_PROCESSING["obscuration_threshold_percent"])
+    cv_threshold_ppm: NonNegative = setting(
+        "Samples with a volume concentration Cv above this value (in ppm) are averaged in "
+        "the filter_cv plots.", default=DEFAULT_SPRAYTEC_PROCESSING["cv_threshold_ppm"])
+    residual_threshold_percent: Positive = setting(
+        "Samples with a fit residual below this value (in percent) are averaged in the "
+        "filter_res plots.",
+        default=DEFAULT_SPRAYTEC_PROCESSING["residual_threshold_percent"])
+    time_range_start_s: float | None = setting(
+        "Start of the time range of the samples in our own averages, in seconds relative to "
+        "the trigger (negative is before it); leave empty for no limit. The average made by "
+        "the Spraytec software is not affected.",
+        default=DEFAULT_SPRAYTEC_PROCESSING["time_range_start_s"])
+    time_range_end_s: float | None = setting(
+        "End of that time range, in seconds relative to the trigger; leave empty for no "
+        "limit.", default=DEFAULT_SPRAYTEC_PROCESSING["time_range_end_s"])
+    pre_cough_window_s: Positive = setting(
+        "First part of each measurement, before the cough arrives, in seconds; gives the "
+        "pre-cough values and the noise level for the arrival time.",
+        default=DEFAULT_SPRAYTEC_PROCESSING["pre_cough_window_s"])
+    post_cough_window_s: Positive = setting(
+        "Last part of each measurement, after the cough has passed, in seconds; gives the "
+        "post-cough values.", default=DEFAULT_SPRAYTEC_PROCESSING["post_cough_window_s"])
+    arrival_nr_std: Positive = setting(
+        "The cough arrives when the summed scattering is this many standard deviations above "
+        "its pre-cough mean.", default=DEFAULT_SPRAYTEC_PROCESSING["arrival_nr_std"])
+
+
 class Spraytec(Settings):
     enabled: StrictBool = setting(
         "Enable Spraytec recording (any mode).", default=False)
@@ -470,6 +513,10 @@ class Spraytec(Settings):
         "Spraytec SSOP file; leave empty to select it.")
     smea_file_path: str | None = setting(
         "Spraytec SMEA file; leave empty to select it.")
+    processing: SpraytecProcessing = Field(
+        default_factory=SpraytecProcessing,
+        description="Processing after the experiment; scripts/reprocess_experiment.py can "
+                    "change these settings afterwards.")
 
     @field_validator("append_file_path", "ssop_file_path", "smea_file_path")
     @classmethod
@@ -527,6 +574,21 @@ class OPSUserCalibration(Settings):
         default=DEFAULT_SHAPE_CORRECTION_FACTOR)
 
 
+class OPSProcessing(TimeRange):
+    time_range_start_s: float | None = setting(
+        "Start of the time range of the OPS samples in the size distributions, in seconds "
+        "relative to the trigger (negative is before it), within pre_run_s and post_run_s; a "
+        "1 s sample counts when it ends in the range. Leave empty for no limit.",
+        default=DEFAULT_OPS_PROCESSING["time_range_start_s"])
+    time_range_end_s: float | None = setting(
+        "End of that time range, in seconds relative to the trigger; leave empty for no "
+        "limit.", default=DEFAULT_OPS_PROCESSING["time_range_end_s"])
+    do_not_trust_above_um: Positive = setting(
+        "Sizes (in micrometres) above the bin edge closest to this value are greyed out in the "
+        "OPS plots; they are still counted.",
+        default=DEFAULT_OPS_PROCESSING["do_not_trust_above_um"])
+
+
 class OPS(Settings):
     enabled: StrictBool = setting(
         "Enable OPS recording (any mode).", default=False)
@@ -550,11 +612,30 @@ class OPS(Settings):
     bin_boundaries_um: list[float] | None = setting(
         "Bin boundaries (17x) in micrometres, from 0.3 to 10.", required_for="ops")
     user_calibration: OPSUserCalibration = Field(default_factory=OPSUserCalibration)
+    processing: OPSProcessing = Field(
+        default_factory=OPSProcessing,
+        description="Processing after each run and after the experiment; "
+                    "scripts/reprocess_experiment.py can change these settings afterwards.")
 
     @field_validator("bin_boundaries_um", mode="before")
     @classmethod
     def check_boundaries(cls, value: object) -> list[float] | None:
         return None if value is None else validate_bin_boundaries(value)
+
+    @model_validator(mode="after")
+    def time_range_is_recorded(self) -> OPS:
+        # Checked before the experiment, because the plots after each run need samples.
+        # The OPS samples once per second, so one second always holds a sample
+        if self.pre_run_s is not None and self.post_run_s is not None:
+            start, end = self.processing.time_range_start_s, self.processing.time_range_end_s
+            first = -self.pre_run_s if start is None else max(start, -self.pre_run_s)
+            last = self.post_run_s if end is None else min(end, self.post_run_s)
+            if (start is not None or end is not None) and last - first < 1:
+                raise ValueError(
+                    "the time range in [devices.ops.processing] must include at least 1 s of "
+                    f"the recorded window, {-self.pre_run_s:g} to {self.post_run_s:g} s "
+                    "(pre_run_s and post_run_s)")
+        return self
 
 
 class Devices(Settings):

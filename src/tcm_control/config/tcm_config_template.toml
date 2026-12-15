@@ -243,6 +243,25 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
     # Spraytec SMEA file; leave empty to select it.
     # smea_file_path =  # optional; see description
 
+        [devices.spraytec.processing]
+        # Processing after the experiment; scripts/reprocess_experiment.py can change these settings afterwards.
+        # Samples with an obscuration above this value (in percent) are averaged in the filter_obsc plots and used for the medians.
+        obscuration_threshold_percent = 0.5  # optional; default: 0.5
+        # Samples with a volume concentration Cv above this value (in ppm) are averaged in the filter_cv plots.
+        cv_threshold_ppm = 0.5  # optional; default: 0.5
+        # Samples with a fit residual below this value (in percent) are averaged in the filter_res plots.
+        residual_threshold_percent = 5.0  # optional; default: 5.0
+        # Start of the time range of the samples in our own averages, in seconds relative to the trigger (negative is before it); leave empty for no limit. The average made by the Spraytec software is not affected.
+        # time_range_start_s =  # optional; see description
+        # End of that time range, in seconds relative to the trigger; leave empty for no limit.
+        # time_range_end_s =  # optional; see description
+        # First part of each measurement, before the cough arrives, in seconds; gives the pre-cough values and the noise level for the arrival time.
+        pre_cough_window_s = 0.08  # optional; default: 0.08
+        # Last part of each measurement, after the cough has passed, in seconds; gives the post-cough values.
+        post_cough_window_s = 0.08  # optional; default: 0.08
+        # The cough arrives when the summed scattering is this many standard deviations above its pre-cough mean.
+        arrival_nr_std = 5.0  # optional; default: 5.0
+
     [devices.ops]
     # Enable OPS recording (any mode).
     enabled = false  # optional; default: false
@@ -268,3 +287,12 @@ nr_droplets_to_skip_before_recording = 0  # optional; default: 0
         refractive_index_imaginary = 0.0  # optional; default: 0.0
         # Particle shape correction factor for the OPS user calibration; 1.0 is a sphere.
         shape_correction_factor = 1.0  # optional; default: 1.0
+
+        [devices.ops.processing]
+        # Processing after each run and after the experiment; scripts/reprocess_experiment.py can change these settings afterwards.
+        # Start of the time range of the OPS samples in the size distributions, in seconds relative to the trigger (negative is before it), within pre_run_s and post_run_s; a 1 s sample counts when it ends in the range. Leave empty for no limit.
+        # time_range_start_s =  # optional; see description
+        # End of that time range, in seconds relative to the trigger; leave empty for no limit.
+        # time_range_end_s =  # optional; see description
+        # Sizes (in micrometres) above the bin edge closest to this value are greyed out in the OPS plots; they are still counted.
+        do_not_trust_above_um = 4.0  # optional; default: 4.0

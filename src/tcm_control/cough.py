@@ -473,6 +473,7 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
                     output_path=ops_dir / f"{prefix}_zero.pdf",
                     title=f"{format_ops_name(ops.name)} zero measurement",
                     warn_above_counts=ops_inputs["zero_max_counts"],
+                    do_not_trust_above_um=ops_inputs["processing"]["do_not_trust_above_um"],
                 )
                 # Log the zero measurement, so it is not asked for again today
                 zero_counts, zero_oversize, _ = read_bin_counts(zero_path)
@@ -1191,7 +1192,9 @@ def cough(config_path: Path | str | None = None) -> Optional[Path]:
             logger.write_run_metadata(
                 experiment_dir=output_dir, meta=metadata)
 
-            # Make summary plots of the complete experiment (reads metadata.json)
+            # Make summary plots of the complete experiment (reads metadata.json, also for
+            # the processing settings). Plots that are added here should also be added to
+            # scripts/reprocess_experiment.py, which makes them again
             plot_temperature_humidity(output_dir)
             if experiment_mode == "film":
                 plot_film_height_contact_angle(output_dir)
